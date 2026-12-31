@@ -43,7 +43,7 @@
 
 - `.claude/skills/spec/`: refine vague ideas into detailed specifications (auto-invoked when a request is too vague for /plan)
 - `.claude/skills/plan/`: create plans, build the visual review page (`diagrams.md`, `visual-template.html`), and gate on user approval (auto)
-- `.claude/skills/drawio-figures/`: how the figure steps of `/plan`, `/spec`, and `/pr`, and the pages a feature org's leader and `/director` draw by `/plan`'s `diagrams.md`, draw a figure with draw.io (`style.md`: colors and styles; `samples/`: `.drawio` files to start from) (auto; not for other requests for a diagram)
+- `.claude/skills/drawio-figures/`: how the figure steps of `/plan`, `/spec`, and `/pr`, and the pages a feature org's leader and `/director` draw by `/plan`'s `diagrams.md`, draw a figure with draw.io, and how `/explain` draws one the user asks for (`style.md`: colors and styles; `samples/`: `.drawio` files to start from) (auto; not for other requests for a diagram)
 - `.claude/skills/implement/`: create branch and execute plans interactively (auto)
 - `.claude/skills/org/`: autonomous multi-seat execution via `ralph org` verbs (auto)
 - `.claude/skills/director/`: promote the current session to the director of every feature org, or run as the headless director that `ralph org director start` launches in herdr or with `[org.director].launch_cmd` in a terminal that command opens; it registers with `ralph org director attach` (promotion), handles the org inbox, and reports progress (auto)
@@ -54,6 +54,7 @@
 - `.claude/skills/pr/`: create PRs, archive plans, hand off (auto)
 - `.claude/skills/sync-docs/`: documentation sync (auto)
 - `.claude/skills/audit-harness/`: harness consistency audit (auto)
+- `.claude/skills/explain/`: explain how code works and how it came to be that way, by reading only (auto; a figure only when the user asks for one)
 - `.claude/skills/anti-bottleneck/`: reduce unnecessary human interruptions (internal)
 - `.claude/skills/release/`: cut a Homebrew release tag (manual trigger; repo-only, not distributed via template)
 

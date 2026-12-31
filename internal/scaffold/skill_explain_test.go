@@ -253,3 +253,30 @@ func TestExplainSkill_ScriptsAreShipped(t *testing.T) {
 		}
 	}
 }
+
+// TestExplainSkill_WorkflowRuleNamesIt reads the always-on workflow rule. Its
+// list of skills must hold /explain, and the sentence that says what
+// /drawio-figures is for must hold the figure of an explanation; without it,
+// the rule tells the agent not to draw that figure.
+func TestExplainSkill_WorkflowRuleNamesIt(t *testing.T) {
+	sentences := map[string]*regexp.Regexp{
+		"the list of auto-invoked skills": regexp.MustCompile(`All skills \([^)]*\) are auto-invoked\.`),
+		"the uses of /drawio-figures":     regexp.MustCompile("`/drawio-figures` is only for .*? other requests for a diagram\\."),
+	}
+	for _, rel := range []string{
+		".claude/rules/ralph/ralph-workflow.md",
+		"templates/base/.claude/rules/ralph/ralph-workflow.md",
+	} {
+		text := strings.Join(strings.Fields(readRepoText(t, rel)), " ")
+		for what, pattern := range sentences {
+			sentence := pattern.FindString(text)
+			if sentence == "" {
+				t.Errorf("%s: %s not found; its wording may have changed", rel, what)
+				continue
+			}
+			if !strings.Contains(sentence, "`/explain`") {
+				t.Errorf("%s: %s leaves out `/explain`: %s", rel, what, sentence)
+			}
+		}
+	}
+}
