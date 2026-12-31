@@ -22,6 +22,7 @@ M1 は、設定を手で変えた利用者に向けたリリースノートの�
 
 ### M1(MEDIUM): 手で足す 2 つの設定の置き場所が、リリースノートに書かれていない
 
+- 状態: 未確認。leader が PR の本文で直す(計画は変えない)
 - 場所: 計画の Rollout、134 行目と 135 行目(PR の本文に写す文)
 - 134 行目は「`model` の行を消し、上の 2 つの設定を手で足してください」と書く。上の 131 行目にあるのは `omit_skill_descriptions = false` と `max_context_tokens = 10000` だけで、`[features]` と `[skills]` という表の名前がない
 - v9.1.0 の設定から `model` の行を消し、2 つの設定を 3 通りの間違った場所に足して、codex-cli 0.179.0 の `codex debug prompt-input x` を打った
@@ -37,14 +38,16 @@ M1 は、設定を手で変えた利用者に向けたリリースノートの�
 
 ### L1(LOW): `[skills]` のコメントが、版とモデルによる違いを書いていない
 
-- 場所: `.codex/config.toml:58-61`(`templates/base/` も同じ)
+- 状態: `7c6fd6c7` で直った。直した文に、小さい言い過ぎが 1 つ残る(「再レビュー」の R1)
+- 場所: `.codex/config.toml:58-61`(`templates/base/` も同じ。行番号は直す前のもの)
 - コメントは「既定はモデルの文脈の 2% で、スキルが多いと説明文が少ししか残らない」と言い切っている。evidence の 74 行目と 79 行目では、0.174.0 が選ぶ `gpt-6.2-sol` だと、既定のままでも 229 文字で、10000 を書いた場合と変わらない
 - 「10000 が上限」も、確かめたのは 0.179.0 だけ(evidence 54 行目)。すぐ上の `omit_skill_descriptions` のコメントには版が書いてあり、こちらにはない
 - 直し方: `(codex-cli 0.179.0)` を足し、`with many skills` を `with many skills on a model with a smaller context window` のように直す。次にこのファイルを変えるときでもよい
 
 ### L2(LOW): 0.179.0 で警告が出たことが、evidence に書かれていない
 
-- 場所: `.codex/config.toml:71-73`、`docs/evidence/codex-config-2027-01-01.md:96-105`
+- 状態: `7c6fd6c7` で直った
+- 場所: `.codex/config.toml:71-73`、`docs/evidence/codex-config-2027-01-01.md:96-105`(行番号は直す前のもの)
 - コメントは、`Ignored unsupported project-local config keys ...: profiles` の警告を 0.179.0 でも見たと書く。evidence の profile の表にあるのは「エラーにならず、`danger-full-access` のまま」で、警告の文はない
 - 主張は正しい。S3 の `codex exec` の記録(一時ディレクトリの 4 回分)に、同じ文が出ていた。`codex debug prompt-input` では出ない
 - 直し方: evidence の 105 行目の下に、`codex exec` で警告が出たことを 1 行足す
@@ -102,3 +105,32 @@ Rollout の項目は、M1 の抜けを除いて evidence と合っている。up
 - フルのテスト(あとの gate で 1 回走る)
 - API キーでログインした場合の `gpt-5.6-sol`。evidence も ChatGPT アカウントだけで、Rollout もそう限っている
 - AC2、AC3、AC7 の再実行。モデルを呼ぶ回数の枠を使い切っているので、記録との突き合わせにとどめた
+
+## 再レビュー(TASK review-2)
+
+- Date: 2027-01-01
+- 範囲: `7c6fd6c7`(L1 と L2 の直し)だけ
+- Merge: 可。M1 を PR の本文で直すことは、前と同じく条件に残る
+- ゲート: `./scripts/run-static-verify.sh` は終了コード 0(HEAD `7c6fd6c7`、BASE `f1d9bd12`)。log は `docs/evidence/verify-2026-12-31-181654.log`
+
+L1 と L2 は直っている。新しい所見は LOW 1 件(R1)で、直さずに進めてもよい。
+
+**L1**: コメント(`.codex/config.toml:58-62`)に `codex-cli 0.179.0` が入り、既定の 2% で足りるかがモデルで変わることも書かれた。evidence の版ごとの表のうち、0.154.0 の 100 → 230、0.174.0 の 229 → 229、約 20 件での 267 → 267 と合う。2 つの写しは同じ中身で、モデル名はない。
+
+**L2**: evidence の 107 行目に、17 回とも警告が出たと書かれた。S3 の記録を数えると、AC2 の 3 回、AC3 の 2 回、AC7 の 12 回のすべてに同じ文があった。
+
+### R1(LOW): 文脈の大きいモデルでも、スキルが多いと説明文は短くなる
+
+- 場所: `.codex/config.toml:60-62`(`templates/base/` も同じ)
+- コメントは、既定の 2% で説明文が短くなるのは「スキルが多く、文脈が大きくないモデルのときだけ」(`only`)と書く。文脈の大きいモデルでも、スキルが多ければ短くなる
+- 0.179.0 で、`max_context_tokens` を書かずに `codex debug prompt-input x` を打ち、ralph の 14 件の説明文が元の長さで渡るかを数えた
+
+| モデル | スキル | 中央値 | 短くなった ralph のスキル |
+|---|---:|---:|---:|
+| `gpt-6.2-sol`(文脈が大きい) | 123 件 | 229 文字 | 14 件中 6 件 |
+| `gpt-6-astra` | 123 件 | 100 文字 | 14 件中 14 件 |
+| `gpt-6.2-sol` | 18 件 | 267 文字 | 0 件 |
+
+- 1 行目は、10000 を書いた場合と同じ結果になる。文脈の大きさで決まるのは、短くなるかどうかではなく、10000 を書くと既定より長くなるかどうか
+- 影響: 設定の値と動きは正しい。コメントを読んだ人が、文脈の大きいモデルなら説明文が全部渡ると受け取るおそれがあるだけ
+- 直し方: `which cuts the descriptions short only with many skills on a model whose context window is not large` を、`which is less than 10000 on a model whose context window is not large, so many skills get shorter descriptions there` のように直す。次にこのファイルを変えるときでもよい
