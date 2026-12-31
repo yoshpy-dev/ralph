@@ -155,6 +155,10 @@ Critical forks: 上の 3 点のほかになし
   - [x] S5(03b43645): 文書。計画の Affected areas にない `docs/plans/templates/feature-plan.md` と plan スキルの `template.md` のコメントも、手順 10.d に合わせた
   - `/sync-docs` への申し送り: `[plan_visual].opener` の説明(`README.md`、`templates/base/ralph.toml`、`internal/config/config.go`)は `/plan` のページだけを挙げているが、`/spec` の図も同じコマンドで開く。`docs/recipes/codex-setup.md` は、Codex の sandbox で図が inline SVG になることに触れていない
   - 実測と見本の確認の記録: `docs/evidence/drawio-figures-probe-2026-12-31.md`
+  - 直し 1(712ada35): self-review の LOW 6 件
+  - 直し 2(9399c2d6): `/test` で見つかった `check` の抜けとテストの穴。`check` の所見は AC2 の 7 種類(D1〜D7)に、箱の印や大きさがない cell(D8、D9)と、閉じ忘れなどの書き間違い(D10)を足して 10 種類になった
+  - 計画との違い: Assumptions は「`--theme` を条件つきで渡す」と書いたが、`--theme` を知らない版が値を入力ファイルと取り違えるので、`--svg-theme light` をいつも渡す
+  - `run-verify.sh` は、この Mac では `origin/main` でも落ちるシェルテストが 3 本ある(会社の secret scan の hook と、`rm` の確認用スクリプトのため)。どちらの設定も変えず、設定のない Linux のコンテナと CI で確かめる
 - [ ] Review artifact created
 - [ ] Verification artifact created
 - [ ] Test artifact created
