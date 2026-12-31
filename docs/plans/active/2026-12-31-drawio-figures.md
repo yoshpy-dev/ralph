@@ -150,9 +150,11 @@ Critical forks: 上の 3 点のほかになし
   - [x] S1(8e2f9d71、c2470d04): `scripts/drawio-figures.sh` とテスト。`internal/scaffold/embed_test.go` の必須スクリプトの一覧に 1 行足した(計画の Affected areas にないファイル)
   - [x] S2(e26ff5ee): スキルと見本 6 枚。6 枚の PNG を見て、はみ出し・重なり・外れた矢印がないことを確かめた
   - [x] S3(78f1c971): `/plan` の手順 10、`diagrams.md`、テンプレート、`lint` の L4。線の役割を 2 つ(足した線、消した線)足した
-  - [ ] S3b: `docs/tech-debt/README.md` の「Test gaps of the plan-visual-easy PR」の行が、`lint_page` を次に変えるときを返済の時期としているので、その (a)(b)(e) を返す — verify: `./tests/test-plan-visual.sh && ./scripts/check-skill-sync.sh && ./scripts/check-sync.sh`
-  - [ ] S4: `/pr` と `/spec`
-  - [ ] S5: 文書
+  - [x] S3b(d96b83e3): `docs/tech-debt/README.md` の「Test gaps of the plan-visual-easy PR」の行が、`lint_page` を次に変えるときを返済の時期としているので、その (a)(b)(e) を返した — verify: `./tests/test-plan-visual.sh && ./scripts/check-skill-sync.sh && ./scripts/check-sync.sh`。負債の行の更新は `/sync-docs` でする
+  - [x] S4(6b03b483): `/pr` の手順 5.a と `/spec` の「The spec figure」
+  - [x] S5(03b43645): 文書。計画の Affected areas にない `docs/plans/templates/feature-plan.md` と plan スキルの `template.md` のコメントも、手順 10.d に合わせた
+  - `/sync-docs` への申し送り: `[plan_visual].opener` の説明(`README.md`、`templates/base/ralph.toml`、`internal/config/config.go`)は `/plan` のページだけを挙げているが、`/spec` の図も同じコマンドで開く。`docs/recipes/codex-setup.md` は、Codex の sandbox で図が inline SVG になることに触れていない
+  - 実測と見本の確認の記録: `docs/evidence/drawio-figures-probe-2026-12-31.md`
 - [ ] Review artifact created
 - [ ] Verification artifact created
 - [ ] Test artifact created
