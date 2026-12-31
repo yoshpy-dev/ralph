@@ -1,6 +1,6 @@
 ---
 name: drawio-figures
-description: How a ralph flow draws a figure with draw.io. Read it only when a step of /plan (step 10, the visual review page), /spec (the final review and the docs/spec PR), or /pr (step 5.a, fixing the overview figure) draws or redraws a figure. Do not use it for any other request for a diagram, such as "draw this" or "turn it into a figure".
+description: How a ralph flow draws a figure with draw.io. Read it only when a step of /plan (step 10, the visual review page), /spec (the spec figure, drawn in step 4, shown in step 5, and put in the docs/spec PR of step 8), or /pr (step 5.a, fixing any figure of the plan's page that no longer matches the diff) draws or redraws a figure. Do not use it for any other request for a diagram, such as "draw this" or "turn it into a figure".
 ---
 Draw a figure as draw.io XML, check it, and put it in a page or an image.
 
@@ -13,8 +13,8 @@ the app, and not the `drawio` command.
 | Caller | Figure | Command |
 |--------|--------|---------|
 | `/plan` step 10 | every figure of the visual review page | `embed` |
-| `/pr` step 5.a | the overview figure, when it no longer matches the diff | `embed` |
-| `/spec` final review and docs/spec PR | the figure that shows the spec | `png` |
+| `/pr` step 5.a | any figure of that page that no longer matches the diff: an easy figure (the overview included), `detail-overview`, or the file map | `embed` |
+| `/spec` step 4 ("The spec figure") | the one figure of the spec, shown in step 5 and put in the docs/spec PR of step 8 | `png` |
 
 What to draw is in [diagrams.md](../plan/diagrams.md): the rules of the easy
 figures, the number of figures, the meaning of each color and line, the sizes,

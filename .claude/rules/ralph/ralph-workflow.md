@@ -7,15 +7,21 @@ workflow guidance formerly in CLAUDE.md.
 
 - All skills (`/spec`, `/plan`, `/implement`, `/self-review`, `/verify`,
   `/test`, `/sync-docs`, `/cross-review`, `/pr`, `/audit-harness`, `/org`,
-  `/director`) are auto-invoked. The scaffold ships no manual-trigger skill.
+  `/director`, `/drawio-figures`) are auto-invoked. The scaffold ships no
+  manual-trigger skill. `/drawio-figures` is only for the figure steps of
+  `/plan`, `/spec`, and `/pr`, not for other requests for a diagram.
 - Use `/spec` when the request is too vague for `/plan`. `/spec` refines
   abstract ideas through decision-tree questioning with recommended answers,
   codebase exploration, web research, and interactive clarification. Issue-only
   specs use a temporary clean-base worktree and cleanup; saved specs either
-  create a docs/spec PR or hand off to `/plan` in the same task worktree.
+  create a docs/spec PR or hand off to `/plan` in the same task worktree. A
+  spec that needs a figure shows one, drawn with draw.io, in the final review
+  and, when `gh` supports `--attach`, in the docs/spec PR; where draw.io does
+  not work, it goes without.
 - Use `/plan` before risky, ambiguous, or multi-file work. `/plan` ensures a
   clean-base task worktree before writing plan artifacts, then shows a visual
-  review page (diagrams of what will be built) and asks for approval
+  review page (diagrams of what will be built, drawn with draw.io, or as inline
+  SVG where draw.io does not work) and asks for approval
   (Approve / Needs changes) before `/implement`. Approval is recorded as
   `Status: Approved` plus a digest on the plan's `- Approved:` line.
 - `/implement` resumes the task worktree and starts interactive implementation.
@@ -46,9 +52,11 @@ workflow guidance formerly in CLAUDE.md.
 - The other model's findings are presented to the user for judgment — never
   auto-applied.
 - `/pr` creates the pull request (attaching the plan's overview diagram when
-  `gh` supports `--attach`), archives the plan, cleans up the task
-  worktree/local branch, and completes the hand-off. A task is "done" when the
-  PR is created and cleanup has either succeeded or reported recoverable state.
+  `gh` supports `--attach`, after fixing, in draw.io or inline SVG, the
+  diagrams that no longer match the diff), archives the plan, cleans up the
+  task worktree/local branch, and completes the hand-off. A task is "done" when
+  the PR is created and cleanup has either succeeded or reported recoverable
+  state.
 - Subagent execution model: in `/implement`, the post-impl pipeline runs via
   `Task(subagent_type=...)` calls (`reviewer`, `verifier`, `tester`,
   `doc-maintainer`). See `.claude/rules/ralph/subagent-policy.md`.
