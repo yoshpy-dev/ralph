@@ -1,6 +1,6 @@
 ---
 name: drawio-figures
-description: How a ralph flow draws a figure with draw.io. Read it only when a step of /plan (step 10, the visual review page), /spec (the spec figure, drawn in step 4, shown in step 5, and put in the docs/spec PR of step 8), or /pr (step 5.a, fixing any figure of the plan's page that no longer matches the diff) draws or redraws a figure. Do not use it for any other request for a diagram, such as "draw this" or "turn it into a figure".
+description: How a ralph flow draws a figure with draw.io. Read it only when a step of /plan (step 10, the visual review page), /spec (the spec figure, drawn in step 4, shown in step 5, and put in the docs/spec PR of step 8), or /pr (step 5.a, fixing any figure of the plan's page that no longer matches the diff) draws or redraws a figure, or when a feature org's leader or /director draws a page by diagrams.md of /plan (the per-plan page, the split plan's page). Do not use it for any other request for a diagram, such as "draw this" or "turn it into a figure".
 ---
 Draw a figure as draw.io XML, check it, and put it in a page or an image.
 
@@ -15,6 +15,10 @@ the app, and not the `drawio` command.
 | `/plan` step 10 | every figure of the visual review page | `embed` |
 | `/pr` step 5.a | any figure of that page that no longer matches the diff: an easy figure (the overview included), `detail-overview`, or the file map | `embed` |
 | `/spec` step 4 ("The spec figure") | the one figure of the spec, shown in step 5 and put in the docs/spec PR of step 8 | `png` |
+| a feature org's leader (the per-plan page), `/director` (the split plan's page) | every figure of that visual review page, drawn by `diagrams.md` | `embed` |
+
+`/spec` shows its PNG with `./scripts/plan-visual.sh open`, which opens any
+file, not only an HTML page.
 
 What to draw is in [diagrams.md](../plan/diagrams.md): the rules of the easy
 figures, the number of figures, the meaning of each color and line, the sizes,
@@ -79,7 +83,7 @@ style.md.
 
 | Caller | Place |
 |--------|-------|
-| `/plan`, `/pr` | `.harness/state/plan-visual/<slug>/<figure-id>.drawio`, next to the page `.harness/state/plan-visual/<slug>.html` (gitignored) |
+| `/plan`, `/pr`, a leader, `/director` | `.harness/state/plan-visual/<slug>/<figure-id>.drawio`, next to the page `.harness/state/plan-visual/<slug>.html` (gitignored) |
 | `/spec` | a work directory outside the repository: the agent's scratch directory, else `$(mktemp -d)` |
 
 Never commit a `.drawio` file, a page, or a PNG.
@@ -102,8 +106,9 @@ row there.
 
 To go on without draw.io:
 
-- `/plan` and `/pr`: draw **every** figure of that page as inline SVG, as
-  diagrams.md and the page template show. Do not mix the two kinds on one page.
+- `/plan`, `/pr`, a leader, and `/director`: draw **every** figure of that page
+  as inline SVG, as diagrams.md and the page template show. Do not mix the two
+  kinds on one page.
   Delete `.harness/state/plan-visual/<slug>/`, so that a later step does not
   take an old `.drawio` for the source of a figure.
 - `/spec`: leave the figure out and say why.
@@ -121,7 +126,8 @@ To go on without draw.io:
 - A cell that comes later is drawn on top: panels first, then boxes, lines, and
   badges.
 - A box needs `vertex="1"` and a `width` and a `height` in its geometry; a line
-  needs `edge="1"`. draw.io leaves out what lacks them and still exits 0.
+  needs `edge="1"`. draw.io leaves out a cell that has neither, and for a box
+  with no size it draws no frame (its label can stay); it still exits 0.
 - A line names its boxes in `source` and `target`, so it follows them when they
   move. Only the arrows of a sequence figure use points instead. Every line
   needs `<mxGeometry relative="1" as="geometry"/>`; without it draw.io draws

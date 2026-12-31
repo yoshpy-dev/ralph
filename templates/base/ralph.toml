@@ -87,9 +87,10 @@ cross_review = false
 # of /plan, and which browser takes its screenshots. browser is the path of
 # a Chrome or Chromium executable: empty (default) looks for one, "none"
 # means there is none, and any other value must be an absolute path (a
-# "~/" is not expanded). opener is the command that opens the page: empty
-# (default) uses open on macOS, else xdg-open, "none" opens nothing, and
-# any other value is one word with no space that does not start with "-".
+# "~/" is not expanded). opener is the command that opens the page, and the
+# PNG of /spec's figure: empty (default) uses open on macOS, else xdg-open,
+# "none" opens nothing, and any other value is one word with no space that
+# does not start with "-".
 # Both belong to one machine, so only ralph.local.toml may set them and
 # this file fails to load with either: the lines stay comments here; copy
 # one into [plan_visual] of ralph.local.toml to set it.

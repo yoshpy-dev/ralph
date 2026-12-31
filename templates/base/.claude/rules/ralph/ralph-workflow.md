@@ -9,7 +9,9 @@ workflow guidance formerly in CLAUDE.md.
   `/test`, `/sync-docs`, `/cross-review`, `/pr`, `/audit-harness`, `/org`,
   `/director`, `/drawio-figures`) are auto-invoked. The scaffold ships no
   manual-trigger skill. `/drawio-figures` is only for the figure steps of
-  `/plan`, `/spec`, and `/pr`, not for other requests for a diagram.
+  `/plan`, `/spec`, and `/pr`, and for the pages a feature org's leader and
+  `/director` draw by `/plan`'s `diagrams.md`, not for other requests for a
+  diagram.
 - Use `/spec` when the request is too vague for `/plan`. `/spec` refines
   abstract ideas through decision-tree questioning with recommended answers,
   codebase exploration, web research, and interactive clarification. Issue-only

@@ -4,7 +4,7 @@
 
 ## 全体図
 
-<!-- /plan の図解ページの全体図を /pr が --attach で載せる。載せられないときは理由を 1 行書く。 -->
+<!-- /plan の図解ページの全体図を /pr が --attach で載せる。/spec の docs/spec PR では、下の画像の行を /spec の図の PNG(.harness/state/specs/<date>-<slug>.drawio.png)に置き換えて同じように載せる。載せられないとき、図がないときは理由を 1 行書く。 -->
 
 ![全体図](.harness/state/plan-visual/<slug>-overview.png)
 

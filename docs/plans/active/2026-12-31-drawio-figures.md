@@ -159,7 +159,8 @@ Critical forks: 上の 3 点のほかになし
   - 直し 2(9399c2d6): `/test` で見つかった `check` の抜けとテストの穴。`check` の所見は AC2 の 7 種類(D1〜D7)に、箱の印や大きさがない cell(D8、D9)と、閉じ忘れなどの書き間違い(D10)を足して 10 種類になった
   - 計画との違い: Assumptions は「`--theme` を条件つきで渡す」と書いたが、`--theme` を知らない版が値を入力ファイルと取り違えるので、`--svg-theme light` をいつも渡す
   - `run-verify.sh` は、この Mac では `origin/main` でも落ちるシェルテストが 3 本ある(会社の secret scan の hook と、`rm` の確認用スクリプトのため)。どちらの設定も変えず、設定のない Linux のコンテナと CI で確かめる
-- [ ] Review artifact created
-- [ ] Verification artifact created
-- [ ] Test artifact created
+  - `/sync-docs`(cycle 1): 上の申し送りと、verify の V1〜V4・V11、台帳の行を反映した。記録は `docs/reports/sync-docs-2026-12-31-drawio-figures.md`
+- [x] Review artifact created
+- [x] Verification artifact created
+- [x] Test artifact created
 - [ ] PR created
