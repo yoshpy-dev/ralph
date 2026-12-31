@@ -147,6 +147,12 @@ Critical forks: 上の 3 点のほかになし
 - [x] Plan approved
 - [x] Branch created
 - [x] Implementation started
+  - [x] S1(8e2f9d71、c2470d04): `scripts/drawio-figures.sh` とテスト。`internal/scaffold/embed_test.go` の必須スクリプトの一覧に 1 行足した(計画の Affected areas にないファイル)
+  - [x] S2(e26ff5ee): スキルと見本 6 枚。6 枚の PNG を見て、はみ出し・重なり・外れた矢印がないことを確かめた
+  - [x] S3(78f1c971): `/plan` の手順 10、`diagrams.md`、テンプレート、`lint` の L4。線の役割を 2 つ(足した線、消した線)足した
+  - [ ] S3b: `docs/tech-debt/README.md` の「Test gaps of the plan-visual-easy PR」の行が、`lint_page` を次に変えるときを返済の時期としているので、その (a)(b)(e) を返す — verify: `./tests/test-plan-visual.sh && ./scripts/check-skill-sync.sh && ./scripts/check-sync.sh`
+  - [ ] S4: `/pr` と `/spec`
+  - [ ] S5: 文書
 - [ ] Review artifact created
 - [ ] Verification artifact created
 - [ ] Test artifact created
