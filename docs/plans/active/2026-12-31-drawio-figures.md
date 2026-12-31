@@ -86,17 +86,17 @@ Critical forks: 上の 3 点のほかになし
 
 ## Acceptance criteria
 
-- [ ] AC1: `drawio-figures` スキルが 4 か所にあり、`./scripts/check-skill-sync.sh` と `./scripts/check-sync.sh` が通る。nntto/skills の文章と見本を含まず、出典のリンクと「写していない」ことを書いている
-- [ ] AC2: `drawio-figures.sh check <file>` が次を 1 行 1 件で出して 1 で終わり、問題がなければ何も出さずに 0 で終わる: 重なった id、存在しない親、`<mxGeometry>` のない線、存在しない接続先、属性の中の裸の `<` と `&`、`html=1` のラベルで消えるタグ(`&lt;slug&gt;`)、図形が 1 つもないファイル
-- [ ] AC3: `png` と `embed` は、`check` が 1 件でも出したら書き出さずに 1 で終わる。draw.io がなければ 2 で終わる。書き出しに失敗したとき、60 秒で終わらないとき、元の cell が SVG に欠けているときは 1 で終わり、出力先のファイル(ページ、PNG)を前のまま残す
-- [ ] AC4: `embed <page> <figure-id> <file> [--label <text>]` が、その `<figure>` の `<svg>` だけを置き換える。同じ図を 2 回埋め込んでも結果は変わらず、ほかの図とページの残りはバイト単位で同じ。埋め込んだ SVG は明るい配色に固定され、draw.io の「Text is not SVG」の案内を含まない。`aria-label` は `--label` の値、なければ前の値になる
-- [ ] AC5: `plan-visual.sh lint` が、draw.io の図の `n-*` の cell を箱として数え、6 つ以上で L4 を出す。draw.io の図に `n-*` の cell が 1 つもないときも L4 を出す。今の inline SVG のページの判定は変わらない
-- [ ] AC6: `samples/` の見本がすべて `check` を通り、手元の draw.io で書き出した PNG に、文字のはみ出し・重なり・外れた矢印がない
-- [ ] AC7: `/plan` の手順 10 と `diagrams.md` が、図ごとの `.drawio` の置き場所、`embed` の打ち方、draw.io が使えないときの描き方を書いている
-- [ ] AC8: `/pr` が、図を実装に合わせて直すとき、`.drawio` があればそれを直して `embed` し、なければ今までどおりページの SVG を直す。撮り方と貼り方は変わらない
-- [ ] AC9: `/spec` が、最終確認の前に図を描くかを決め、描いたら PNG を開いて見せ、docs/spec PR の本文に貼る。描かない・描けないときは理由を言う。承認の前の図はリポジトリの外に置き、直し・取り消し・Issue-only・PR のそれぞれで、図をどこに置いてどう片付けるかを書いている
-- [ ] AC10: draw.io のない環境で `/plan` と `/pr` が今と同じに動く(`embed` が 0 以外で終わったときの手順が書いてあり、`visual-template.html` の inline SVG の見本が残っている)
-- [ ] AC11: `ralph init` で作ったプロジェクトに、スキルとスクリプト(実行権限つき)が入る
+- [x] AC1: `drawio-figures` スキルが 4 か所にあり、`./scripts/check-skill-sync.sh` と `./scripts/check-sync.sh` が通る。nntto/skills の文章と見本を含まず、出典のリンクと「写していない」ことを書いている
+- [x] AC2: `drawio-figures.sh check <file>` が次を 1 行 1 件で出して 1 で終わり、問題がなければ何も出さずに 0 で終わる: 重なった id、存在しない親、`<mxGeometry>` のない線、存在しない接続先、属性の中の裸の `<` と `&`、`html=1` のラベルで消えるタグ(`&lt;slug&gt;`)、図形が 1 つもないファイル
+- [x] AC3: `png` と `embed` は、`check` が 1 件でも出したら書き出さずに 1 で終わる。draw.io がなければ 2 で終わる。書き出しに失敗したとき、60 秒で終わらないとき、元の cell が SVG に欠けているときは 1 で終わり、出力先のファイル(ページ、PNG)を前のまま残す
+- [x] AC4: `embed <page> <figure-id> <file> [--label <text>]` が、その `<figure>` の `<svg>` だけを置き換える。同じ図を 2 回埋め込んでも結果は変わらず、ほかの図とページの残りはバイト単位で同じ。埋め込んだ SVG は明るい配色に固定され、draw.io の「Text is not SVG」の案内を含まない。`aria-label` は `--label` の値、なければ前の値になる
+- [x] AC5: `plan-visual.sh lint` が、draw.io の図の `n-*` の cell を箱として数え、6 つ以上で L4 を出す。draw.io の図に `n-*` の cell が 1 つもないときも L4 を出す。今の inline SVG のページの判定は変わらない
+- [x] AC6: `samples/` の見本がすべて `check` を通り、手元の draw.io で書き出した PNG に、文字のはみ出し・重なり・外れた矢印がない
+- [x] AC7: `/plan` の手順 10 と `diagrams.md` が、図ごとの `.drawio` の置き場所、`embed` の打ち方、draw.io が使えないときの描き方を書いている
+- [x] AC8: `/pr` が、図を実装に合わせて直すとき、`.drawio` があればそれを直して `embed` し、なければ今までどおりページの SVG を直す。撮り方と貼り方は変わらない
+- [x] AC9: `/spec` が、最終確認の前に図を描くかを決め、描いたら PNG を開いて見せ、docs/spec PR の本文に貼る。描かない・描けないときは理由を言う。承認の前の図はリポジトリの外に置き、直し・取り消し・Issue-only・PR のそれぞれで、図をどこに置いてどう片付けるかを書いている
+- [x] AC10: draw.io のない環境で `/plan` と `/pr` が今と同じに動く(`embed` が 0 以外で終わったときの手順が書いてあり、`visual-template.html` の inline SVG の見本が残っている)
+- [x] AC11: `ralph init` で作ったプロジェクトに、スキルとスクリプト(実行権限つき)が入る
 - [ ] AC12: `./scripts/run-verify.sh` が通る
 
 ## Implementation outline
@@ -160,6 +160,7 @@ Critical forks: 上の 3 点のほかになし
   - 計画との違い: Assumptions は「`--theme` を条件つきで渡す」と書いたが、`--theme` を知らない版が値を入力ファイルと取り違えるので、`--svg-theme light` をいつも渡す
   - `run-verify.sh` は、この Mac では `origin/main` でも落ちるシェルテストが 3 本ある(会社の secret scan の hook と、`rm` の確認用スクリプトのため)。どちらの設定も変えず、設定のない Linux のコンテナと CI で確かめる
   - `/sync-docs`(cycle 1): 上の申し送りと、verify の V1〜V4・V11、台帳の行を反映した。記録は `docs/reports/sync-docs-2026-12-31-drawio-figures.md`
+  - `/cross-review`(cycle 1): codex の指摘は 0 件。記録は `docs/reports/cross-review-triage-drawio-figures.md`
 - [x] Review artifact created
 - [x] Verification artifact created
 - [x] Test artifact created
