@@ -70,7 +70,7 @@ message.
 | Specs, `docs/specs/` | search for the names, then read the sections on the decision and its alternatives |
 | Plans, `docs/plans/` (`active/` and `archive/`) | the same; "Design decisions" and "Non-goals" hold the reasons |
 | Commits | `git log -S '<text>'` for the commits that added or removed a text; for one file, `git log --follow -S '<text>' -- <file>`, which goes on through a rename; `git blame <file>` for the last commit of each line; `git show <commit>` for a message. When a commit only moved or reformatted the code, go on to the one before it |
-| PRs and issues | the number is often in the subject of a commit or of a merge: `gh pr view <number>` or `gh issue view <number>` for the text, then the same with `--comments`, which prints the discussion only; the comments on lines of a PR's diff are not in it: `gh api 'repos/{owner}/{repo}/pulls/<number>/comments'`. Without a number, `gh pr list --state all --search '<words>'` and `gh issue list --state all --search '<words>'`; for a PR, a commit hash works as a word |
+| PRs and issues | the number is often in the subject of a commit or of a merge: `gh pr view <number>` or `gh issue view <number>` for the text, then the same with `--comments`, which prints the discussion only; the comments on lines of a PR's diff are not in it: `gh api --paginate 'repos/{owner}/{repo}/pulls/<number>/comments'`. Without a number, `gh pr list --state all --search '<words>'` and `gh issue list --state all --search '<words>'`; for a PR, a commit hash works as a word |
 | Other records | decision records such as `docs/adr/`, the changelog, comments next to the code |
 
 A record of the reason says why. A commit that says only what changed is a
@@ -156,7 +156,7 @@ the conventions in AGENTS.md and `.codex/AGENTS.override.md`.
 | Skill invocation | started by a question; `/skill-name` slash command | started by a question; `$skill-name` mention or the `/skills` menu (avoid the `/skill-name` form — it collides with built-ins) |
 | Skill body path | `.claude/skills/<name>/SKILL.md` | `.agents/skills/<name>/SKILL.md` |
 | Read-only subagent | `Explore` | `explorer` |
-| git and gh | most read-only git commands run without a prompt, and so do `gh pr view`, `gh pr list`, `gh issue view`, and `gh issue list`, which the project's `.claude/settings.json` allows; when a git command is refused, read again with a simpler one: a single command with no variable, no loop, and no complex search pattern | they run in the sandbox; without network, `gh` fails, so PRs and issues are records you could not read |
+| git and gh | most read-only git commands run without a prompt, and so do `gh pr view`, `gh pr list`, `gh issue view`, and `gh issue list`, which the project's `.claude/settings.json` allows; when a git command is refused, read again with a plainer one: a single command with no variable and no loop, fewer options (`git log` without `-i`), a space between an option and its value (`-A 5`, not `-A5`), and no braces in the search pattern | they run in the sandbox; without network, `gh` fails, so PRs and issues are records you could not read |
 | draw.io | runs from the script | aborts inside the sandbox; then follow the end of step 5 |
 
 The drift check (`./scripts/check-skill-sync.sh`) cross-checks both bodies and

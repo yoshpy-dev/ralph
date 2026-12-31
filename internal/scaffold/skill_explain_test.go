@@ -132,19 +132,23 @@ func TestExplainSkill_FrontmatterIsPlainYAML(t *testing.T) {
 	}
 }
 
-// TestExplainSkill_StartsOnItsOwn looks for each setting that would keep a CLI
-// from starting the skill on a question that does not name it. allowed-tools is
-// one of them: when the model picks a skill that has it, Claude Code asks the
-// user first, and `claude -p`, with nobody to ask, refuses (seen in 2.1.358,
-// docs/evidence/explain-skill-trial-2026-12-31.md). The key only approves tools
-// in advance and limits none, so leaving it out does not let the skill do more.
+// TestExplainSkill_StartsOnItsOwn allows no key in the frontmatter but name and
+// description, since some others keep a CLI from starting the skill on a
+// question that does not name it. disable-model-invocation is one, and so is
+// paths, which takes the skill off the list the model reads. allowed-tools and
+// disallowed-tools are two more: when the model picks a skill that has one of
+// them, `claude -p` refuses to start it without an approval (seen in 2.1.358,
+// docs/evidence/explain-skill-trial-2026-12-31.md and
+// docs/reports/review-2026-12-31-explain-skill-reviewer.md). allowed-tools only
+// approves tools in advance and limits none, so leaving it out does not let the
+// skill do more.
 func TestExplainSkill_StartsOnItsOwn(t *testing.T) {
 	for _, rel := range explainSkillCopies {
 		t.Run(rel, func(t *testing.T) {
 			keys, _ := readSkill(t, rel)
-			for _, key := range []string{"disable-model-invocation", "user-invocable", "allowed-tools"} {
-				if value, ok := keys[key]; ok {
-					t.Errorf("frontmatter sets %s: %s, want the key left out", key, value)
+			for key, value := range keys {
+				if key != "name" && key != "description" {
+					t.Errorf("frontmatter sets %s: %s, want no key but name and description", key, value)
 				}
 			}
 
@@ -189,11 +193,12 @@ func TestExplainSkill_LinksResolve(t *testing.T) {
 }
 
 // TestExplainSkill_KeepsTheRulesAnAnswerIsCheckedBy looks for the lines whose
-// loss no other test would show: the rule against line references, and the
-// three ways the search for a reason ends.
+// loss no other test would show: the rule to change nothing, the rule against
+// line references, and the three ways the search for a reason ends.
 func TestExplainSkill_KeepsTheRulesAnAnswerIsCheckedBy(t *testing.T) {
 	_, body := readSkill(t, explainRootClaude)
 	for _, line := range []string{
+		"- **Change nothing.** ",
 		"- **Write no line references.** ",
 		"| A record gives the reason | ",
 		"| You read every place the project has, and no record gives it | ",
