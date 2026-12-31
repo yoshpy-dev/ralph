@@ -40,6 +40,7 @@ and [style.md](style.md) holds the style strings.
      ```sh
      ./scripts/drawio-figures.sh embed <page.html> <figure-id> <fig.drawio> --label '<text>'
      ```
+     Run the `embed` commands of one page one at a time, not in parallel.
    - For an image:
      ```sh
      ./scripts/drawio-figures.sh png <fig.drawio> <out.drawio.png>
@@ -87,15 +88,17 @@ Never commit a `.drawio` file, a page, or a PNG.
 
 Read the exit code and stderr of `embed` or `png`.
 
-- **Exit 1 with findings of `check`** (`<cell id>: D<n>: ...`): the figure is
-  wrong, not draw.io. Fix the figure.
-- **Exit 1 for a wrong argument** (no such figure id, no label, a path that
-  cannot be written): fix the command.
-- **Exit 2** (no draw.io on this machine): go on without draw.io.
-- **Exit 1 from the export** while `check` exits 0 (draw.io failed, did not
-  finish within 60 seconds, or left out cells): run the same command one more
-  time at most, then go on without draw.io. In the Codex sandbox, draw.io
-  aborts right after it starts, so expect this there.
+| Exit | What stderr says | What to do |
+|------|------------------|------------|
+| 2 | no draw.io on this machine | go on without draw.io |
+| 1 | findings of `check` (`<cell id>: D<n>: ...`) | the figure is wrong, not draw.io: fix the figure |
+| 1 | a wrong argument: no such figure id, no label, a path that cannot be written | fix the command |
+| 1 | the page changed while `embed` ran | run the same command again |
+| 1 | the exported SVG has no `data-cell-id` (an old draw.io) | go on without draw.io; another run ends the same way |
+| 1 | anything else: draw.io failed or did not finish within 60 seconds, it left out cells, the cells cannot be compared, the output is no PNG | run the same command one more time at most, then go on without draw.io |
+
+In the Codex sandbox, draw.io aborts right after it starts, so expect the last
+row there.
 
 To go on without draw.io:
 

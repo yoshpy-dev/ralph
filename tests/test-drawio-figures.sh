@@ -172,7 +172,8 @@ export TMPDIR FAKE_STATE
 # tag and the notice. Settings:
 #   FAKE_MODE   nothing (exit 0, no file), noids (no data-cell-id), exit3
 #               (30 lines of output, exit 3), notpng (a png that is none),
-#               slow (0.4 seconds), hang (30 seconds)
+#               slow (0.4 seconds), hang (30 seconds), wrapper (30 seconds,
+#               but TERM ends the stand-in and not its child)
 #   FAKE_DROP   ids left out of the SVG
 #   FAKE_EMPTY  ids whose group is empty
 #   FAKE_EDITS  a file that gets one more line during the run
@@ -207,6 +208,11 @@ case "${FAKE_MODE:-}" in
     # Like a wrapper that starts the app as a child, both deaf to TERM.
     trap '' TERM
     sleep 30 &
+    printf '%s\n' "$$" "$!" > "$FAKE_STATE/pids"
+    wait
+    ;;
+  wrapper)
+    (trap '' TERM; exec sleep 30) &
     printf '%s\n' "$$" "$!" > "$FAKE_STATE/pids"
     wait
     ;;
@@ -256,9 +262,22 @@ PATH="$_tmp/bin:$PATH"
 export PATH
 
 # What the script runs, for the cases whose PATH holds no drawio.
-for _tool in awk cat cp env grep mktemp mv od ps rm sed sleep tail tr; do
+for _tool in awk cat cmp cp env grep mktemp mv od ps rm sed sleep tail tr; do
   ln -s "$(command -v "$_tool")" "$_tmp/tools/$_tool"
 done
+
+# Tools for one case each, in a directory to put first on PATH: a grep and an
+# awk that fail, and an awk after which the page has one more line, as if
+# somebody else wrote it while embed makes the new page.
+mkdir "$_tmp/bad-grep" "$_tmp/bad-awk" "$_tmp/race-awk"
+printf '#!/bin/sh\nexit 2\n' > "$_tmp/bad-grep/grep"
+cp "$_tmp/bad-grep/grep" "$_tmp/bad-awk/awk"
+cat > "$_tmp/race-awk/awk" <<STUB
+#!/bin/sh
+"$(command -v awk)" "\$@" || exit
+[ "\$2" != mode=page ] || printf '\nwritten by somebody else\n' >> "\$RACE_PAGE"
+STUB
+chmod +x "$_tmp/bad-grep/grep" "$_tmp/bad-awk/awk" "$_tmp/race-awk/awk"
 
 # write_fig <file> <xml...> — a figure with the root cells and <xml>.
 write_fig() {
@@ -492,6 +511,15 @@ run_fake "FAKE_EDITS=$_page" "$FIGURES" embed "$_page" fig-a "$_good"
 assert_eq "a page edited while draw.io runs: exits 0" 0 "$_rc"
 assert_contains "a page edited while draw.io runs keeps the edit" "added during the run" "$_page"
 
+write_page "$_old_svg"
+{ cat "$_page"; printf '\nwritten by somebody else\n'; } > "$_tmp/expected"
+run env PATH="$_tmp/race-awk:$PATH" RACE_PAGE="$_page" "$FIGURES" embed "$_page" fig-a "$_good"
+assert_eq "a page written while embed makes the new one: exits 1" 1 "$_rc"
+assert_contains "a page written while embed makes the new one: says so" "$_page changed while embed was replacing the figure; run it again" "$_err"
+assert_empty_file "a page written while embed makes the new one: stdout stays empty" "$_out"
+assert_same_bytes "a page written while embed makes the new one keeps what was written" "$_tmp/expected" "$_page"
+assert_clean "a page written while embed makes the new one: no temporary file is left"
+
 # expect_embed_refused <desc> <text on stderr> <args after the page...> —
 # embed exits 1 before draw.io starts and leaves the page alone.
 expect_embed_refused() {
@@ -604,6 +632,26 @@ run_fake FAKE_MODE=notpng "$FIGURES" png "$_good" "$_dir/never.png"
 assert_absent "a failed png creates no file" "$_dir/never.png"
 assert_clean "a failed png leaves no temporary file"
 
+# A grep or an awk that fails is not taken for a clean result or a finding.
+run env PATH="$_tmp/bad-grep:$PATH" "$FIGURES" embed "$_page" fig-a "$_good"
+assert_eq "a grep that fails: embed exits 1" 1 "$_rc"
+assert_contains "a grep that fails: embed says so" "cannot compare the cells of $_good with the exported SVG: grep exited 2" "$_err"
+assert_same_bytes "a grep that fails: the page stays" "$_tmp/page-before" "$_page"
+assert_clean "a grep that fails: no temporary file is left"
+for _command in check png; do
+  if [ "$_command" = png ]; then
+    set -- "$_good" "$_png"
+  else
+    set -- "$_good"
+  fi
+  run env PATH="$_tmp/bad-awk:$PATH" "$FIGURES" "$_command" "$@"
+  assert_eq "an awk that fails: $_command exits 1" 1 "$_rc"
+  assert_eq "an awk that fails: $_command says that only" "drawio-figures: check failed: awk exited 2" "$(cat "$_err")"
+  assert_empty_file "an awk that fails: $_command prints nothing on stdout" "$_out"
+done
+assert_absent "an awk that fails: draw.io does not start" "$FAKE_STATE/args.svg"
+assert_same_bytes "an awk that fails: the png stays" "$_tmp/png-before" "$_png"
+
 # Cells that the file hides are not expected in the SVG; an edge to one is.
 write_fig "$_dir/hidden.drawio" "$_box_a" \
   "<mxCell id=\"layer\" parent=\"0\" visible=\"0\"/>" \
@@ -664,18 +712,46 @@ assert_dead "a run over the limit: draw.io and its child are gone" $(cat "$FAKE_
 assert_eq "a run over the limit: no process of the script is left" "" "$(processes_of "$_short")"
 assert_clean "a run over the limit: no temporary file is left"
 
-# TERM while draw.io runs (the 60-second limit is far away).
-rm -rf "$FAKE_STATE"
-mkdir "$FAKE_STATE"
-_long="$_tmp/long-limit.sh"
-copy_script "$_long" 60 "$_tmp/no such app"
-FAKE_MODE=hang "$_long" embed "$_page" fig-a "$_good" >"$_out" 2>"$_err" &
-_script_pid=$!
+# start_embed <FAKE_MODE> <script> — run an embed in the background, with its
+# process id in $_script_pid, and wait until the stand-in has started.
+start_embed() {
+  rm -rf "$FAKE_STATE"
+  mkdir "$FAKE_STATE"
+  FAKE_MODE="$1" "$2" embed "$_page" fig-a "$_good" >"$_out" 2>"$_err" &
+  _script_pid=$!
+  _tries=0
+  while [ ! -s "$FAKE_STATE/pids" ] && [ "$_tries" -lt 100 ]; do
+    "$_sleep" 0.1
+    _tries=$((_tries + 1))
+  done
+}
+
+# TERM in the second between the TERM and the KILL for a run over the limit.
+# The wrapper is gone by then, so only the watch still knows its child. On a
+# slow machine the signal may come after that second; the child is gone then
+# too.
+start_embed wrapper "$_short"
+_wrapper="$(sed -n 1p "$FAKE_STATE/pids")"
 _tries=0
-while [ ! -s "$FAKE_STATE/pids" ] && [ "$_tries" -lt 100 ]; do
-  "$_sleep" 0.1
+while kill -0 "$_wrapper" 2>/dev/null && [ "$_tries" -lt 200 ]; do
+  "$_sleep" 0.05
   _tries=$((_tries + 1))
 done
+_start="$(date +%s)"
+kill -TERM "$_script_pid" 2>/dev/null || true
+_rc=0
+wait "$_script_pid" || _rc=$?
+assert_eq "TERM while a run over the limit is stopped: exits 1" 1 "$_rc"
+assert_before_hang_ends "TERM while a run over the limit is stopped: the script does not wait for draw.io" "$_start"
+# shellcheck disable=SC2046 # one argument per pid
+assert_dead "TERM while a run over the limit is stopped: the child of draw.io is gone" $(cat "$FAKE_STATE/pids" "$FAKE_STATE/sleeps")
+assert_eq "TERM while a run over the limit is stopped: no process of the script is left" "" "$(processes_of "$_short")"
+assert_clean "TERM while a run over the limit is stopped: no temporary file is left"
+
+# TERM while draw.io runs (the 60-second limit is far away).
+_long="$_tmp/long-limit.sh"
+copy_script "$_long" 60 "$_tmp/no such app"
+start_embed hang "$_long"
 if [ -n "$(processes_of "$_long")" ]; then
   pass "TERM: the script runs before the signal"
 else

@@ -45,7 +45,9 @@ set -eu
 # an edge whose group is empty, fail the command. Cells that the file hides
 # (visible="0", or inside a hidden or collapsed cell) are not expected. The
 # page or PNG is replaced only at the end, so it stays as it was when
-# anything fails. draw.io is stopped after 60 seconds.
+# anything fails. embed also fails when somebody else, such as a second
+# embed, writes the page while it makes the new one. draw.io is stopped after
+# 60 seconds.
 #
 # Exit codes:
 #   0  success, or check found nothing
@@ -628,7 +630,9 @@ stop_tree() {
 
 # watch_drawio <pid> — run in the background beside draw.io: look once a
 # second whether <pid> still runs, and after DRAWIO_TIMEOUT seconds leave
-# $_work/timeout and stop it. TERM ends the watch and its sleep.
+# $_work/timeout and stop it. TERM ends the watch and its sleep, but not once
+# it stops draw.io: a wrapper may be gone after the TERM of stop_tree, and
+# then nobody else knows the child that still needs the KILL.
 watch_drawio() {
   _nap=""
   trap '[ -z "$_nap" ] || kill "$_nap" 2>/dev/null; exit 0' TERM
@@ -642,6 +646,7 @@ watch_drawio() {
   done
   _nap=""
   : > "$_work/timeout"
+  trap '' HUP INT TERM
   stop_tree "$1"
 }
 
@@ -676,12 +681,23 @@ run_drawio() {
   exit 1
 }
 
+# check_figure <fig.drawio> — print the findings on stdout and return 1 when
+# there is any; end the script when awk itself fails.
+check_figure() {
+  _rc=0
+  scan_figure findings "$1" || _rc=$?
+  case "$_rc" in
+    0|1) return "$_rc" ;;
+    *) die 1 "check failed: awk exited $_rc" ;;
+  esac
+}
+
 # export_svg <fig.drawio> — what embed and png share after their own input
 # checks: check the figure, find draw.io ($_drawio), and export the figure to
 # $_work/figure.svg with every cell in it.
 export_svg() {
   _fig_abs="$(abs_path "$1")" || die 1 "cannot read the directory of $1"
-  scan_figure findings "$1" >&2 || die 1 "nothing was exported: fix the findings above in $1"
+  check_figure "$1" >&2 || die 1 "nothing was exported: fix the findings above in $1"
   _drawio="$(find_drawio)" || die 2 "no draw.io: neither drawio on PATH nor $DRAWIO_APP"
   _work="$(mktemp -d "${TMPDIR:-/tmp}/drawio-figures.XXXXXX")" || die 1 "cannot make a temporary directory"
   # --svg-theme is deprecated in newer versions, but the older ones do not
@@ -690,8 +706,13 @@ export_svg() {
   scan_figure cells "$1" > "$_work/wanted" || die 1 "cannot list the cells of $1"
   drawn_cells "$_work/figure.svg" > "$_work/drawn" || die 1 "cannot read the exported SVG"
   [ -s "$_work/drawn" ] || die 1 "the exported SVG has no data-cell-id, so its parts cannot be checked (an old draw.io?); update draw.io"
-  _missing="$(LC_ALL=C grep -Fxv -f "$_work/drawn" "$_work/wanted" | sed 's/^[a-z]* //')" || true
-  [ -z "$_missing" ] || die 1 "draw.io left out cells of $1:" "$_missing"
+  _rc=0
+  LC_ALL=C grep -Fxv -f "$_work/drawn" "$_work/wanted" > "$_work/missing" || _rc=$?
+  case "$_rc" in
+    0) die 1 "draw.io left out cells of $1:" "$(sed 's/^[a-z]* //' "$_work/missing")" ;;
+    1) ;;
+    *) die 1 "cannot compare the cells of $1 with the exported SVG: grep exited $_rc" ;;
+  esac
 }
 
 # stage_dir <dir> — make $_stage, a directory next to the output, so that the
@@ -703,12 +724,7 @@ stage_dir() {
 cmd_check() {
   [ "$#" -eq 1 ] || usage_error
   require_figure "$1"
-  _rc=0
-  scan_figure findings "$1" || _rc=$?
-  case "$_rc" in
-    0|1) exit "$_rc" ;;
-    *) die 1 "check failed: awk exited $_rc" ;;
-  esac
+  check_figure "$1" || exit 1
 }
 
 cmd_embed() {
@@ -751,12 +767,16 @@ cmd_embed() {
 
   export_svg "$_fig"
   inline_svg "$_work/figure.svg" "$_label" > "$_work/inline.svg" || die 1 "the exported SVG has no <svg> element"
-  # Read the page again, so that another figure embedded while draw.io ran is
-  # kept. cp -p gives the new file the mode of the page.
+  # Take a copy of the page only now, so that what was written while draw.io
+  # ran is kept, and replace the page only when it is still equal to that
+  # copy. There is no lock: a write between cmp and mv is still lost. cp -p
+  # gives the new page the mode of the old one.
   stage_dir "$(parent_dir "$_page_abs")"
-  cp -p "$_page_abs" "$_stage/page" || die 1 "cannot copy $_page"
-  page_figure page "$_page_abs" "$_figure_id" "$_work/inline.svg" > "$_stage/page" || die 1 "$_page changed while draw.io ran: $(cat "$_stage/page")"
-  mv -f "$_stage/page" "$_page_abs" || die 1 "cannot replace $_page"
+  cp -p "$_page_abs" "$_stage/old" || die 1 "cannot copy $_page"
+  cp -p "$_stage/old" "$_stage/new" || die 1 "cannot copy $_page"
+  page_figure page "$_stage/old" "$_figure_id" "$_work/inline.svg" > "$_stage/new" || die 1 "$_page changed while draw.io ran: $(cat "$_stage/new")"
+  cmp -s "$_stage/old" "$_page_abs" || die 1 "$_page changed while embed was replacing the figure; run it again"
+  mv -f "$_stage/new" "$_page_abs" || die 1 "cannot replace $_page"
   printf '%s\n' "$_page_abs"
 }
 

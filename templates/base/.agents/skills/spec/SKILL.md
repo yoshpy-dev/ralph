@@ -165,8 +165,10 @@ nothing and keep the reason in one line for step 5.
      neither the `.drawio` nor the PNG.
   2. Put it in the `## 全体図` section of the PR body as `/pr` does: the `gh`
      item of step 5.a, then 5.b and 5.c, with this path in place of the
-     overview's. `<base>` in 5.c is the branch this PR goes into. With no
-     figure, write the reason there in one line, in Japanese.
+     overview's. The step numbers in those items are `/pr`'s own: where 5.c
+     continues with Step 6, go on with item 3 here. `<base>` in 5.c is the
+     branch this PR goes into. With no figure, write the reason there in one
+     line, in Japanese.
   3. Once the PR exists, delete the figure. The worktree cleanup removes the
      copy.
 - Hand off to `/plan`: do not pass the figure on; `/plan` draws its own. Delete
