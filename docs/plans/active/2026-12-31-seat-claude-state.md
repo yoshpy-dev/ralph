@@ -74,6 +74,7 @@ Claude Code の座席の状態を、公式の `claude agents --json` から読�
 - 画面を確かめて打つときは、Enter の前と後の確かめも、今の画面の道のものを使う
 - `sent` の Details に `claude_state=<状態> ` を足す(公式の状態が読めたときだけ)。今の読み手は、本文の前の `key=value` の語を読み飛ばす
 - 公式の状態は、今打たない場面で打つ理由には使わない
+- 1 回の send の中で `waiting` か `busy` を読んだあとに「読めない」となっても、今の判定には戻さない。次に公式の状態が読めるまで、最後に読めた状態の行のとおりに扱う(`waiting` なら打たない。`busy` なら画面を確かめる)。ロックの下で読み直すときも同じ。表の「読めない」の行は、その send で一度も `waiting` と `busy` を読んでいないときのもの
 
 ### resume の動き
 
@@ -82,6 +83,8 @@ Claude Code の座席の状態を、公式の `claude agents --json` から読�
 | 読めない、`idle` | 今と同じ | 今と同じ |
 | `waiting` | 打たない(`skipped`) | 今と同じ |
 | `busy` | 3 秒あけて読み直し、同じ画面なら続ける | 同左 |
+
+ロックの前に `waiting` か `busy` を読み、ロックの下で「読めない」となったときも、send と同じく前に読めた状態で扱う。
 
 `busy` を一律に断らないのは、Monitor を残したまま API のエラーで止まった leader を続けられるようにするためである。
 
@@ -114,7 +117,7 @@ Claude Code の座席の状態を、公式の `claude agents --json` から読�
 
 ## Visual review
 
-`.harness/state/plan-visual/seat-claude-state.html`
+`.harness/state/plan-visual/seat-claude-state.html`。図は 4 つとも draw.io で描いた。`plan-visual.sh lint` は終了コード 0。各図とページ全体の画像を見て、図 2 のラベルの重なりを直した
 
 ## Design decisions
 
@@ -133,12 +136,13 @@ Claude Code の座席の状態を、公式の `claude agents --json` から読�
 - `waiting` は、理由が何であっても打たない。人が `/config` を開いた座席を herdr は `done` と報告し、今の send はそのダイアログに打ち込む
 - 知らない `status` は「読めない」とし、今の判定に戻す。新しい値が増えた日に、すべての send が止まるのを避ける
 - `--no-screen-fallback` が切るのは、herdr が `working` のままのときの画面の確かめだけにする。公式が `busy` のときの確かめは残し、help にそう書く
+- 拒む側の状態は、読み取りの失敗では解けない(計画助言の指摘 1)。`/config` を開いた座席を herdr は `done` と言い続けるので、失敗のたびに今の判定へ戻すと、開いたままのダイアログに打ち込める
 - CLI のテストは、実行環境の本物の `claude` を呼ばない。`main_test.go` は予約の外なので、`doctor_claude_agents_test.go` の `init` で読み取りを外す
 
 ## Acceptance criteria
 
 - [ ] AC1: 公式の状態から、claude の座席が動いているか、人の対応待ちか(理由つき)、空いているかを、画面を読まずに得られる。座席と行は session ID か pid で対応付き、同じ作業ディレクトリの 2 つの座席を取り違えない
-- [ ] AC2: コマンドがない、終了コードが 0 でない、時間切れ、JSON でない、合う行がない、行が 2 つ以上合う、知らない `status` のどれでも、send、resume、status --live は今と同じ動きをする
+- [ ] AC2: コマンドがない、終了コードが 0 でない、時間切れ、JSON でない、合う行がない、行が 2 つ以上合う、知らない `status` のどれでも、初めから読めなければ、send、resume、status --live は今と同じ動きをする。1 回の send か resume の中で `waiting` か `busy` を読んだあとに読めなくなったときは、前の状態のまま扱う。herdr がずっと `done` と言い、公式の状態が `waiting` から「読めない」に変わる send が、時間切れまで何も打たず、何も記録しないことをテストが固定する
 - [ ] AC3: `ralph org status --live` の表と `--json` が、公式の状態と、判定の方法(`claude agents` か `screen`)を座席ごとに出す。`sent` の Details に `claude_state=` が残る
 - [ ] AC4: 「send の動き」の表のすべての組(公式 4 通り × herdr 2 通り × 画面の入力待ちかどうか)をテストが固定する。同じテストが、今打たない組で新しく打つものがないことを確かめる
 - [ ] AC5: `waiting` の座席と、`busy` で画面が入力待ちでない座席には、send が何も打たず、何も記録せず、終了コード 1 で終わる。エラーは公式の状態を言う。ロックの下で状態が変わったときも同じ
@@ -167,7 +171,7 @@ Claude Code の座席の状態を、公式の `claude agents --json` から読�
 ## Test plan
 
 - Unit tests: 一覧の JSON の読み取り(空の配列、`sessionId` のない行、知らない `status`、`waitingFor` のない `waiting`、JSON でない出力)、対応付け(session ID、pid、両方なし、2 行が合う)、`CLAUDE_CONFIG_DIR` の 4 つの場合
-- Integration tests: 偽の herdr と偽の一覧で、send の表の全組、ロックの下の変化、resume の表、`status --live` の表と JSON、doctor の行
+- Integration tests: 偽の herdr と偽の一覧で、send の表の全組、ロックの下の変化、`waiting` か `busy` のあとに読めなくなる場合(ロックの前と下)、resume の表、`status --live` の表と JSON、doctor の行
 - Regression tests: 一覧の読み取りを外した状態で、今の send、resume、status --live、doctor のテストがすべて通る
 - Edge cases: 一覧の呼び出しが返らない、`--timeout-ms` が短い、`--no-screen-fallback` で `busy`、2 回の読みのあいだに画面が変わる、herdr の `agent_session` が古い、codex の座席では一覧を呼ばない
 - Evidence to capture: テストの出力、表の条件を 1 つ外すと落ちることの確かめ
@@ -192,7 +196,7 @@ Claude Code の座席の状態を、公式の `claude agents --json` から読�
 
 ## Progress checklist
 
-- [ ] Plan reviewed
+- [x] Plan reviewed — 計画助言: codex(gpt-6-astra、xhigh)。HIGH 1 件を採って計画に入れた(拒む側の状態を、読み取りの失敗で解かない)
 - [ ] Plan approved
 - [x] Branch created
 - [ ] Implementation started
