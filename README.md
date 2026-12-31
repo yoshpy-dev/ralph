@@ -105,12 +105,13 @@ cross-review triage report, and in the PR body.
 
 To learn how a part of the code works, or why it is the way it is, just ask.
 The `explain` skill starts on such a question, or by name (`/explain` in Claude
-Code, `$explain` in Codex). It reads the code, and looks for the reasons in the
-specs, plans, commits, and PRs; when no reason is on record, it says so. It
-changes no file, answers in the language of the question, and draws a figure
-with the draw.io desktop app only when you ask for one. In Claude Code, a
-personal skill of the same name (`~/.claude/skills/explain/`) is used instead
-of this one.
+Code, `$explain` in Codex). Codex does not always start it on its own, so the
+reliable way there is to name it, `$explain`. It reads the code, and looks for
+the reasons in the specs, plans, commits, and PRs; when no reason is on record,
+it says so. It changes no file, answers in the language of the question, and
+draws a figure with the draw.io desktop app only when you ask for one. In
+Claude Code, a personal skill of the same name (`~/.claude/skills/explain/`) is
+used instead of this one.
 
 For autonomous multi-seat execution outside this interactive loop, see
 [Org runtime](#org-runtime-autonomous-multi-seat-execution).
