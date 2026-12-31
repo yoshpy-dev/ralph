@@ -1,122 +1,134 @@
 # Test report: drawio-figures
 
-- Date: 2026-12-31(`run-verify.sh` は 14:15:24〜14:37:11 JST)
+- Date: 2026-12-31
 - Plan: `docs/plans/active/2026-12-31-drawio-figures.md`
 - Tester: tester サブエージェント(`/test`)。パイプライン 1 回目(`cycle-count.json` は cycle 1)
-- Scope: HEAD `5f0e3e09`、base は origin/main `dfef00a4`。`./scripts/run-verify.sh` を 1 回通し、AC12 の実行と `run-test.sh` の代わりを兼ねた。`run-verify.sh` は静的な検査とテストの両方を全言語で走らせる。`run-test.sh` はテストだけを変更のあった言語で走らせるが、この差分では `.drawio` の拡張子が分類になく、範囲が full に広がる(`detect-changed-languages.sh` の出力は `scope=full`)。打つテストは同じなので、`run-test.sh` は別には打っていない。ほかに、本物の draw.io での見本の書き出し、`ralph init`、壊した写し 21 通りを回した
-- Evidence: `docs/evidence/test-2026-12-31-drawio-figures.log`(gitignore の対象)。`run-verify.sh` の出力の後ろに、この回のほかの結果を足した。wrapper 自身の log は `docs/evidence/verify-2026-12-31-051525.log`
+- Scope: 同じ cycle 1 の中で 2 度走らせた。1 度目は HEAD `5f0e3e09` で、`run-verify.sh` が終了コード 1 になり、判定は fail だった。そのあと `9399c2d6` が、1 度目の指摘(`check` の抜け B1〜B3 とテストの穴 G1〜G18)を直した。この版は 2 度目(HEAD `81169db1`、base は origin/main `dfef00a4`)の結果に書き換えたもので、1 度目の結果はそう書いて残す
+- Evidence: `docs/evidence/test-2026-12-31-drawio-figures.log`(gitignore の対象)。2 度目の分は「rerun at 81169db1」から後ろ
 
-結果: `run-verify.sh` は終了コード 1 で、AC12 は満たしていない。落ちた 3 本のシェルテストは origin/main でも同じ所で落ち、原因はこの Mac の設定にある。この差分が原因の失敗はない。
+結果: この Mac の設定がない Debian 13 のコンテナでは、`./scripts/run-verify.sh` が終了コード 0 で最後まで通った。この Mac では、差分と関係のない端末の設定のために 3 本のシェルテストが落ち、終了コードは 1 のままになる。
 
 ## Test execution
 
+### 設定のない環境(2 度目、`81169db1`)
+
+`golang:1.27.3`(Debian 13、arm64)のコンテナに、`feat/drawio-figures` と `origin/main` の bundle を渡し、一般ユーザー `t` で clone して走らせた。git の個人設定も hook も `rm` の確認用スクリプトもない。
+
 | Suite / Command | Tests | Passed | Failed | Skipped | Duration |
 | --- | --- | --- | --- | --- | --- |
-| `./scripts/run-verify.sh`(all、full) | 下の 3 行の合計 | — | シェル 3 本 | 2 | 1,307 s、終了コード 1(`==> Some verifiers failed.`) |
-| 静的な検査(shellcheck、同期、gofmt、golangci-lint、secret scan) | — | 全部 | 0 | 0 | 上に含む |
-| `tests/test-*.sh` | 47 本 | 44 本 | 3 本 | 2 件(下) | 約 11 分 |
-| `go test ./...` | 11 パッケージ | 11 | 0 | 0 | 約 11 分。`internal/org` 650.2 s、`internal/cli` 638.1 s。`(cached)` は 0 |
+| `RALPH_VERIFY_SCOPE=full ./scripts/run-verify.sh` | 下の 3 行の合計 | 全部 | 0 | 下 | 219 s(15:29:40〜15:33:19 JST)、終了コード 0(`==> All verifiers passed.`) |
+| 静的な検査(shellcheck、同期、gofmt、go vet、secret scan) | — | 全部 | 0 | golangci-lint と staticcheck は入れていないので飛んだ | 上に含む |
+| `tests/test-*.sh` | 47 本 | 47 本 | 0 | 1 件(2.41 より古い本物の git の場合) | 上に含む |
+| `go test ./...` | 11 パッケージ | 11 | 0 | 下 | `internal/org` 143.4 s、`internal/cli` 141.2 s。`(cached)` は 0 |
+| `all.sh`(シェルテスト 47 本だけを先に単独で) | 47 本 | 47 本 | 0 | 1 件(同じ) | 79 s(apt を含む)、終了コード 0 |
 
-Skip の 2 件は、ブラウザの自動検出(`test-plan-visual.sh`)と、2.41 より古い本物の git の場合(`test-secret-scan-branch.sh`)で、どちらも前の回と同じ。
+- `run-verify.sh` は 2 回打った。1 回目(258 s)も終了コード 0 だったが、clone に既定ブランチの印(`origin/HEAD`)がなく、branch の secret scan が「cannot scan」と書いて飛んでいた。印を付けて Go のキャッシュも消し、最初から打ち直したのが上の表で、scan は `dfef00a4..81169db1` を読んで clean だった
+- Go の skip を `-v` で数えると、12,940 件が pass、18 件が skip だった。多くは、大文字と小文字を区別しないファイルシステム、zsh、ksh がないための skip で、`internal/scaffold` の 2 件は「EmbeddedFS not initialized」。この差分が足したり変えたりしたテストは含まない
+- golangci-lint は、1 度目の `run-verify.sh` と、`/verify` の再検証(`run-static-verify.sh`、終了コード 0)が、この Mac で通している
 
-この差分に関わるテストはすべて通った。
+### この Mac
+
+| Suite / Command | HEAD | 結果 |
+| --- | --- | --- |
+| `./scripts/run-verify.sh`(all、full。`run-test.sh` も兼ねた) | `5f0e3e09` | 1,307 s、終了コード 1。シェルテスト 47 本のうち 3 本が落ちた。Go は 11 パッケージとも ok(`internal/org` 650.2 s、`internal/cli` 638.1 s)。2 度目は打っていない |
+| `tests/test-drawio-figures.sh`(写し) | `81169db1` | 393 件すべて pass、33 s |
+| `go test -count=1 ./internal/scaffold/ ./internal/upgrade/ ./cmd/ralph/` | `81169db1` | 終了コード 0、3 つとも ok |
+| `go test -count=1 -v ./internal/cli/ -run 'Init\|Upgrade\|Migrate\|Scaffold\|Adopt\|Eject'` | `81169db1` | 終了コード 0、28 s。トップレベル 162 件すべて pass、skip 0 |
+
+`5f0e3e09` のあと、Go のファイルと `go.mod` は変わっていない。
+
+### この差分に関わるテスト(コンテナ、`81169db1`)
 
 | テスト | 結果 |
 | --- | --- |
-| `tests/test-drawio-figures.sh`(新規) | 279 件すべて pass。単独では 22 s |
-| `tests/test-plan-visual.sh` | 350 件すべて pass |
+| `tests/test-drawio-figures.sh` | 393 件すべて pass(1 度目は 279 件) |
+| `tests/test-plan-visual.sh` | 356 件すべて pass |
 | `tests/test-check-template.sh` | 61 件すべて pass |
 | `tests/test-pr-owner-lookup.sh`、`tests/test-skill-insight-cycle.sh` | 20 件ずつすべて pass |
-| `internal/scaffold`(必須スクリプトの一覧)、`internal/org`(leader と director の雛形) | ok |
 
-### 本物の draw.io と `ralph init`(Test plan の Integration)
+### 本物の draw.io(33.0.9、この Mac)
 
-- draw.io 33.0.9 で、見本 6 枚を `check`、`png`、`embed` に通した。すべて終了コード 0。PNG は幅 2242 px で、図の XML を含む。1 枚あたり `png` は約 3 s、`embed` は約 1 s
-- `embed` は空白を含むパスのページで試した。置き換えた `<svg>` の外は 1 バイトも変わらず、2 回目の結果も同じ。cell の id はすべて SVG にあり、`light-dark` と「Text is not SVG」は 0 件。6 枚を入れたページの `lint` は終了コード 0
-- PNG 6 枚と、ページを `shot` で撮った 2 枚(`overview`、`detail-4`)を読んだ。はみ出し、重なり、箱に届かない矢印はない
-- HEAD で作った `ralph` の `init --yes` は終了コード 0。`scripts/drawio-figures.sh` は `-rwxr-xr-x` で元と同じ。スキルは `.claude/` と `.agents/` に 8 ファイルずつ入り、元と同じ。そのプロジェクトの中で `embed` と `lint` も通った
+`81169db1` の `scripts/drawio-figures.sh` から動かした。
+
+| 図 | `check` | `embed` と `png` |
+| --- | --- | --- |
+| 見本 6 枚 | 0、出力なし | どちらも 0。PNG は幅 2242 px。2 回目の `embed` の結果は同じ |
+| `html=1` のない箱 2 つ(draw.io の案内が付かない SVG) | 0 | どちらも 0。箱は 2 つとも描かれた |
+| B1: `vertex="1"` のない箱 | 1、D8 | どちらも 1。ページは前のままで、PNG はできない |
+| B2: `<mxGeometry>` のない箱、大きさのない箱 | 1、D9 | 同上 |
+| B3: `</mxCell>` や `</root>` の閉じ忘れ、属性の重なり、コメントの `--` | 1、D10 | 同上 |
+
+1 度目に確かめた次の 3 つは、打ち直していない: `<svg>` の外が 1 バイトも変わらないこと、PNG 6 枚を読んで崩れがないこと、`ralph init --yes` でスキル 8 ファイルずつと実行権限つきのスクリプトが入ること。
+
+## AC12 の判定
+
+満たした、と判定する。
+
+- `run-verify.sh` をまるごと、この差分と関係のない端末の設定がない環境で走らせ、終了コード 0 になった。中身ごとの結果のつなぎ合わせではない
+- この Mac では今も 1 で終わる。落ちるのは下の 3 本で、同じ 3 本がコンテナでは通り(236/236、53/53、123/123)、origin/main をこの Mac で走らせても落ちる
+- コンテナは CI と同じではない(Debian 13 の arm64。CI は ubuntu-latest)。最終の確認は、PR で走る CI(full)になる。CI は `run-verify.sh` のほかに `check-coverage.sh` なども走らせるが、それは打っていない
 
 ## Coverage
 
 - Statement / Branch / Function: シェルスクリプトを測る道具がないので、数字はない。Go の変更はテストの 1 行だけ
-- Notes: 代わりに `scripts/drawio-figures.sh` を 1 か所ずつ壊した写しで `tests/test-drawio-figures.sh` を走らせた。落ちるはずの対照 3 通りは 3 つとも落ちた。テストがないと見て選んだ 18 通りは、18 とも通ってしまった(下の Test gaps)。18 は疑わしい所だけを選んだ数で、テスト全体の検出率ではない
+- Notes: 代わりに、`scripts/drawio-figures.sh` を 1 か所ずつ壊した写し 25 通りで `tests/test-drawio-figures.sh` を走らせた。23 通りが落ち、2 通りが残った(下の Test gaps)
+
+| 壊した写し | 結果 |
+| --- | --- |
+| G1〜G18(1 度目に 18 とも残ったもの) | 18 とも落ちた。G1 は「an svg without the notice goes in from \<svg\> to \</svg\>」で落ちる |
+| B1〜B3 の直し(D8 を外す、D9 が大きさを見ない、閉じ忘れの cell を次の cell の前に閉じない) | 3 つとも落ちた |
+| 新しいコードの分岐から選んだ 4 通り(N1〜N4) | N2 と N4 は落ち、N1 と N3 が残った |
 
 ## Failure analysis
 
-3 本とも、テストのファイルも試す対象のスクリプトも、この差分では変わっていない。origin/main を `git archive` で一時フォルダに出して同じ 3 本を打つと、同じ所で落ちた。
+2 度目に落ちたテストはない。下は、この Mac でだけ落ちる 3 本で、1 度目に切り分けた。3 本ともテストも対象のスクリプトもこの差分では変わらず、origin/main を一時フォルダに出して打っても同じ所で落ちた。
 
-| Test | Error | Root cause | Proposed fix |
+| Test | Error | Root cause | 扱い |
 | --- | --- | --- | --- |
-| `test-detect-changed-languages.sh`「no ralph on PATH writes nothing on stderr」(235/236) | stderr に `rm: Claude Code's rm check ran 200 times, …` | Claude Code が Bash の PATH の先頭に置く `rm` の確認用スクリプト(作成日は 12-24)。テストは `command -v rm` で見つけたそれを `exec` で包み、その包みだけの PATH で走らせる。確認用スクリプトは次の `rm` を探して包みに戻り、200 回で止まる | `rm` だけは包まず `ln -s "$(command -v rm)"` にする。その形に変えた写しは 236/236 で終了コード 0。`rm` の確認は働いたまま |
-| `test-xreview-helpers.sh`「3f. no ralph on PATH writes nothing on stderr」(52/53) | 同上 | 同上 | 同上。変えた写しは 53/53 で終了コード 0 |
-| `test-secret-scan.sh`(5 件 pass のあと中断) | 「range added secret exits 1」の準備の `git commit` が失敗し、`set -e` で終わる | git の個人設定にある pre-commit の hook(`hook.dena-secret-scan`、gitleaks)が、偽の token のコミットを止める。設定ファイルの更新日は 11-30。この場合だけは、設定を切り離す節より前にある | この場合を、設定を切り離す節の後ろに移す(未実行)。hook を外して試すことはせず、この 1 件だけを抜いた写しを走らせて、残りの 122 件が pass、終了コード 0 になるのを見た。同じ `--range` の検査は、残りの中に何件もある |
+| `test-detect-changed-languages.sh`「no ralph on PATH writes nothing on stderr」(235/236) | stderr に `rm: Claude Code's rm check ran 200 times, …` | Claude Code が PATH の先頭に置く `rm` の確認用スクリプト。テストが `command -v rm` で見つけたそれを `exec` で包み、包みだけの PATH で走らせるので、呼び出しが輪になる | 端末の設定もテストの準備も変えないと orchestrator が決めた。設定のない環境では通る |
+| `test-xreview-helpers.sh`「3f. no ralph on PATH writes nothing on stderr」(52/53) | 同上 | 同上 | 同上 |
+| `test-secret-scan.sh`(5 件 pass のあと中断) | 「range added secret exits 1」の準備の `git commit` が失敗し、`set -e` で終わる | git の個人設定の pre-commit の hook(`hook.dena-secret-scan`、gitleaks)が、偽の token のコミットを止める | 同上 |
 
-2 本の `rm` の件は Claude Code の Bash から打ったときだけ起きる。`test-secret-scan.sh` の件は、この Mac ならふつうの端末でも起きるはず(未確認)。CI にはどちらの設定もないので通ると見ているが、これも未確認。
-
-Go のテストに失敗はなく、打ち直しもしていない。
+テストの側を直すなら、前の 2 本は `rm` だけ包まずに `ln -s` にする(その写しは通った)。3 本目は、この場合を設定を切り離す節の後ろへ移す(未実行)。
 
 ## Regression checks
 
 | Previously broken behavior | Status | Evidence |
 | --- | --- | --- |
-| inline SVG のページの `lint` の判定が変わらない | OK | `test-plan-visual.sh` 350 件 |
+| inline SVG のページの `lint` の判定が変わらない | OK | `test-plan-visual.sh` 356 件 |
 | leader と director の雛形が `diagrams.md` と `visual-template.html` を指す | OK | `internal/org` ok |
-| 時間切れの後始末中の TERM で draw.io の子が残る(self-review LOW 1) | OK | 直しを外した写しは「the child of draw.io is gone」で落ちる |
-| 並行の `embed` で図が消える(self-review LOW 2) | OK | `cmp` を外した写しは 4 件落ちる |
+| 時間切れの後始末中の TERM で draw.io の子が残る(self-review LOW 1) | OK | テストは 2 度目も pass。1 度目に、直しを外した写しが落ちるのを見た |
+| 並行の `embed` で図が消える(self-review LOW 2) | OK | 同上 |
+| B1〜B3: draw.io が部品を落とす図を `embed` が通す、書き間違いを draw.io の失敗と読む | OK | 上の「本物の draw.io」の表と、壊した写し 3 通り |
 
 ## Test gaps
 
-### テストが見ていない分岐
+1 度目の G1〜G18 と B1〜B3 は、すべて塞がった。「the watch slept during that run」がちょうど 2 を求めていた件も、1 以上に直った。残りは次のとおり。
 
-どの行も、その 1 か所を壊した写しで 279 件がすべて通った。今のスクリプトの動きは正しい。G16 のほかは、案の fixture で元と写しの結果が分かれることも確かめた。
-
-| # | 重さ | 見ていない分岐(行は `scripts/drawio-figures.sh`) | 壊れたときに起きること | 塞ぐ fixture の案 |
+| # | 重さ | 穴 | 起きること | 案 |
 | --- | --- | --- | --- | --- |
-| G1 | MEDIUM | draw.io の案内がない SVG の扱い(`:587`) | 終了コード 0 のまま、ページに `<?xml` から始まる壊れた中身が入る。`html=1` のラベルがない図では、33.0.9 も案内を書かないので、実際に通る | 偽の `drawio` に案内を書かない設定を足し、`embed` の結果をバイト単位で比べる |
-| G2 | LOW | `</svg>` のない SVG(`:586`) | 途中で切れた SVG がページに入る | 最後の `</svg>` を落とす設定。終了コード 1 でページは前のまま |
-| G3 | LOW | ページの `<script>` の中を読まない(`:524`) | 中の `<figure id=…>` を数えて「2 figures」で止まる | `<script>/* <figure id="fig-a"> */</script>` を前に置いたページ |
-| G4 | LOW | 自分で閉じる `<style/>`(`:524`) | 後ろの図が見つからない | 前の図の `<svg>` に `<style/>` を入れたページ |
-| G5 | LOW | id のない cell を欠けと数えない(`:468`) | 正しい図が「left out cells」で止まる | `id` のない箱を 1 つ持つ図の `png` |
-| G6 | LOW | 2 段以上うえが隠れている cell(`:421-424`) | 同上 | 隠したレイヤーの中のグループの中の箱を `FAKE_DROP` で落とす |
-| G7 | LOW | 親が輪になった図(`:421` の `n < NCELL`) | `check` が終わらない | `p` の親が `q`、`q` の親が `p` の図の `check` |
-| G8 | LOW | `target` も点もない線の D4(`:446`) | 所見が出ない(`source` の側だけテストがある) | `source` だけを書いた線 |
-| G9 | LOW | draw.io が残すタグの一覧(`:315`) | `<div>` や表のラベルに誤った D6 が出る。今のテストが使うタグは `br`、`b`、`font` だけ | 一覧のタグを全部並べたラベルで、出力なしを見る |
-| G10 | LOW | `png` の出力先がディレクトリ(`:811`) | 中に `figure.png` を作って終了コード 0 | `x.png/` を作ってから `png` |
-| G11 | LOW | 書き込めない既存の PNG(`:816`) | 読み取り専用のファイルを置き換えて終了コード 0 | `chmod 444` の PNG へ `png` |
-| G12 | LOW | `embed` に無い図を渡す(`:755`) | 終了コードは 1 のまま、「fix the findings above」と誤って案内する | 無いファイルで `embed` し、「figure not found」を見る |
-| G13 | LOW | HUP と INT(`:123`) | bash の sh では終了コードだけが変わる。dash では後始末も飛ぶはず(未確認) | TERM の場合を HUP でも回す |
-| G14 | LOW | 元の cell の一覧を作る awk の失敗(`:706`) | 一覧が空になり、cell が欠けた図を通す | `mode=cells` のときだけ失敗する awk と `FAKE_DROP` |
-| G15 | LOW | `png` の 2 回目の起動だけが失敗(`:822`) | 失敗した PNG で前のものを置き換える | `png` のときだけ、PNG を書いてから 3 で終わる設定 |
-| G16 | LOW | 閉じない引用符の扱い(`:185`) | 結果が変わる入力を作れていない | 優先しない |
-| G17 | LOW | ページは書けるがディレクトリに書けない(`:721`) | 何もせずに終了コード 0 で終わりうる | `chmod 555` のディレクトリのページへ `embed` |
-| G18 | LOW | `png` の知らないオプション(`:797`) | 打ち間違いを黙って無視する(`embed` の側はテストがある) | `png … --scal` |
+| N1 | LOW | 属性の重なり(D10)のテストが `<mxCell>` だけ | `<mxGeometry>` などの重なりを見なくなっても、テストは通る。今の動きは正しい | `width` が 2 つある `<mxGeometry>` の `check` |
+| N3 | LOW | 2 ページ目の書き間違いの引用符で D8〜D10 を出さないこと | 出る所見の数が変わるだけで、2 ページあれば D7 で必ず止まる | 優先しない |
+| B4 | LOW | `relative="1"` と書いた、大きさのない箱 | `check` も `embed` も 0 で、枠が消えて文字だけが残る。線のラベルのための例外に入るため | 親が線でない箱には、`relative="1"` でも大きさを求める |
+| B5 | LOW | 属性の間の空白がない、タグの外に裸の `<` がある | `check` は 0。`embed` は「left out cells」で 1 になり、ページは守られる。ただしスキルの表では draw.io の失敗に当たり、書き間違いだと分からない(self-review の LOW 7 で確かめていなかった点) | 所見を足すか、「left out cells」の文に「XML の書き間違いも見る」を足す |
 
-ほかに、`tests/test-drawio-figures.sh:699`(「the watch slept during that run」がちょうど 2)は時間に頼る。偽の `drawio` の 0.4 s の実行が 1 s を超えると 3 になる。この回の 23 回では落ちていないが、重い機械では揺れうる。1 以上を見れば足りる。
-
-### 本物の draw.io で見つかった、スクリプトの穴
-
-`check` が何も出さない図を本物の draw.io 33.0.9 に通した。どれも AC2 の 7 種類の外にあり、AC の違反ではない。
-
-| # | 重さ | 図 | 結果 | 直し方の案 |
-| --- | --- | --- | --- | --- |
-| B1 | LOW | `vertex="1"` を書き忘れた箱 | 箱が描かれないのに `embed` は終了コード 0。SVG に空の `<g data-cell-id="n-new-b"/>` が残るので、欠けの検査を通り、`lint` も箱と数える | `value` があって `vertex` も `edge` もない cell を所見にする |
-| B2 | LOW | `<mxGeometry>` がない箱、幅と高さがない箱 | 枠が消えて文字だけが残り、終了コード 0 | D3 を箱にも広げ、`width` と `height` を見る |
-| B3 | LOW | `</mxCell>` の閉じ忘れ、同じ属性が 2 つ、コメントの中の `--` | `embed` は 1 で止まり、ページは前のまま。ただし文言は「left out cells」か「draw.io failed (exit 1)」で、スキルの表の最後の行に当たる。XML の書き間違いなのに、ページの図を全部 inline SVG で描き直すことになる | 前の `mxCell` が閉じる前に次が始まったら所見にする。属性の重なりも同じ |
+タグの外の裸の `&` は、本物の draw.io でも図が欠けず、終了コード 0 だった。`</ mxCell>` は D10 で止まる。
 
 INFO: ページがシンボリックリンクのとき、`embed` はリンクを普通のファイルに置き換え、リンク先は古いまま残る。`/plan` のページはリンクではないので、今の使い方では起きない。
 
 ### 確かめていないこと
 
-- この Mac の設定がない環境(CI、画面のない Linux)での `run-verify.sh`
-- draw.io 33.0.9 のほかの版と、Codex の sandbox での動き
+- CI(ubuntu-latest)での結果と、`check-coverage.sh`
+- この Mac での `81169db1` の `run-verify.sh`。1 で終わる見込み
+- draw.io 33.0.9 のほかの版、画面のない Linux での本物の draw.io、Codex の sandbox での動き
 - 本物の依頼で `/plan`、`/spec`、`/pr` を最後まで通すこと。GitHub が PNG の中の XML を消すかどうか
-- `scripts/plan-visual.sh` の L4 を壊した写し。この回は `scripts/drawio-figures.sh` だけを見た
+- `scripts/plan-visual.sh` の L4 を壊した写し。見たのは `scripts/drawio-figures.sh` だけ
 
 ## Verdict
 
-- Verdict: fail(AC12 が未達。`./scripts/run-verify.sh` は終了コード 1)
-- Pass: この差分に関わるテスト、Go の全パッケージ、静的な検査、Integration の項目(見本 6 枚と `ralph init`)
-- Fail: シェルテスト 3 本。原因はこの Mac の設定で、origin/main でも同じ所で落ちる
-- Blocked: `/pr` に進むには、次のどちらかを人か orchestrator が選ぶ。(1) 上の Proposed fix でテストの準備を直し、`run-verify.sh` を打ち直す。直しは 3 本で 1 か所ずつ。(2) 3 本を既知の失敗として PR 本文に書き、CI の結果で判断する
-- 残ったもの: 背景で起動したプロセスはすべて終わった。一時フォルダは消した
-- Insight event: `./scripts/insights-append.sh --slug drawio-figures --flow standard --phase test --verdict fail --cycle auto --source skill` で 1 行
+- Verdict: pass
+- Pass: 設定のない環境での `run-verify.sh`(終了コード 0。シェルテスト 47 本、Go 11 パッケージ、静的な検査、secret scan)。本物の draw.io で見本 6 枚が通り、B1〜B3 は止まる
+- Fail: なし。この Mac では、差分と関係のない設定のために 3 本が落ち、`run-verify.sh` は 1 で終わる。PR 本文の Verification にそう書き、CI の結果で確かめること
+- Blocked: なし
+- 残ったもの: コンテナは消した。背景で起動したプロセスも一時フォルダも残っていない
+- Insight event: 1 度目に足した行(`--phase test --verdict fail --cycle auto`)の `verdict` を `pass` に直した。同じ cycle なので行は足していない
