@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # tests/test-run-checks.sh -- scripts/run-checks.sh: one run of the static
 # checks and the tests leaves a report, two insight events, and a result bound
-# to the commit, and --status says whether that result still holds
-# (plan 2026-12-31-scripted-checks, slice S1).
+# to the commit, --status says whether that result still holds, and --pr-gate
+# whether the pull request may be made (plan 2026-12-31-scripted-checks, slices
+# S1 and S2).
 #
 # Every case works in its own copy of a small repository whose
 # run-static-verify.sh and run-test.sh are stand-ins (write_stub), so no check
 # of this repository runs. The stand-ins do what the STUB_* variables say.
-# detect-changed-languages.sh and insights-append.sh are this repository's.
+# detect-changed-languages.sh, insights-append.sh, and plan-visual.sh are this
+# repository's.
 #
 # The fixture: branch main holds a Go module, docs, a skill, and one plan; the
 # branch feat/7/demo changes main.go, so the detector answers scope=changed,
@@ -130,7 +132,7 @@ base="$workdir/base"
 mkdir -p "$base/scripts" "$base/docs/plans/active" "$base/docs/reports/templates" \
   "$base/internal/org/prompts" "$base/packs/languages/golang" "$base/.claude/skills/demo"
 cp "$RUN_CHECKS" "$REPO_ROOT/scripts/detect-changed-languages.sh" \
-  "$REPO_ROOT/scripts/insights-append.sh" "$base/scripts/"
+  "$REPO_ROOT/scripts/insights-append.sh" "$REPO_ROOT/scripts/plan-visual.sh" "$base/scripts/"
 write_stub "$base/scripts/run-static-verify.sh" STATIC static
 write_stub "$base/scripts/run-test.sh" TEST test
 (
@@ -236,20 +238,27 @@ start() {
 # Holds the stand-in until $repo.release or release-all exists.
 hold='touch "$STUB_HELD"; i=0; while [ ! -e "$STUB_HELD.release" ] && [ ! -e "'"$workdir"'/release-all" ] && [ "$i" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done'
 
+# What run-verify.sh says last when a docs-only change ran no verifier.
+docs_only_line="No language verifier ran. The changes are docs or ralph scaffold files only."
+
 # --- cases -------------------------------------------------------------------
 # Each case makes its own repositories, so the lanes below can run at once.
 
 case_usage() {
   echo "==> usage"
   new_repo
-  run -- --pr-gate
-  assert_eq "--pr-gate is an unknown argument for now: exit 2" 2 "$rc"
-  assert_has "an unknown argument is named" "unknown argument: --pr-gate" "$out"
+  run -- --pr-gates
+  assert_eq "an unknown argument: exit 2" 2 "$rc"
+  assert_has "an unknown argument is named" "unknown argument: --pr-gates" "$out"
   run -- --status extra
   assert_eq "a second argument: exit 2" 2 "$rc"
+  run -- --pr-gate extra
+  assert_eq "--pr-gate with a second argument: exit 2" 2 "$rc"
+  assert_has "--pr-gate with a second argument: it is named" "unknown argument: extra" "$out"
   run -- --help
   assert_eq "--help exits 0" 0 "$rc"
   assert_has "--help shows --status" "--status" "$out"
+  assert_has "--help shows --pr-gate" "--pr-gate" "$out"
   assert_eq "none of them ran a check" "" "$(cat "$calls")"
 
   echo "==> no result yet"
@@ -369,7 +378,6 @@ case_no_verifier() {
 
 case_docs_only() {
   echo "==> a docs-only change with no check to run"
-  docs_only_line="No language verifier ran. The changes are docs or ralph scaffold files only."
   new_repo
   run STUB_STATIC_SAYS="$docs_only_line" STUB_TEST_SAYS="$docs_only_line"
   assert_eq "docs only: exit 0" 0 "$rc"
@@ -800,10 +808,429 @@ case_cannot_start() {
   assert_eq "outside a git repository: exit 2" 2 "$rc"
   run -- --status
   assert_eq "outside a git repository: --status exits 1" 1 "$rc"
+  run -- --pr-gate
+  assert_eq "outside a git repository: --pr-gate exits 1" 1 "$rc"
   new_repo
   (cd "$repo" && git checkout -q --orphan empty && git rm -rqf --cached .)
   run
   assert_eq "a branch with no commit: exit 2" 2 "$rc"
+}
+
+# --- --pr-gate ---------------------------------------------------------------
+
+# new_gate_repo [VAR=value ...] -- a repository in which --pr-gate passes: a
+# plan with three acceptance criteria, a run that passed, with the variables,
+# and a self-review of the same commit. Sets plan, review, and reviewed (the
+# commit). After a run with RALPH_VERIFY_SCOPE=full the gate does not call the
+# detector, which takes most of its time.
+new_gate_repo() {
+  new_repo
+  plan="$repo/docs/plans/active/2026-12-31-demo-plan.md"
+  cat > "$plan" <<'EOF'
+# Demo plan
+
+- Status: Approved
+
+## Objective
+
+```
+## Acceptance criteria
+
+- [ ] a box inside a code fence
+```
+
+## Acceptance criteria
+
+<!-- - [ ] an example inside a comment -->
+- [ ] the first
+- [ ] the second, see [ ] in the text
+- [the guide](docs/guide.md) is not a box
+
+### More
+
+  - [ ] the third, indented under a subheading
+
+## Implementation outline
+
+- [ ] not a criterion
+
+## Progress checklist
+
+- [ ] Review artifact created
+EOF
+  commit_all 'the plan'
+  run "$@"
+  reviewed="$(git -C "$repo" rev-parse HEAD)"
+  review="$repo/docs/reports/self-review-2026-12-31-demo-plan.md"
+  write_review
+}
+
+# write_review -- writes the good report, and a copy for review_with. It holds what must not count: rows in
+# a comment and in a code fence, a table of counts, and the word CRITICAL in
+# the text of a finding.
+write_review() {
+  cat > "$review" <<EOF
+# Self-review report: demo-plan
+
+- Date: 2026-12-31
+- Reviewed commit: \`$reviewed\`
+- Plan digest: \`$(cd "$repo" && ./scripts/plan-visual.sh digest "$plan")\`
+
+## Findings
+
+<!-- Severity is one of four words.
+| CRITICAL | security | a row inside a comment | main.go:1 | none |
+-->
+
+| Severity | Kind | Finding | Evidence | Recommendation |
+| --- | --- | --- | --- | --- |
+| LOW | naming | the word CRITICAL in the text of a finding | main.go:3 | rename |
+| MEDIUM | readability | a \\| b reads badly | main.go:3 | split |
+
+## Acceptance criteria
+
+<!-- | AC9 | not met | an example | -->
+
+| AC | Verdict | Evidence |
+| --- | --- | --- |
+| AC1 | met | main.go:3 |
+| AC2 | met | \`a \\| b\` in tests/demo.sh |
+| AC3 | met | docs/evidence/verify-stub-test.log |
+
+## Notes
+
+\`\`\`inline code\`\`\` at the start of a line opens no fence.
+
+\`\`\`
+| Severity | Finding |
+| --- | --- |
+| CRITICAL | a row inside a code fence |
+\`\`\`
+
+| Severity | Count |
+| --- | --- |
+| CRITICAL | 0 |
+
+## Recommendation
+
+- Merge: yes
+EOF
+  cp "$review" "$lane_dir/good-review"
+}
+
+# gate_passes <name>; gate_fails <name> <text in the output> ...
+gate_passes() {
+  run -- --pr-gate
+  assert_eq "$1: --pr-gate 0" 0 "$rc"
+  [ "$rc" -eq 0 ] || printf '    said: %s\n' "$out"
+}
+gate_fails() {
+  local name="$1" text
+  shift
+  run -- --pr-gate
+  assert_eq "$name: --pr-gate 1" 1 "$rc"
+  for text in "$@"; do assert_has "$name: says $text" "$text" "$out"; done
+}
+
+# review_with <sed script> -- the good report of the last write_review, changed.
+review_with() {
+  sed "$1" "$lane_dir/good-review" > "$review"
+  if cmp -s "$lane_dir/good-review" "$review"; then fail "the sed script changed nothing: $1"; fi
+}
+
+# line_of <text> -- the first line of the report with <text>, as a reason names
+# it: path and number.
+line_of() {
+  printf '%s:%s:' "${review#"$repo"/}" \
+    "$(TEXT="$1" awk 'index($0, ENVIRON["TEXT"]) { print NR; exit }' "$review")"
+}
+
+case_gate_pass() {
+  echo "==> --pr-gate: everything is in place"
+  new_gate_repo
+  git -C "$repo" status --porcelain > "$lane_dir/before"
+  gate_passes "all in place"
+  assert_has "all in place: says pass" "PR gate: pass" "$out"
+  assert_has "all in place: names the report" "docs/reports/self-review-2026-12-31-demo-plan.md" "$out"
+  assert_lacks "all in place: no doc is listed" "changed after" "$out"
+  assert_eq "the gate writes nothing" "$(cat "$lane_dir/before")" "$(git -C "$repo" status --porcelain)"
+  assert_eq "the gate leaves no temporary file" "" "$(command ls -A "$TMPDIR")"
+  if command -v dash >/dev/null 2>&1; then
+    rc=0
+    (cd "$repo" && dash ./scripts/run-checks.sh --pr-gate) >/dev/null 2>&1 || rc=$?
+    assert_eq "all in place, under dash: --pr-gate 0" 0 "$rc"
+  fi
+  rc=0
+  (cd "$repo/docs" && ../scripts/run-checks.sh --pr-gate) >/dev/null 2>&1 || rc=$?
+  assert_eq "all in place, from a subdirectory: --pr-gate 0" 0 "$rc"
+
+  sed 's/^\( *- \)\[ \]/\1[x]/' "$plan" > "$lane_dir/plan"
+  cat "$lane_dir/plan" > "$plan"
+  printf -- '- [x] another step\n' >> "$plan"
+  gate_passes "the boxes are ticked and the progress is written"
+  commit_all 'records'
+  gate_passes "the records are committed"
+  assert_lacks "a record is not listed as a changed doc" "changed after" "$out"
+
+  printf 'more\n' >> "$repo/docs/guide.md"
+  commit_all 'the guide'
+  printf 'more\n' >> "$repo/README.md"
+  gate_passes "docs changed after the review"
+  assert_has "docs changed after the review: a committed one is listed" "  - docs/guide.md" "$out"
+  assert_has "docs changed after the review: an uncommitted one is listed" "  - README.md" "$out"
+  assert_lacks "docs changed after the review: the records are not listed" "  - docs/plans" "$out"
+
+  review_with 's/^\(- Reviewed commit: `.\{12\}\).*/\1`/'
+  gate_passes "an abbreviated commit"
+  review_with '/^- /s/`//g'
+  gate_passes "no backticks"
+  review_with '/^| LOW/d;/^| MEDIUM/d'
+  gate_passes "no finding: a table with no rows"
+  review_with $'s/$/\r/'
+  gate_passes "CRLF line ends"
+}
+
+case_gate_checks() {
+  echo "==> --pr-gate: the checks"
+  new_gate_repo
+  "$system_rm" "$result"
+  gate_fails "no result" "no result"
+  run STUB_TEST_RC=1
+  gate_fails "the tests failed" "failed:"
+  run STUB_STATIC_RC=1
+  gate_fails "the static checks failed" "failed:"
+  run STUB_STATIC_RC=2 STUB_TEST_RC=2
+  gate_fails "no check ran for a code change" "failed:"
+  run STUB_STATIC_RC=1 STUB_TEST_RC=1
+  gate_fails "both checks failed" "failed:"
+  run STUB_STATIC_SAYS="$docs_only_line" STUB_TEST_SAYS="$docs_only_line"
+  gate_passes "a docs-only change for which no check ran"
+  run
+  gate_passes "the checks passed again"
+  mkdir -p "$lock"
+  printf '%s\n' "$$" > "$lock/pid"
+  gate_fails "a run is going on" "running:"
+  "$system_rm" -r "$lock"
+
+  printf 'more\n' >> "$repo/internal/org/prompts/leader.md"
+  gate_fails "an embedded .md changed" "stale:" "changed after the reviewed commit" "    - internal/org/prompts/leader.md"
+  git -C "$repo" checkout -q -- internal
+  printf '// more\n' >> "$repo/main.go"
+  commit_all 'code after the review'
+  gate_fails "code changed after the checks and the review" "stale:" "changed after the reviewed commit" "    - main.go"
+  run
+  gate_fails "the checks ran again, the review did not" "changed after the reviewed commit" "    - main.go"
+  assert_lacks "the checks ran again: they are no reason any more" "stale:" "$out"
+  reviewed="$(git -C "$repo" rev-parse HEAD)"
+  write_review
+  gate_passes "both ran again"
+  git -C "$repo" branch -f main HEAD
+  gate_fails "the base moved, HEAD did not" "stale:"
+}
+
+case_gate_plan() {
+  echo "==> --pr-gate: the plan"
+  new_gate_repo RALPH_VERIFY_SCOPE=full
+  printf '# other\n' > "$repo/docs/plans/active/2026-12-30-other.md"
+  gate_fails "two plans" "no single plan"
+  printf '{"plan_path":"%s"}\n' "$plan" > "$state/active-plan.json"
+  gate_passes "two plans, one pinned"
+  "$system_rm" "$state/active-plan.json" "$repo/docs/plans/active/2026-12-30-other.md"
+  mv "$plan" "$lane_dir/plan"
+  gate_fails "no plan" "no single plan"
+  mv "$lane_dir/plan" "$plan"
+  gate_passes "the plan is back"
+
+  plan_text="$(cat "$plan")"
+  plan_with() { printf '%s\n' "$plan_text" | sed "$1" > "$plan"; }
+  plan_with 's/the second/another condition/'
+  gate_fails "a criterion was replaced, the count is the same" "the plan changed after the review"
+  plan_with 's/^  - \[ \] the third.*/&\
+- [ ] the fourth/'
+  write_review
+  gate_fails "the plan has one more criterion" "AC4 is missing"
+  plan_with '/the second/d'
+  write_review
+  gate_fails "the plan has one criterion less" "$(line_of '| AC3 |')" "AC3"
+  plan_with '/^ *- \[ \] the/d'
+  write_review
+  gate_fails "a plan with no criterion" "no checkbox"
+  plan_with 's/^## Acceptance criteria/## Criteria/'
+  write_review
+  gate_fails "a plan with no such heading" "no checkbox"
+  plan_with 's/^<!-- - \[ \] an example.*/<!-- an open comment/'
+  write_review
+  gate_fails "a plan with a comment that does not end" "a comment starts here and does not end"
+  plan_with 's/^## Implementation outline/~~~/'
+  write_review
+  gate_fails "a plan with a code fence that does not end" "a code fence starts here and does not end"
+  plan_with ''
+  write_review
+  gate_passes "the plan as it was"
+  "$system_rm" "$repo/scripts/plan-visual.sh"
+  gate_fails "no plan-visual.sh" "scripts/plan-visual.sh"
+}
+
+case_gate_report() {
+  echo "==> --pr-gate: which report"
+  new_gate_repo RALPH_VERIFY_SCOPE=full
+  reports="$repo/docs/reports"
+  mv "$review" "$lane_dir/good"
+  gate_fails "no self-review report" "docs/reports/self-review-<date>-demo-plan.md"
+  for name in self-review-2026-12-31-foo-demo-plan self-review-demo-plan self-review-2026-1-1-demo-plan \
+    self-review-2026-12-31-demo-plan-2 self-review-draft-2026-12-31-demo-plan; do
+    cp "$lane_dir/good" "$reports/$name.md"
+    gate_fails "$name.md is not this plan's report" "docs/reports/self-review-<date>-demo-plan.md"
+    "$system_rm" "$reports/$name.md"
+  done
+  sed 's/| AC1 | met/| AC1 | not met/' "$lane_dir/good" > "$reports/self-review-2026-12-30-demo-plan.md"
+  cp "$lane_dir/good" "$reports/self-review-2026-12-31-demo-plan.md"
+  gate_passes "two reports, the newer one is good"
+  mv "$reports/self-review-2026-12-30-demo-plan.md" "$reports/self-review-2027-01-01-demo-plan.md"
+  gate_fails "two reports, the newer one is not good" "docs/reports/self-review-2027-01-01-demo-plan.md:" "AC1 is not met"
+}
+
+case_gate_head() {
+  echo "==> --pr-gate: the first lines of the report"
+  new_gate_repo RALPH_VERIFY_SCOPE=full
+  review_with '/^- Reviewed commit/d'
+  gate_fails "no reviewed commit" "no line \"- Reviewed commit:"
+  review_with 's/^\(- Reviewed commit:\).*/\1/'
+  gate_fails "an empty reviewed commit" "$(line_of '- Reviewed commit:')"
+  review_with 's/^\(- Reviewed commit:\).*/\1 0123456789012345678901234567890123456789/'
+  gate_fails "a commit that is not here" "0123456789012345678901234567890123456789 is not in this repository"
+  for name in HEAD feat/7/demo; do
+    review_with "s,^\\(- Reviewed commit:\\).*,\\1 $name,"
+    gate_fails "$name as the commit" "$(line_of '- Reviewed commit:')" "\"$name\"; write its SHA"
+  done
+  git -C "$repo" branch deadbeef
+  review_with 's/^\(- Reviewed commit:\).*/\1 deadbeef/'
+  gate_fails "a branch whose name looks like a commit" "deadbeef is not in this repository"
+  review_with 's/^\(- Reviewed commit: `.\{6\}\).*/\1`/'
+  gate_fails "six digits of the commit" "$(line_of '- Reviewed commit:')" "write its SHA"
+  review_with 's/^- Reviewed commit:.*/& (cycle 1)/'
+  gate_fails "a word after the commit" "$(line_of '- Reviewed commit:')" "write its SHA"
+  review_with 's/^- Reviewed commit:.*/&\
+&/'
+  gate_fails "two reviewed commits" "2 lines \"- Reviewed commit:"
+  review_with "/^- Reviewed commit/d;s/^- Merge: yes/- Reviewed commit: $reviewed/"
+  gate_fails "the reviewed commit at the end of the report" "no line \"- Reviewed commit:"
+  review_with '/^- Plan digest/d'
+  gate_fails "no plan digest" "no line \"- Plan digest:"
+  review_with 's/^\(- Plan digest:\).*/\1 0123456789ab/'
+  gate_fails "another plan digest" "0123456789ab" "the plan changed after the review"
+  review_with 's/^- Plan digest:.*/&\
+&/'
+  gate_fails "two plan digests" "2 lines \"- Plan digest:"
+}
+
+case_gate_criteria() {
+  echo "==> --pr-gate: the acceptance criteria"
+  new_gate_repo RALPH_VERIFY_SCOPE=full
+  review_with 's/| AC2 | met/| AC2 | not met/'
+  gate_fails "a criterion is not met" "$(line_of '| AC2 |') AC2 is not met"
+  review_with '/^| AC2/d'
+  gate_fails "a criterion is missing" "AC2 is missing"
+  review_with 's/^| AC2/| AC1/'
+  gate_fails "AC1 twice and no AC2" "AC1 is there 2 times" "AC2 is missing"
+  review_with 's/^| AC3 .*/&\
+| AC4 | met | main.go:1 |/'
+  gate_fails "one criterion too many" "$(line_of '| AC4 |') AC4"
+  for verdict in Met partial n/a '**met**' after-pr ''; do
+    review_with "s,| AC2 | met,| AC2 | $verdict,"
+    gate_fails "the verdict \"$verdict\"" "$(line_of '| AC2 |') AC2" "met or not met"
+  done
+  for evidence in '' '-' '—' '` `' '<!-- file and line -->'; do
+    review_with "s,^| AC1 .*,| AC1 | met | $evidence |,"
+    gate_fails "the evidence \"$evidence\"" "$(line_of '| AC1 |') AC1 has no evidence"
+  done
+  review_with 's/^| AC2 .*/| AC2 | met | a | b |/'
+  gate_fails "a | that is not escaped" "$(line_of '| AC2 |')" '\|'
+  review_with 's/^| AC2 .*/| AC2 | met |/'
+  gate_fails "a row with two cells" "$(line_of '| AC2 |')"
+  for first in AC02 2 'AC2:' ''; do
+    review_with "s/^| AC2/| $first/"
+    gate_fails "\"$first\" in the first cell" "$(line_of '| met | `a')" "AC2 is missing"
+  done
+  review_with 's/^| AC1 .*/&\
+/'
+  gate_fails "a blank line inside the table" "$(line_of '| AC2 |')"
+  review_with '/^| AC | Verdict/,/^| ---/d'
+  gate_fails "rows with no header" "$(line_of '| AC1 |')"
+  for header in '| AC | Result | Evidence |' '| No | Verdict | Evidence |' '| AC | Verdict | Evidence | Note |'; do
+    review_with "s/^| AC | Verdict.*/$header/"
+    gate_fails "the header \"$header\"" "$(line_of "$header") the columns must be | AC | Verdict | Evidence |"
+  done
+  review_with 's/^## Acceptance criteria/## Criteria/'
+  gate_fails "no such heading" "no heading \"## Acceptance criteria\""
+  review_with 's/^## Notes/## Acceptance criteria/'
+  gate_fails "the heading twice" "2 headings \"## Acceptance criteria\""
+}
+
+case_gate_findings() {
+  echo "==> --pr-gate: the findings"
+  new_gate_repo RALPH_VERIFY_SCOPE=full
+  review_with 's/^| LOW/| CRITICAL/'
+  gate_fails "a CRITICAL finding" "$(line_of '| CRITICAL | naming') a CRITICAL finding"
+  review_with 's/^| LOW/| HIGH/'
+  gate_passes "a HIGH finding"
+  for severity in 'LOW (L1)' 'F-1 LOW' INFO low '—' '**CRITICAL**' ''; do
+    review_with "s/^| LOW/| $severity/"
+    gate_fails "the severity \"$severity\"" "$(line_of 'the word CRITICAL')" "CRITICAL, HIGH, MEDIUM, or LOW"
+  done
+  for heading in '## Cycle-2 findings' '## Findings (Run 2)' '### Findings(run 1)'; do
+    review_with "s/^- Merge: yes/$heading\\
+\\
+| # | Finding | Severity |\\
+| --- | --- | --- |\\
+| 1 | a hole | CRITICAL |/"
+    gate_fails "a CRITICAL finding under \"$heading\"" "$(line_of '| 1 | a hole') a CRITICAL finding"
+  done
+  review_with '/^| Severity | Kind/,/^| MEDIUM/d'
+  gate_fails "no findings table" "no table with the columns Severity and Finding"
+  review_with 's/^| Severity | Kind/| severity | Kind/'
+  gate_fails "another spelling of the column" "no table with the columns Severity and Finding"
+  for severity in CRITICAL '**CRITICAL**' 'CRITICAL (C1)'; do
+    review_with "s/^- Merge: yes/| ID | Severity of run 1 | State |\\
+| --- | --- | --- |\\
+| C1 | $severity | still open |/"
+    gate_fails "\"$severity\" in a table of another form" "$(line_of 'still open') a CRITICAL row"
+  done
+  review_with 's/^- Merge: yes/| Severity | Findings | Fixed in cycle 1 |\
+| --- | --- | --- |\
+| CRITICAL | 0 | — |\
+\
+| Point | What was looked at |\
+| --- | --- |\
+| 1 | no CRITICAL finding is open |/'
+  gate_passes "counts in more columns, and the word CRITICAL in a sentence of another table"
+  review_with '/^| Severity | Kind/,/^| ---/d'
+  gate_fails "findings with no header" "$(line_of 'the word CRITICAL')"
+  review_with 's/^| MEDIUM.*/<!-- a note -->\
+| CRITICAL | security | after a comment | main.go:1 | fix |/'
+  gate_fails "a comment splits the table" "$(line_of 'after a comment')"
+  review_with 's/^| MEDIUM.*/CRITICAL | security | no pipe at the start | main.go:1 | fix/'
+  gate_fails "a row with no pipe at its start" "$(line_of 'no pipe at the start') a CRITICAL finding"
+  review_with 's/^| MEDIUM.*/  | CRITICAL | security | indented | main.go:1 | fix |/'
+  gate_fails "an indented row" "$(line_of 'indented') a CRITICAL finding"
+  review_with 's/^| LOW.*/| LOW | naming | the text <!-- starts no comment | main.go:3 | none |/;s/^| MEDIUM/| CRITICAL/'
+  gate_fails "a comment mark in the text of a finding hides nothing" "$(line_of '| CRITICAL | readability') a CRITICAL finding"
+  review_with 's/^-->$//'
+  gate_fails "a comment that ends too late" "no table with the columns Severity and Finding"
+  review_with 's/^- Merge: yes/<!-- open/'
+  gate_fails "a comment that does not end" "$(line_of '<!-- open') a comment starts here and does not end"
+  review_with 's/^- Merge: yes/~~~/'
+  gate_fails "a code fence that does not end" "$(line_of '~~~') a code fence starts here and does not end"
+}
+
+case_gate_all_reasons() {
+  echo "==> --pr-gate: every reason is listed"
+  new_gate_repo
+  review_with 's/^| LOW/| CRITICAL/;s/| AC1 | met/| AC1 | not met/;/^| AC3/d;s/^\(- Plan digest:\).*/\1 0123456789ab/'
+  printf '// more\n' >> "$repo/main.go"
+  gate_fails "six reasons" "PR gate: fail" "stale:" "a CRITICAL finding" "AC1 is not met" "AC3 is missing" \
+    "the plan changed after the review" "changed after the reviewed commit"
+  assert_eq "six reasons: six are listed" 6 "$(printf '%s\n' "$out" | grep -c '^  - ')"
 }
 
 # --- lanes -------------------------------------------------------------------
@@ -831,6 +1258,10 @@ lane c case_uncommitted case_logs
 lane d case_after_a_change case_commit_gone
 lane e case_full_scope case_two_runs case_takeover
 lane f case_changed_during case_killed case_no_jq_and_slug case_cannot_start
+lane g case_gate_pass case_gate_plan
+lane h case_gate_checks case_gate_report case_gate_all_reasons
+lane i case_gate_criteria case_gate_head
+lane j case_gate_findings
 wait
 
 for name in "${lanes[@]}"; do

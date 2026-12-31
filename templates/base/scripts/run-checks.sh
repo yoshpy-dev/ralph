@@ -1,13 +1,16 @@
 #!/usr/bin/env sh
 set -eu
 
-# run-checks.sh -- run the static checks and the tests as one step, and tell
-# later whether their result still holds for the current content.
+# run-checks.sh -- run the static checks and the tests as one step, tell later
+# whether their result still holds for the current content, and tell whether
+# the pull request may be made.
 #
 # Usage:
 #   ./scripts/run-checks.sh            run both and record the result
 #   ./scripts/run-checks.sh --status   say whether the checks passed for the
 #                                      current content (one line on stdout)
+#   ./scripts/run-checks.sh --pr-gate  say whether the pull request may be made,
+#                                      with every reason why not (on stdout)
 #   ./scripts/run-checks.sh --help
 #
 # A run calls ./scripts/run-static-verify.sh, then ./scripts/run-test.sh, the
@@ -38,6 +41,46 @@ set -eu
 # Exit codes of --status: 0 when the checks passed for the current content,
 # else 1 with the reason: no result, running, failed, or stale. A wrong
 # argument exits 2.
+# Exit codes of --pr-gate: 0 when nothing below is missing, else 1. A wrong
+# argument exits 2.
+#
+# --pr-gate asks for:
+#   - --status 0
+#   - one plan (find_plan), and a self-review report of it, docs/reports/
+#     self-review-<YYYY-MM-DD>-<slug>.md; of several, the newest date counts
+#   - in the report: no CRITICAL finding, and every acceptance criterion of the
+#     plan met, with evidence
+#   - the plan as it was reviewed (its digest, scripts/plan-visual.sh digest,
+#     which leaves ticked boxes and the progress checklist out)
+#   - no change after the reviewed commit but to records and docs. It lists the
+#     docs that changed, because it cannot tell an edit of /sync-docs from
+#     another one
+#
+# The form of the self-review report. What does not have it is a reason to
+# fail, with the line it is on, and never passed over:
+#   - Before the first "## " heading, one line each:
+#       - Reviewed commit: `<sha>`   7 or more hexadecimal digits; not HEAD or
+#                                    a branch, which always name the current
+#                                    commit
+#       - Plan digest: `<digest>`    what plan-visual.sh digest printed
+#     with nothing after the value
+#   - Findings: a table with the columns Severity and Finding (and any others),
+#     under any heading. Severity is one of CRITICAL, HIGH, MEDIUM, and LOW,
+#     with nothing added. No finding: the table with no rows. Every such table
+#     counts, so a finding that was fixed leaves the table and is told in the
+#     text. In any other table a row with a cell CRITICAL fails too, unless its
+#     other cells are numbers, as in a table of counts.
+#   - One heading "## Acceptance criteria" with this table and no other:
+#       | AC | Verdict | Evidence |
+#       | --- | --- | --- |
+#       | AC1 | met | <file and line, test, or log> |
+#     One row for each checkbox under the plan's "## Acceptance criteria",
+#     those under a "### " heading and indented ones included, numbered from the
+#     top. The verdict is met or not met. Evidence that is only dashes or
+#     backticks counts as none.
+#   - A | inside a cell is written \|. A blank line or a comment ends a table.
+#   - Text in an HTML comment or a code fence is not read, in the plan and in
+#     the report. A comment that spans lines starts at the start of a line.
 #
 # checks-result holds key=value lines:
 #   verdict=pass|fail            pass exactly when the run exited 0
@@ -78,6 +121,11 @@ Usage:
   ./scripts/run-checks.sh            run the static checks and the tests
   ./scripts/run-checks.sh --status   exit 0 when they passed for the current
                                      content, else 1 with the reason
+  ./scripts/run-checks.sh --pr-gate  exit 0 when the pull request may be made:
+                                     --status is 0 and the self-review report
+                                     has no CRITICAL finding and every
+                                     acceptance criterion met; else 1 with
+                                     every reason
   ./scripts/run-checks.sh --help
 USAGE
 }
@@ -127,10 +175,18 @@ is_docs_path() {
   esac
 }
 
-# without_records, code_only -- filters: paths on stdin, one per line.
+# without_records, code_only, docs_only -- filters: paths on stdin, one per
+# line. Each path is a record, else a doc, else code.
 without_records() {
   while IFS= read -r path; do
     is_record_path "$path" || printf '%s\n' "$path"
+  done
+}
+docs_only() {
+  while IFS= read -r path; do
+    if ! is_record_path "$path" && is_docs_path "$path"; then
+      printf '%s\n' "$path"
+    fi
   done
 }
 code_only() {
@@ -159,12 +215,20 @@ uncommitted_paths() {
   without_records < "$tmp_dir/worktree" | sort -u
 }
 
-# code_changes_since <commit> -- the code paths that differ between <commit>
-# and the working tree, sorted.
+# code_changes_since <commit>, docs_changes_since <commit> -- the code paths,
+# and the docs, that differ between <commit> and the working tree, sorted.
 code_changes_since() {
-  git_paths diff --name-only --no-renames "$1" HEAD -- > "$tmp_dir/since" || return 1
-  worktree_changes >> "$tmp_dir/since" || return 1
+  changes_since "$1" || return 1
   code_only < "$tmp_dir/since" | sort -u
+}
+docs_changes_since() {
+  changes_since "$1" || return 1
+  docs_only < "$tmp_dir/since" | sort -u
+}
+# changes_since <commit> -- writes every path that differs to $tmp_dir/since.
+changes_since() {
+  git_paths diff --name-only --no-renames "$1" HEAD -- > "$tmp_dir/since" || return 1
+  worktree_changes >> "$tmp_dir/since"
 }
 
 # print_paths <file> -- the paths of <file> as a list, at most PATHS_SHOWN.
@@ -217,13 +281,16 @@ find_plan() {
   return 1
 }
 
-# find_slug -- sets slug and slug_source: the plan's file name without its date
-# and .md, else the last part of the branch name, else "detached".
+# plan_slug -- the file name of plan_file without its date and .md.
+plan_slug() { basename "$plan_file" .md | sed -E 's/^[0-9]{4}-[0-9]{2}-[0-9]{2}-//'; }
+
+# find_slug -- sets slug and slug_source: the plan's slug, else the last part
+# of the branch name, else "detached".
 find_slug() {
   slug=""
   if find_plan; then
     slug_source="$plan_source"
-    slug="$(basename "$plan_file" .md | sed -E 's/^[0-9]{4}-[0-9]{2}-[0-9]{2}-//')"
+    slug="$(plan_slug)"
   fi
   if [ -z "$slug" ]; then
     slug_source="the branch name"
@@ -550,12 +617,361 @@ run_checks() {
   say "Verdict: $verdict"
 }
 
+# --- --pr-gate ----------------------------------------------------------------
+
+# awk functions for reading the Markdown of a plan or a report; the caller sets
+# the variable name to the file's path. visible(s) returns the line s (each line
+# once, in order) without its comments, or "" inside a code fence. reason()
+# prints a line "reason <text>" for --pr-gate to list.
+MARKDOWN_AWK='
+  function reason(line_number, text) { print "reason " name ":" line_number ": " text }
+  function visible(s,    out, start, end, run) {
+    sub(/\r$/, "", s)
+    if (!in_comment) {
+      run = s
+      sub(/^[ \t>]+/, "", run)
+      if (match(run, /^(```+|~~~+)/)) {
+        if (!in_fence) {
+          # Backticks further on in the line make it inline code, not a fence.
+          if (substr(run, 1, 1) == "~" || index(substr(run, RLENGTH + 1), "`") == 0) {
+            in_fence = NR
+            fence_mark = substr(run, 1, 1)
+            fence_length = RLENGTH
+            return ""
+          }
+        } else if (substr(run, 1, 1) == fence_mark && RLENGTH >= fence_length &&
+                   substr(run, RLENGTH + 1) ~ /^[ \t]*$/) {
+          in_fence = 0
+          return ""
+        }
+      }
+      if (in_fence) return ""
+    }
+    out = ""
+    while (1) {
+      if (in_comment) {
+        end = index(s, "-->")
+        if (!end) return out
+        s = substr(s, end + 3)
+        in_comment = 0
+      }
+      start = index(s, "<!--")
+      if (!start) return out s
+      out = out substr(s, 1, start - 1)
+      s = substr(s, start)
+      # Not closed on its line, it is a comment only at the start of the line:
+      # the mark in the text of a table row must not hide the rows below it.
+      if (index(substr(s, 5), "-->") == 0 && out !~ /^[ \t>]*$/) return out s
+      in_comment = NR
+      s = substr(s, 5)
+    }
+  }
+  function check_closed() {
+    if (in_comment) reason(in_comment, "a comment starts here and does not end")
+    if (in_fence) reason(in_fence, "a code fence starts here and does not end")
+  }
+'
+
+# read_plan <file> -- prints "criteria <count>", the checkboxes under the plan's
+# "## Acceptance criteria", and the reasons.
+read_plan() {
+  LC_ALL=C awk -v name="$1" "$MARKDOWN_AWK"'
+    { line = visible($0) }
+    line ~ /^##?[ \t]/ { inside = (line ~ /^##[ \t]+Acceptance criteria[ \t]*$/); next }
+    inside && line ~ /^[ \t>]*([-*+]|[0-9]+[.)])[ \t]+\[[ xX]\]([ \t]|$)/ { criteria++ }
+    END {
+      check_closed()
+      print "criteria " criteria + 0
+    }
+  ' "$1"
+}
+
+# read_review <file> <number of criteria> -- prints "commit <line>:<value>" and
+# "digest <line>:<value>" from the report's first lines, and the reasons. With
+# 0 criteria it does not compare the numbers.
+read_review() {
+  LC_ALL=C awk -v name="$1" -v criteria="$2" "$MARKDOWN_AWK"'
+    function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+
+    # split_row(row) -- fills cell[1..n] and returns n.
+    function split_row(row,    n, i) {
+      gsub(/\\[|]/, "\001", row)
+      sub(/^[|]/, "", row)
+      sub(/[|]$/, "", row)
+      n = split(row, cell, "|")
+      for (i = 1; i <= n; i++) {
+        gsub(/\001/, "|", cell[i])
+        cell[i] = trim(cell[i])
+      }
+      return n
+    }
+
+    # start_table(row, at) -- sets table to findings, criteria, or other.
+    function start_table(row, at,    n, i) {
+      n = split_row(row)
+      table = "other"
+      if (in_criteria) {
+        table = "criteria"
+        if (n != 3 || cell[1] != "AC" || cell[2] != "Verdict" || cell[3] != "Evidence")
+          reason(at, "the columns must be | AC | Verdict | Evidence |")
+        return
+      }
+      severity_column = finding_column = 0
+      for (i = 1; i <= n; i++) {
+        if (cell[i] == "Severity") severity_column = i
+        if (cell[i] == "Finding") finding_column = i
+      }
+      if (severity_column && finding_column) {
+        table = "findings"
+        findings_tables++
+      }
+    }
+
+    function findings_row(row, at,    severity) {
+      split_row(row)
+      severity = cell[severity_column]
+      if (severity == "CRITICAL")
+        reason(at, "a CRITICAL finding")
+      else if (severity != "HIGH" && severity != "MEDIUM" && severity != "LOW")
+        reason(at, "the severity is \"" severity "\"; write CRITICAL, HIGH, MEDIUM, or LOW, with nothing added")
+    }
+
+    function criteria_row(row, at,    n, id, evidence) {
+      n = split_row(row)
+      id = cell[1]
+      if (n != 3 || id !~ /^AC[1-9][0-9]*$/) {
+        reason(at, "not a row of the form | AC1 | met | <evidence> | (a | inside a cell is written \\|)")
+        return
+      }
+      rows[id]++
+      if (criteria && substr(id, 3) + 0 > criteria)
+        reason(at, id " is not in the plan, which has " criteria " acceptance criteria")
+      if (cell[2] == "not met")
+        reason(at, id " is not met")
+      else if (cell[2] != "met")
+        reason(at, id " has the verdict \"" cell[2] "\"; write met or not met")
+      evidence = cell[3]
+      gsub(/—|–|[-` \t]/, "", evidence)
+      if (evidence == "") reason(at, id " has no evidence")
+    }
+
+    # other_row(row, at) -- a table of another form, such as the state of
+    # earlier findings, must not hold a CRITICAL one unseen: a row with a cell
+    # CRITICAL counts, unless its other cells are numbers (a table of counts).
+    function other_row(row, at,    n, i, critical, text) {
+      n = split_row(row)
+      for (i = 1; i <= n; i++) {
+        gsub(/[*`]/, "", cell[i])
+        if (cell[i] ~ /^CRITICAL([ \t]*[(].*)?$/) critical = 1
+        else text = text cell[i]
+      }
+      gsub(/—|–|[-0-9 \t]/, "", text)
+      if (critical && text != "")
+        reason(at, "a CRITICAL row in a table without the columns Severity and Finding; an open finding belongs in the table of findings, a fixed one in the text")
+    }
+
+    function table_row(row, at) {
+      if (table == "findings") findings_row(row, at)
+      else if (table == "criteria") criteria_row(row, at)
+      else other_row(row, at)
+    }
+
+    # end_held() -- the line held as a possible header was none.
+    function end_held() {
+      if (held ~ /^[|]/) {
+        reason(held_at, "a table row outside a table: a table starts with its header and ends at a blank line or a comment")
+        if (in_criteria) criteria_row(held, held_at)
+      }
+      held = ""
+    }
+
+    # head_line(what, s) -- the value of a line "- <what>: <value>".
+    function head_line(what, s) {
+      s = substr(s, length("- " what ":") + 1)
+      gsub(/`/, "", s)
+      head_count[what]++
+      head_value[what] = NR ":" trim(s)
+    }
+    function check_head(what, key) {
+      if (head_count[what] == 1)
+        print key " " head_value[what]
+      else
+        print "reason " name ": " (head_count[what] ? head_count[what] " lines" : "no line") \
+          " \"- " what ": ...\" before the first \"## \" heading; write one"
+    }
+
+    {
+      line = visible($0)
+      sub(/^[ \t>]+/, "", line)
+      sub(/[ \t]+$/, "", line)
+    }
+    line ~ /^#+[ \t]/ {
+      end_held()
+      table = ""
+      if (line ~ /^##?[ \t]/) in_criteria = 0
+      if (line ~ /^##[ \t]/) after_head = 1
+      if (line ~ /^##[ \t]+Acceptance criteria$/) {
+        in_criteria = 1
+        criteria_headings++
+      }
+      next
+    }
+    !after_head && index(line, "- Reviewed commit:") == 1 { head_line("Reviewed commit", line) }
+    !after_head && index(line, "- Plan digest:") == 1 { head_line("Plan digest", line) }
+    line == "" { end_held(); table = ""; next }
+    table != "" { table_row(line, NR); next }
+    line ~ /^[-|: \t]+$/ && line ~ /-/ && line ~ /[|]/ && held != "" {
+      start_table(held, held_at)
+      held = ""
+      next
+    }
+    {
+      end_held()
+      if (index(line, "|")) {
+        held = line
+        held_at = NR
+      }
+    }
+    END {
+      end_held()
+      check_closed()
+      check_head("Reviewed commit", "commit")
+      check_head("Plan digest", "digest")
+      if (!findings_tables)
+        print "reason " name ": no table with the columns Severity and Finding; with no finding, write the table with no rows"
+      if (criteria_headings != 1) {
+        print "reason " name ": " (criteria_headings ? criteria_headings " headings" : "no heading") \
+          " \"## Acceptance criteria\"; write one"
+      }
+      for (i = 1; criteria_headings && i <= criteria; i++) {
+        if (!rows["AC" i]) print "reason " name ": AC" i " is missing"
+        if (rows["AC" i] > 1) print "reason " name ": AC" i " is there " rows["AC" i] " times"
+      }
+    }
+  ' "$1"
+}
+
+# not_ready <text> -- one reason why the pull request may not be made.
+not_ready() { printf '  - %s\n' "$1" >> "$tmp_dir/reasons"; }
+
+# copy_reasons <file> -- not_ready for each "reason" line of read_plan or
+# read_review.
+copy_reasons() { sed -n 's/^reason /  - /p' "$1" >> "$tmp_dir/reasons"; }
+
+# find_review -- sets review_file to the newest self-review report of slug, or
+# to "". The date is matched digit by digit: *-<slug>.md would also find the
+# report of the plan foo-<slug>.
+find_review() {
+  review_file=""
+  for candidate in docs/reports/self-review-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-"$slug".md; do
+    if [ -f "$candidate" ]; then review_file="$candidate"; fi
+  done
+}
+
+# check_reviewed_commit <line>:<value> -- nothing but records and docs changed
+# after the commit; lists the docs that did.
+check_reviewed_commit() {
+  reviewed="${1#*:}"
+  case "$reviewed" in
+    *[!0123456789abcdef]* | '' | ? | ?? | ??? | ???? | ????? | ??????)
+      not_ready "$review_file:${1%%:*}: the reviewed commit is \"$reviewed\"; write its SHA, 7 or more hexadecimal digits"
+      return 0
+      ;;
+  esac
+  # A branch can have such a name too: the commit must start with it.
+  reviewed_commit="$(git rev-parse --verify --quiet "$reviewed^{commit}" || true)"
+  case "$reviewed_commit" in
+    "$reviewed"*) ;;
+    *)
+      not_ready "$review_file:${1%%:*}: the reviewed commit $reviewed is not in this repository"
+      return 0
+      ;;
+  esac
+  if ! code_changes_since "$reviewed_commit" > "$tmp_dir/code" ||
+    ! docs_changes_since "$reviewed_commit" > "$tmp_dir/docs"; then
+    not_ready "git could not list the changes since the reviewed commit $reviewed"
+    return 0
+  fi
+  if [ -s "$tmp_dir/code" ]; then
+    not_ready "these files, neither records nor docs, changed after the reviewed commit $reviewed:"
+    print_paths "$tmp_dir/code" | sed 's/^/  /' >> "$tmp_dir/reasons"
+  fi
+  if [ -s "$tmp_dir/docs" ]; then
+    say "These docs changed after the reviewed commit $reviewed. The gate lets them pass, but a change that /sync-docs did not make needs a new review:"
+    print_paths "$tmp_dir/docs"
+  fi
+}
+
+# check_plan_digest <line>:<value> -- the plan is the one that was reviewed.
+check_plan_digest() {
+  if ! digest="$(./scripts/plan-visual.sh digest "$plan_file" 2>/dev/null)" || [ -z "$digest" ]; then
+    not_ready "./scripts/plan-visual.sh digest did not give the digest of $plan_file"
+  elif [ "${1#*:}" != "$digest" ]; then
+    not_ready "$review_file:${1%%:*}: the plan changed after the review: the report has the digest \"${1#*:}\", the plan now has $digest"
+  fi
+}
+
+# check_review -- the plan and its self-review report.
+check_review() {
+  slug=""
+  if find_plan; then slug="$(plan_slug)"; fi
+  if [ -z "$slug" ]; then
+    not_ready "no single plan: $ACTIVE_PLAN_FILE names none that exists, and $PLANS_DIR does not hold exactly one"
+    return 0
+  fi
+  say "Plan: $plan_file (from $plan_source)"
+  if ! read_plan "$plan_file" > "$tmp_dir/plan"; then
+    not_ready "$plan_file could not be read"
+    return 0
+  fi
+  copy_reasons "$tmp_dir/plan"
+  criteria="$(sed -n 's/^criteria //p' "$tmp_dir/plan")"
+  case "$criteria" in
+    '' | 0)
+      criteria=0
+      not_ready "$plan_file: no checkbox under \"## Acceptance criteria\""
+      ;;
+  esac
+
+  find_review
+  if [ -z "$review_file" ]; then
+    not_ready "no self-review report docs/reports/self-review-<date>-$slug.md"
+    return 0
+  fi
+  say "Self-review report: $review_file"
+  if ! read_review "$review_file" "$criteria" > "$tmp_dir/review"; then
+    not_ready "$review_file could not be read"
+    return 0
+  fi
+  copy_reasons "$tmp_dir/review"
+  digest_line="$(sed -n 's/^digest //p' "$tmp_dir/review")"
+  [ -z "$digest_line" ] || check_plan_digest "$digest_line"
+  commit_line="$(sed -n 's/^commit //p' "$tmp_dir/review")"
+  [ -z "$commit_line" ] || check_reviewed_commit "$commit_line"
+}
+
+# pr_gate -- sets gate_exit and prints what it found.
+pr_gate() {
+  : > "$tmp_dir/reasons"
+  check_status || not_ready "$status_reason"
+  check_review
+  if [ -s "$tmp_dir/reasons" ]; then
+    gate_exit=1
+    say "PR gate: fail"
+    cat "$tmp_dir/reasons"
+  else
+    gate_exit=0
+    say "PR gate: pass"
+  fi
+}
+
 # --- main ---------------------------------------------------------------------
 
 mode=run
 case "${1:-}" in
   '') ;;
   --status) mode=status ;;
+  --pr-gate) mode=pr-gate ;;
   -h | --help)
     usage
     exit 0
@@ -608,5 +1024,11 @@ case "$mode" in
     check_status || status_exit=1
     printf '%s\n' "$status_reason"
     exit "$status_exit"
+    ;;
+  pr-gate)
+    # Called plainly, as run_checks is: a step that fails in a way it does not
+    # look for ends the script before it says pass.
+    pr_gate
+    exit "$gate_exit"
     ;;
 esac
