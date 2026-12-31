@@ -156,7 +156,7 @@ the conventions in AGENTS.md and `.codex/AGENTS.override.md`.
 | Skill invocation | started by a question; `/skill-name` slash command | started by a question; `$skill-name` mention or the `/skills` menu (avoid the `/skill-name` form — it collides with built-ins) |
 | Skill body path | `.claude/skills/<name>/SKILL.md` | `.agents/skills/<name>/SKILL.md` |
 | Read-only subagent | `Explore` | `explorer` |
-| git and gh | git that only reads, and the gh commands in `allowed-tools`, run without a prompt | they run in the sandbox; without network, `gh` fails, so PRs and issues are records you could not read |
+| git and gh | git that only reads runs without a prompt, and so do `gh pr view`, `gh pr list`, `gh issue view`, and `gh issue list`, which the project's `.claude/settings.json` allows | they run in the sandbox; without network, `gh` fails, so PRs and issues are records you could not read |
 | draw.io | runs from the script | aborts inside the sandbox; then follow the end of step 5 |
 
 The drift check (`./scripts/check-skill-sync.sh`) cross-checks both bodies and

@@ -1,7 +1,6 @@
 ---
 name: explain
 description: Explain how code in this repository works and how it came to be that way, by reading only, in the language of the question. Reads the code for the mechanism, and the specs, plans, commits, and PRs for the reasons. Draws a figure of the explanation only when the user asks for one. Use it when the user asks how something works or why it is the way it is, such as "how does X work", "why is it done this way", "これはどう動く?", or "この処理はなぜこうなっている?", or names this skill. Do not use it to point out design problems or review code, for a request that only asks to change or fix something, for general knowledge that does not concern this repository, or for an explanatory document to be kept in a file.
-allowed-tools: Read, Grep, Glob, Bash(gh pr view *), Bash(gh pr list *), Bash(gh issue view *), Bash(gh issue list *)
 ---
 Explain how a part of this repository works, and how it came to be that way, to
 someone who meets it for the first time.
@@ -157,7 +156,7 @@ the conventions in AGENTS.md and `.codex/AGENTS.override.md`.
 | Skill invocation | started by a question; `/skill-name` slash command | started by a question; `$skill-name` mention or the `/skills` menu (avoid the `/skill-name` form — it collides with built-ins) |
 | Skill body path | `.claude/skills/<name>/SKILL.md` | `.agents/skills/<name>/SKILL.md` |
 | Read-only subagent | `Explore` | `explorer` |
-| git and gh | git that only reads, and the gh commands in `allowed-tools`, run without a prompt | they run in the sandbox; without network, `gh` fails, so PRs and issues are records you could not read |
+| git and gh | git that only reads runs without a prompt, and so do `gh pr view`, `gh pr list`, `gh issue view`, and `gh issue list`, which the project's `.claude/settings.json` allows | they run in the sandbox; without network, `gh` fails, so PRs and issues are records you could not read |
 | draw.io | runs from the script | aborts inside the sandbox; then follow the end of step 5 |
 
 The drift check (`./scripts/check-skill-sync.sh`) cross-checks both bodies and

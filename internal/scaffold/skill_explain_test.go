@@ -38,13 +38,6 @@ var (
 	// with a letter, so an address such as 127.0.0.1:8080 is no match.
 	lineReference = regexp.MustCompile(`[\w-]+\.[A-Za-z]\w*:\d+|#L\d+`)
 
-	// readOnlyTool matches the tools the skill may pre-approve: the ones that
-	// read files, and the gh commands that only read. No git command is a
-	// match: Claude Code runs the reading ones without a prompt anyway, and a
-	// rule such as Bash(git grep *) also approves `git grep -O<command>`, which
-	// starts a program, as Bash(git log *) approves --output=<file>.
-	readOnlyTool = regexp.MustCompile(`^(Read|Grep|Glob|Bash\(gh (pr|issue) (view|list) \*\))$`)
-
 	// plainScalar matches a value that YAML reads as a string without quotes, as
 	// far as its two ends go: it starts with a letter and does not end in ":".
 	plainScalar = regexp.MustCompile(`^[A-Za-z].*[^:]$`)
@@ -140,12 +133,16 @@ func TestExplainSkill_FrontmatterIsPlainYAML(t *testing.T) {
 }
 
 // TestExplainSkill_StartsOnItsOwn looks for each setting that would keep a CLI
-// from starting the skill on a question that does not name it.
+// from starting the skill on a question that does not name it. allowed-tools is
+// one of them: when the model picks a skill that has it, Claude Code asks the
+// user first, and `claude -p`, with nobody to ask, refuses (seen in 2.1.358,
+// docs/evidence/explain-skill-trial-2026-12-31.md). The key only approves tools
+// in advance and limits none, so leaving it out does not let the skill do more.
 func TestExplainSkill_StartsOnItsOwn(t *testing.T) {
 	for _, rel := range explainSkillCopies {
 		t.Run(rel, func(t *testing.T) {
 			keys, _ := readSkill(t, rel)
-			for _, key := range []string{"disable-model-invocation", "user-invocable"} {
+			for _, key := range []string{"disable-model-invocation", "user-invocable", "allowed-tools"} {
 				if value, ok := keys[key]; ok {
 					t.Errorf("frontmatter sets %s: %s, want the key left out", key, value)
 				}
@@ -162,35 +159,6 @@ func TestExplainSkill_StartsOnItsOwn(t *testing.T) {
 				t.Errorf("%s turns the implicit invocation off", policy)
 			}
 		})
-	}
-}
-
-func TestExplainSkill_PreapprovesReadingOnly(t *testing.T) {
-	for _, rel := range []string{explainRootClaude, explainTemplateClaude} {
-		t.Run(rel, func(t *testing.T) {
-			keys, _ := readSkill(t, rel)
-			tools, ok := keys["allowed-tools"]
-			if !ok {
-				t.Fatal("frontmatter has no allowed-tools")
-			}
-			for tool := range strings.SplitSeq(tools, ",") {
-				if tool = strings.TrimSpace(tool); !readOnlyTool.MatchString(tool) {
-					t.Errorf("allowed-tools has %q, which does more than read", tool)
-				}
-			}
-		})
-	}
-}
-
-func TestExplainSkill_PreapprovesReadingOnly_RefusesWritingTools(t *testing.T) {
-	for _, tool := range []string{
-		"Edit", "Write", "NotebookEdit", "Bash", "Bash(*)", "Bash(git *)",
-		"Bash(git log *)", "Bash(git grep *)", "Bash(git checkout *)",
-		"Bash(gh pr merge *)", "Bash(gh issue *)",
-	} {
-		if readOnlyTool.MatchString(tool) {
-			t.Errorf("%s passes as a tool that only reads", tool)
-		}
 	}
 }
 
