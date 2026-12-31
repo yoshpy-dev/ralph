@@ -69,8 +69,8 @@ The sub line is part of the box's label:
 | `edge` | `endArrow=block;endFill=1;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#1d2433;strokeWidth=1.5;fontSize=12;fontColor=#1d2433;labelBackgroundColor=#ffffff;` |
 | `edge copy` | `endArrow=block;endFill=1;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;dashed=1;dashPattern=4 4;strokeColor=#6b7280;strokeWidth=1.5;fontSize=12;fontColor=#1d2433;labelBackgroundColor=#ffffff;` |
 | `edge uses` | `endArrow=block;endFill=1;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;dashed=1;dashPattern=4 4;strokeColor=#1f5fbf;strokeWidth=1.5;fontSize=12;fontColor=#1d2433;labelBackgroundColor=#ffffff;` |
-| Added line | `endArrow=block;endFill=1;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#1f5fbf;strokeWidth=2;fontSize=12;fontColor=#1d2433;labelBackgroundColor=#ffffff;` |
-| Removed line (label starts with ✕) | `endArrow=block;endFill=1;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;dashed=1;dashPattern=5 4;strokeColor=#6b7280;strokeWidth=1.5;fontSize=12;fontColor=#6b7280;labelBackgroundColor=#ffffff;` |
+| `edge add` (an added line) | `endArrow=block;endFill=1;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#1f5fbf;strokeWidth=2;fontSize=12;fontColor=#1d2433;labelBackgroundColor=#ffffff;` |
+| `edge del` (a removed line; label starts with ✕) | `endArrow=block;endFill=1;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;dashed=1;dashPattern=5 4;strokeColor=#6b7280;strokeWidth=1.5;fontSize=12;fontColor=#6b7280;labelBackgroundColor=#ffffff;` |
 | `group` | `rounded=1;absoluteArcSize=1;arcSize=28;whiteSpace=wrap;html=1;fillColor=#efece5;strokeColor=none;fontColor=#1d2433;fontSize=14;fontStyle=1;align=left;verticalAlign=top;spacingLeft=16;spacingTop=8;` |
 | `badge` (34 × 18) | `rounded=1;arcSize=50;html=1;fillColor=#1f5fbf;strokeColor=none;fontColor=#ffffff;fontSize=11;fontStyle=1;` |
 

@@ -773,6 +773,115 @@ lint_case l4-blank "$_pg_overview" "$_easy2_blank" "$_pg_before" "$_pg_fold_open
 assert_eq "an aria-label of spaces only exits 1" 1 "$_rc"
 assert_only_rule "an aria-label of spaces only breaks only L4" L4 "$_out"
 
+# L4 in figures exported by draw.io, where a box is a cell whose id starts
+# with n-.
+
+# drawio_label <text> — the label of a cell as draw.io writes it: HTML, then
+# the same words as SVG text.
+drawio_label() {
+  printf '%s' "<g><g><switch><foreignObject style=\"overflow: visible; text-align: left;\" pointer-events=\"none\" width=\"100%\" height=\"100%\"><div xmlns=\"http://www.w3.org/1999/xhtml\" style=\"display: flex; width: 1px;\"><div style=\"font-size: 0; color: #6b7280; \"><div style=\"display: inline-block; font-size: 17px; \">$1</div></div></div></foreignObject><text x=\"22\" y=\"93\" fill=\"#6b7280\">ラベル</text></switch></g></g>"
+}
+
+# drawio_cells <id>... — one group per cell, as draw.io writes them.
+drawio_cells() {
+  for _cell_id in "$@"; do
+    printf '%s' "<g data-cell-id=\"$_cell_id\"><g><rect x=\"20\" y=\"72\" width=\"60\" height=\"32\" fill=\"none\" pointer-events=\"all\"/></g>$(drawio_label ラベル)</g>"
+  done
+}
+
+# drawio_figure <figure start tag> <cells>... — a figure whose <svg> is a
+# draw.io export: the cells sit in the groups of the cells 0 and 1, after the
+# frame.
+drawio_figure() {
+  printf '%s\n' "  $1" '    <h2>決まりは機械で確かめる</h2>'
+  shift
+  printf '%s' '    <svg role="img" aria-label="書く、確かめる、見せる" xmlns="http://www.w3.org/2000/svg" style="background: transparent; color-scheme: light;" version="1.1" width="1081px" height="331px" viewBox="0 0 1081 331"><defs/><g><g data-cell-id="0"><g data-cell-id="1"><g data-cell-id="frame"><g><rect x="0" y="0" width="1080" height="330" fill="none" stroke="none"/></g></g>'
+  printf '%s' "$@"
+  printf '%s\n' '</g></g></g></svg>' '  </figure>'
+}
+
+# lint_drawio <name> <cells>... — lint_case with easy-2 drawn by draw.io.
+lint_drawio() {
+  _drawio_name="$1"
+  shift
+  lint_case "$_drawio_name" "$_pg_overview" "$(drawio_figure '<figure class="easy" id="easy-2">' "$@")" "$_pg_before" "$_pg_fold_open" "$_pg_details" "$_pg_fold_close"
+}
+
+# assert_only_line <desc> <exact line> <file> — the file is that one line.
+assert_only_line() {
+  assert_eq "$1" "$2" "$(cat "$3")"
+}
+
+_no_box='no box: a draw.io figure names its boxes n-new-*, n-old-*, or n-fail-*'
+_cells4="$(drawio_cells row-today n-old-a n-old-b line-today n-new-a n-new-b)"
+_cells5="$_cells4$(drawio_cells n-fail-a)"
+
+lint_drawio l4-drawio-5 "$_cells5"
+assert_eq "a draw.io figure with 5 n-* cells exits 0" 0 "$_rc"
+assert_empty_file "a draw.io figure with 5 n-* cells prints no finding" "$_out"
+assert_empty_file "a draw.io figure prints nothing on stderr" "$_err"
+
+lint_drawio l4-drawio-6 "$_cells5" "$(drawio_cells n-new-c)"
+assert_eq "a draw.io figure with 6 n-* cells exits 1" 1 "$_rc"
+assert_only_line "6 n-* cells are the one finding" 'easy-2: L4: 6 boxes (cell id n-*), at most 5' "$_out"
+
+lint_drawio l4-drawio-single-quote "$_cells5" "<g data-cell-id='n-old-c'></g>"
+assert_eq "a sixth n-* cell in single quotes exits 1" 1 "$_rc"
+assert_only_line "a cell id in single quotes counts" 'easy-2: L4: 6 boxes (cell id n-*), at most 5' "$_out"
+
+lint_drawio l4-drawio-0 "$(drawio_cells row-today call-save)"
+assert_eq "a draw.io figure without an n-* cell exits 1" 1 "$_rc"
+assert_only_line "a draw.io figure without an n-* cell is the one finding" "easy-2: L4: $_no_box" "$_out"
+
+lint_drawio l4-drawio-not-boxes "$_cells5" "$(drawio_cells run-n-1 n new-a area-n-new)"
+assert_eq "ids that do not start with n- are not boxes (exit 0)" 0 "$_rc"
+assert_empty_file "ids that do not start with n- print no finding" "$_out"
+lint_drawio l4-drawio-only-not-boxes "$(drawio_cells run-n-1 n)"
+assert_only_line "ids that do not start with n- leave the figure without a box" "easy-2: L4: $_no_box" "$_out"
+
+lint_drawio l4-drawio-repeat "$_cells5" "$(drawio_cells n-new-a n-old-a)"
+assert_eq "a cell id drawn again is one box (exit 0)" 0 "$_rc"
+assert_empty_file "a cell id drawn again prints no finding" "$_out"
+
+lint_drawio l4-drawio-class "$_cells4" '<g class="n-new" data-cell-id="n-new-c"></g>'
+assert_eq "a tag with an n-* class and an n-* cell id is one box (exit 0)" 0 "$_rc"
+assert_empty_file "a tag with an n-* class and an n-* cell id prints no finding" "$_out"
+
+lint_drawio l4-drawio-attr-twice "$_cells5" '<g data-cell-id="line-b" data-cell-id="n-new-c"></g>'
+assert_eq "the first of a repeated data-cell-id wins (exit 0)" 0 "$_rc"
+assert_empty_file "the first of a repeated data-cell-id prints no finding" "$_out"
+
+# One figure's count does not reach the next one: inline SVG beside draw.io,
+# and the same cell ids in two draw.io figures.
+_easy2_6='  <figure class="easy" id="easy-2">
+    <h2>決まりは機械で確かめる</h2>
+    <svg viewBox="0 0 1080 180" role="img" aria-label="書く">
+      <rect class="n-old"/><rect class="n-old"/><rect class="n-new"/><rect class="n-new"/><rect class="n-fail"/><rect class="n-fail"/>
+    </svg>
+  </figure>'
+_ov_drawio="$(drawio_figure '<figure class="easy" id="overview">' "$_cells5")"
+lint_case l4-drawio-then-inline "$_ov_drawio" "$_easy2_6" "$_pg_before" "$_pg_fold_open" "$_pg_details" "$_pg_fold_close"
+assert_only_line "an inline figure after a draw.io one keeps its own count and wording" 'easy-2: L4: 6 boxes (class n-*), at most 5' "$_out"
+lint_case l4-drawio-same-ids "$_ov_drawio" "$(drawio_figure '<figure class="easy" id="easy-2">' "$_cells5" "$(drawio_cells n-new-c)")" "$_pg_before" "$_pg_fold_open" "$_pg_details" "$_pg_fold_close"
+assert_only_line "the same cell ids in two figures count in both" 'easy-2: L4: 6 boxes (cell id n-*), at most 5' "$_out"
+
+_easy2_nobox="$(printf '%s\n' "$_pg_easy2" | sed '/<rect class="n-old"\/>/d')"
+lint_case l4-inline-0 "$_ov_drawio" "$_easy2_nobox" "$_pg_before" "$_pg_fold_open" "$_pg_details" "$_pg_fold_close"
+assert_eq "the no-box fixture really has no n-* class" 0 "$(grep -c 'class="n-' "$_case_page" || true)"
+assert_eq "an inline figure without a box exits 0, also after a draw.io one" 0 "$_rc"
+assert_empty_file "an inline figure without a box prints no finding" "$_out"
+
+lint_case l4-drawio-fold "$_pg_overview" "$_pg_easy2" "$_pg_before" "$_pg_fold_open" \
+  "$(drawio_figure '<figure id="detail-overview">' "$_cells5" "$(drawio_cells n-new-c)")" \
+  "$(drawio_figure '<figure id="detail-2">' "$(drawio_cells scripts-a scripts-b)")" "$_pg_fold_close"
+assert_eq "draw.io figures in the fold have no box rule (6 n-* cells in one, none in the other: exit 0)" 0 "$_rc"
+assert_empty_file "draw.io figures in the fold print no finding" "$_out"
+
+# L3 reads the label that draw.io writes as HTML.
+lint_drawio l3-drawio "$_cells5" "<g data-cell-id=\"note\">$(drawio_label 'internal/org を直す')</g>"
+assert_eq "a path in a draw.io label exits 1" 1 "$_rc"
+assert_only_line "a path in the HTML of a draw.io label is reported" 'easy-2: L3: path-like text: internal/org' "$_out"
+
 # L5
 lint_case l5-missing "$_pg_overview" "$_pg_easy2" "$_pg_fold_open" "$_pg_details" "$_pg_fold_close"
 assert_eq "no before section exits 1" 1 "$_rc"

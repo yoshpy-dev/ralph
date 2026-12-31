@@ -31,8 +31,12 @@ set -eu
 #           word in an easy figure (its text, class names, and <code> tags;
 #           other attribute values such as aria-label are not read; inline
 #           tags such as <tspan> and <span> do not split a word, a <tspan>
-#           with x or y does); L4 per easy figure at most 5 n-* boxes, an
-#           <h2>, and an <svg> with an aria-label; L5 one
+#           with x or y does); L4 per easy figure at most 5 boxes, an <h2>,
+#           and an <svg> with an aria-label (a box is a tag with an n-*
+#           class or, in a figure exported by draw.io, a cell whose
+#           data-cell-id starts with n-, each id counted once; a draw.io
+#           figure with no box is a finding, since its ids may lack the
+#           prefix); L5 one
 #           <section class="before"> outside the fold; L6 one fold
 #           (<details class="deep">) holding #detail-overview and every
 #           figure that is not easy, and no figure starting inside another
@@ -361,14 +365,14 @@ lint_page() {
       return 0
     }
 
-    # parse_attrs(t) — read the id, class, and aria-label of a start tag
-    # (t is the text after the element name) into A_ID, A_CLASS, A_ARIA, and
-    # set HAS_XY when it has an x or y attribute. Values may be
-    # double-quoted, single-quoted, or bare; the first of a repeated
-    # attribute wins.
+    # parse_attrs(t) — read the id, class, aria-label, and data-cell-id of a
+    # start tag (t is the text after the element name) into A_ID, A_CLASS,
+    # A_ARIA, and A_CELL, and set HAS_XY when it has an x or y attribute.
+    # Values may be double-quoted, single-quoted, or bare; the first of a
+    # repeated attribute wins.
     function parse_attrs(t,    name, v, q, k) {
       A_ID = ""; A_CLASS = ""; A_ARIA = ""; HAS_ID = 0; HAS_CLASS = 0; HAS_ARIA = 0
-      HAS_XY = 0
+      A_CELL = ""; HAS_CELL = 0; HAS_XY = 0
       while (match(t, /[^ \t\r\n\/]/)) {
         t = substr(t, RSTART)
         if (!match(t, ATTR_NAME_RE)) { t = substr(t, 2); continue }
@@ -391,6 +395,7 @@ lint_page() {
         if (name == "id" && !HAS_ID) { A_ID = v; HAS_ID = 1 }
         else if (name == "class" && !HAS_CLASS) { A_CLASS = v; HAS_CLASS = 1 }
         else if (name == "aria-label" && !HAS_ARIA) { A_ARIA = v; HAS_ARIA = 1 }
+        else if (name == "data-cell-id" && !HAS_CELL) { A_CELL = v; HAS_CELL = 1 }
         else if (name == "x" || name == "y") HAS_XY = 1
       }
     }
@@ -438,6 +443,18 @@ lint_page() {
       for (k = 1; k <= NOPEN; k++) TEXT[OPEN[k]] = TEXT[OPEN[k]] t
     }
 
+    # count_box(f) — count the start tag just parsed when it is a box of the
+    # easy figure f: a class or a data-cell-id that starts with n-. A tag
+    # with both is one box, and so is a cell id that comes again. Any
+    # data-cell-id marks the figure as drawn by draw.io.
+    function count_box(f) {
+      if (HAS_CELL) DRAWIO[f] = 1
+      if (index(A_CELL, "n-") == 1) {
+        if (!((f, A_CELL) in CELL_SEEN)) BOXES[f]++
+        CELL_SEEN[f, A_CELL] = 1
+      } else if (class_has_prefix(A_CLASS, "n-")) BOXES[f]++
+    }
+
     # close_figures() — check and close every figure still open.
     function close_figures(    k) {
       for (k = 1; k <= NOPEN; k++) check_easy(OPEN[k])
@@ -467,7 +484,7 @@ lint_page() {
         if (class_has(A_CLASS, "easy")) {
           NEASY++
           OPEN[++NOPEN] = f
-          TEXT[f] = ""; BOXES[f] = 0; H2[f] = 0; SVG[f] = 0
+          TEXT[f] = ""; BOXES[f] = 0; DRAWIO[f] = 0; H2[f] = 0; SVG[f] = 0
           if (infold) add(2, LABEL[f], "easy figure inside the fold")
         } else if (!infold) {
           add(6, LABEL[f], "figure without class easy is outside the fold")
@@ -486,7 +503,7 @@ lint_page() {
         f = OPEN[k]
         if (class_has(A_CLASS, "mono")) add(3, LABEL[f], "class mono on <" name ">")
         if (name == "code") add(3, LABEL[f], "<code> element")
-        if (class_has_prefix(A_CLASS, "n-")) BOXES[f]++
+        count_box(f)
         if (name == "h2") H2[f] = 1
         if (name == "svg" && A_ARIA ~ /[^ \t\r\n]/) SVG[f] = 1
       }
@@ -541,7 +558,8 @@ lint_page() {
 
     function check_easy(f) {
       scan_text(LABEL[f], TEXT[f] " ")
-      if (BOXES[f] > 5) add(4, LABEL[f], BOXES[f] " boxes (class n-*), at most 5")
+      if (BOXES[f] > 5) add(4, LABEL[f], BOXES[f] " boxes (" (DRAWIO[f] ? "cell id" : "class") " n-*), at most 5")
+      if (DRAWIO[f] && BOXES[f] == 0) add(4, LABEL[f], "no box: a draw.io figure names its boxes n-new-*, n-old-*, or n-fail-*")
       if (!H2[f]) add(4, LABEL[f], "no <h2> heading")
       if (!SVG[f]) add(4, LABEL[f], "no <svg> with a non-empty aria-label")
     }
