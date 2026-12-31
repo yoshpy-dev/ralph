@@ -30,11 +30,11 @@ set -eu
 #           vertex="1" nor edge="1" that is not the root or a layer; D9 a
 #           shape without <mxGeometry as="geometry">, or without a width and a
 #           height in it (relative="1", as on the label of a line, needs
-#           none); D10 what else XML does not allow: a tag not closed, an end
-#           tag without its start, an attribute written twice, or a comment
-#           with "--" in it. The text of a comment is skipped. A figure with a
-#           stray quote (D5) gets no D8-D10, since the quote can hide the tags
-#           after it.
+#           none); D10 a tag not closed, an end tag without its start, an
+#           attribute written twice, or a comment with "--" in it. The text of
+#           a comment is skipped. A figure with a stray quote (D5) gets no
+#           D8-D10, since the quote can hide the tags after it. Other mistakes
+#           in the XML are not found.
 #   embed   Export <fig.drawio> as SVG and put it in the place of the first
 #           <svg> of <figure id="<figure-id>"> in <page.html>; every other
 #           byte of the page stays. The SVG is fixed to the light theme,
@@ -79,7 +79,8 @@ Check:
   Reads the XML only (no draw.io) and prints one finding per line on stdout ("<cell id or file>: <rule>: <detail>").
   D1 repeated id, D2 unknown parent, D3 edge without geometry, D4 edge end tied to nothing,
   D5 bare "<" or "&" or an unescaped quote, D6 label tag that draw.io drops, D7 nothing to draw,
-  D8 cell without vertex="1" or edge="1", D9 shape without geometry or size, D10 unclosed tag or other broken XML.
+  D8 cell without vertex="1" or edge="1", D9 shape without geometry or size,
+  D10 unclosed tag, end tag without a start, repeated attribute, or "--" in a comment.
 Embed:
   Replaces the first <svg> of <figure id="<figure-id>"> with the exported SVG and leaves the rest of the page as it is.
   --label is the aria-label; without it the label of the replaced <svg> stays.
