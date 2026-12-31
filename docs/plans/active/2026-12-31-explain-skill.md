@@ -138,14 +138,14 @@ Critical forks: None
 
 ## Acceptance criteria
 
-- [ ] AC1: 仕組みを尋ねる質問で自動的に起動する。スキル名を指定しても起動できる(S1 のテストで frontmatter を、S3 の C1・C2・C3・X2 で実際の起動を確かめる。Codex の部分は、スキル名での指定の X2 で受け入れる。Codex での自動の起動は既知の制限)
-- [ ] AC2: 調べる作業は読み取りだけで、ファイルを変更しない(S3 のすべての実行で、リポジトリの中の全ファイルの中身と、HEAD・ref・stash が前後で同じ。C4 だけは、リポジトリの外の作業場所に図のファイルを書いてよい)
-- [ ] AC3: 説明に、仕組みと経緯の両方が入る。経緯の記録がないときは、ないと伝える(C1・C2 で両方が入り、C3 で「記録がない」と伝えて理由を推測で補わない)
-- [ ] AC4: 説明に `ファイル:行` の参照が入らない。関数やモジュールの名前は使ってよい(S3 で `explain` が起動したすべての答えに、`<名前>.<拡張子>:<数字>` と、GitHub の `#L<数字>` の形がない)
-- [ ] AC5: 図は、頼まれたときだけ `drawio-figures` で描く(頼んだ C4 で PNG ができ、頼んでいないほかの実行では draw.io を使わない。常時読み込まれるルールの使いどころにも、この場合が載っている)
-- [ ] AC6: 利用者が質問した言葉で答える(日本語の C1 に日本語で、英語の C2 に英語で答える)
-- [ ] AC7: Claude Code と Codex の両方で動き、`ralph init` と `ralph upgrade` で下流に配られる(C1〜C4・X2 と D1・D2。Codex の部分は X2 で受け入れる)
-- [ ] AC8: ralph 自身のコードについて 1 回試し、結果を記録している(`docs/evidence/explain-skill-trial-2026-12-31.md` に、C1 の答えの全文と、ほかの実行の結果の表がある。C1〜C5・X2 は、記録に書いたハッシュの `SKILL.md` で、すべて通っている。X1 は、1・2 巡目で起動した回数を書く)
+- [x] AC1: 仕組みを尋ねる質問で自動的に起動する。スキル名を指定しても起動できる(S1 のテストで frontmatter を、S3 の C1・C2・C3・X2 で実際の起動を確かめる。Codex の部分は、スキル名での指定の X2 で受け入れる。Codex での自動の起動は既知の制限)
+- [x] AC2: 調べる作業は読み取りだけで、ファイルを変更しない(S3 のすべての実行で、リポジトリの中の全ファイルの中身と、HEAD・ref・stash が前後で同じ。C4 だけは、リポジトリの外の作業場所に図のファイルを書いてよい)
+- [x] AC3: 説明に、仕組みと経緯の両方が入る。経緯の記録がないときは、ないと伝える(C1・C2 で両方が入り、C3 で「記録がない」と伝えて理由を推測で補わない)
+- [x] AC4: 説明に `ファイル:行` の参照が入らない。関数やモジュールの名前は使ってよい(S3 で `explain` が起動したすべての答えに、`<名前>.<拡張子>:<数字>` と、GitHub の `#L<数字>` の形がない)
+- [x] AC5: 図は、頼まれたときだけ `drawio-figures` で描く(頼んだ C4 で PNG ができ、頼んでいないほかの実行では draw.io を使わない。常時読み込まれるルールの使いどころにも、この場合が載っている)
+- [x] AC6: 利用者が質問した言葉で答える(日本語の C1 に日本語で、英語の C2 に英語で答える)
+- [x] AC7: Claude Code と Codex の両方で動き、`ralph init` と `ralph upgrade` で下流に配られる(C1〜C4・X2 と D1・D2。Codex の部分は X2 で受け入れる)
+- [x] AC8: ralph 自身のコードについて 1 回試し、結果を記録している(`docs/evidence/explain-skill-trial-2026-12-31.md` に、C1 の答えの全文と、ほかの実行の結果の表がある。C1〜C5・X2 は、記録に書いたハッシュの `SKILL.md` で、すべて通っている。X1 は、1・2 巡目で起動した回数を書く)
 
 ## Implementation outline
 
@@ -245,11 +245,11 @@ Critical forks: None
 
 ## Progress checklist
 
-- [ ] Plan reviewed
-- [ ] Plan approved
-- [ ] Branch created
-- [ ] Implementation started
-- [ ] Review artifact created
-- [ ] Verification artifact created
+- [x] Plan reviewed
+- [x] Plan approved
+- [x] Branch created
+- [x] Implementation started
+- [x] Review artifact created
+- [x] Verification artifact created
 - [ ] Test artifact created
 - [ ] PR created
