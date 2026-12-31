@@ -78,9 +78,7 @@ The sub line is part of the box's label:
   `Label<br><font style='font-size: 12px' color='#6b7280'>sub line</font>`.
 - To center a label, write `align=center;` in place of
   `align=left;spacingLeft=12;spacingRight=8;`.
-- The added and the removed line take the colors of `add` and `del`. Use them
-  where the line itself is what changes: a new state transition, a dependency
-  that goes away. Everywhere else use `edge`, also between added boxes.
+- The added and the removed line take the colors of `add` and `del`.
 
 ## Boxes
 

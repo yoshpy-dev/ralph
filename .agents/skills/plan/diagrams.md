@@ -284,7 +284,10 @@ What `lint` checks, from the HTML text alone:
 
 What `lint` does not check: whether a heading is a sentence, CamelCase
 function names, whether boxes say only what the plan says, readability, and
-overlaps. Reading the PNGs covers those.
+overlaps. It also does not decode a character reference (`internal&#47;org`),
+read a tag name in upper case (`<CODE>`), or join a word across a comment
+(`internal/<!-- -->org`), since neither the template nor draw.io writes text
+that way. Reading the PNGs covers those.
 
 Skip the shots and the PNG reading, and say so in the plan's
 `## Visual review` section, when:

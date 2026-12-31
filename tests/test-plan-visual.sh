@@ -635,6 +635,16 @@ lint_case quoted-gt "$_ov_gt" "$_pg_before" "$_pg_fold_open" "$_pg_details" "$_p
 assert_eq "a > inside a quoted value does not end the tag" 0 "$_rc"
 assert_empty_file "a > inside a quoted value prints no finding" "$_out"
 
+# Reading the last id gives two overviews (L1), the last class a figure that
+# is not easy (L6), and the last aria-label an empty one (L4).
+_easy2_twice='  <figure id="easy-2" id="overview" class="easy" class="words">
+    <h2>見出し</h2>
+    <svg viewBox="0 0 10 10" aria-label="図" aria-label=""><rect class="n-new"/></svg>
+  </figure>'
+lint_case attr-twice "$_pg_overview" "$_easy2_twice" "$_pg_before" "$_pg_fold_open" "$_pg_details" "$_pg_fold_close"
+assert_eq "the first of a repeated id, class, and aria-label wins (exit 0)" 0 "$_rc"
+assert_empty_file "a repeated id, class, and aria-label print no finding" "$_out"
+
 # awk would take a bare a=b.html operand for an assignment and read stdin.
 cp "$_good" "$_tmp/a=b.html"
 _saved_pwd="$(pwd)"
@@ -663,6 +673,10 @@ assert_eq "two id=overview exit 1" 1 "$_rc"
 assert_has_line "two id=overview are reported" 'page: L1: 2 elements have id="overview", expected 1' "$_out"
 assert_only_rule "two id=overview break only L1" L1 "$_out"
 
+lint_case l1-comment '  <!-- a > b <figure class="easy" id="overview"> -->' "$_pg_overview" "$_pg_easy2" "$_pg_before" "$_pg_fold_open" "$_pg_details" "$_pg_fold_close"
+assert_eq "a > inside a comment does not end it (exit 0)" 0 "$_rc"
+assert_empty_file "an id=overview after a > inside a comment prints no finding" "$_out"
+
 # The page layout before this rule: overview is not easy, no fold.
 _old_page='  <figure id="overview">
     <h2>全体図</h2>
@@ -672,6 +686,7 @@ _old_page='  <figure id="overview">
 lint_case old "$_old_page"
 assert_eq "old-format page exits 1" 1 "$_rc"
 assert_has_line "old-format page is reported under L1" 'overview: L1: the id="overview" figure lacks class easy' "$_out"
+assert_has_line "a page without an easy figure is reported under L2" 'page: L2: 0 easy figures (<figure class="easy">), expected 1 to 3' "$_out"
 
 # L2
 _easy3="$(printf '%s\n' "$_pg_easy2" | sed 's/id="easy-2"/id="easy-3"/')"
@@ -748,6 +763,39 @@ lint_case l3-split "$_pg_overview" "$_easy2_open" \
 assert_eq "separate <text> elements, a tspan with x or y, and <br> split words (exit 0)" 0 "$_rc"
 assert_empty_file "separate <text> elements, a tspan with x or y, and <br> print no finding" "$_out"
 
+# lint_words <name> <line>... — lint_case with the lines under the svg of
+# easy-2.
+lint_words() {
+  _words_name="$1"
+  shift
+  lint_case "$_words_name" "$_pg_overview" "$_easy2_open" '    </svg>' "$@" '  </figure>' "$_pg_before" "$_pg_fold_open" "$_pg_details" "$_pg_fold_close"
+}
+
+lint_words l3-inline-x '    <p>in<span x="1">/x</span> and</p>'
+assert_eq "a path split by a span with x exits 1" 1 "$_rc"
+assert_has_line "x on an inline tag other than tspan does not split a word" 'easy-2: L3: path-like text: in/x' "$_out"
+
+lint_words l3-repeat \
+  '    <p>internal/org を直す。internal/org を見る。</p>' \
+  '    <p><b class="mono">x</b> と <b class="mono">y</b></p>'
+assert_eq "a repeated path and a repeated class mono exit 1" 1 "$_rc"
+assert_has_line "a repeated path is reported" 'easy-2: L3: path-like text: internal/org' "$_out"
+assert_has_line "a repeated class mono is reported" 'easy-2: L3: class mono on <b>' "$_out"
+assert_eq "each repeated finding is printed once" 2 "$(wc -l < "$_out" | tr -d ' ')"
+
+# lint reads the page as it is written (diagrams.md, "What lint does not
+# check"): each of these pages shows internal/org or a <code> element in the
+# browser and passes.
+lint_words l3-reference '    <p>internal&#47;org と internal&#x2F;org と internal&sol;org</p>'
+assert_eq "a / written as a character reference is not decoded (exit 0)" 0 "$_rc"
+assert_empty_file "a / written as a character reference prints no finding" "$_out"
+lint_words l3-upper-case '    <p><CODE>x</CODE> と internal/<SPAN>org</SPAN></p>'
+assert_eq "tag names in upper case are not read (exit 0)" 0 "$_rc"
+assert_empty_file "tag names in upper case print no finding" "$_out"
+lint_words l3-comment '    <p>internal/<!-- c -->org</p>'
+assert_eq "a comment splits a word (exit 0)" 0 "$_rc"
+assert_empty_file "a word split by a comment prints no finding" "$_out"
+
 # L4
 _easy2_l4='  <figure class="easy" id="easy-2">
     <h3>見出しが h3</h3>
@@ -772,6 +820,15 @@ _easy2_blank="$(printf '%s\n' "$_pg_easy2" | sed 's/ aria-label="[^"]*"/ aria-la
 lint_case l4-blank "$_pg_overview" "$_easy2_blank" "$_pg_before" "$_pg_fold_open" "$_pg_details" "$_pg_fold_close"
 assert_eq "an aria-label of spaces only exits 1" 1 "$_rc"
 assert_only_rule "an aria-label of spaces only breaks only L4" L4 "$_out"
+
+_easy2_aria_elsewhere='  <figure class="easy" id="easy-2" aria-label="書く">
+    <h2>決まりは機械で確かめる</h2>
+    <svg viewBox="0 0 1080 180" role="img"><g aria-label="確かめる"><rect class="n-new"/></g></svg>
+  </figure>'
+lint_case l4-aria-elsewhere "$_pg_overview" "$_easy2_aria_elsewhere" "$_pg_before" "$_pg_fold_open" "$_pg_details" "$_pg_fold_close"
+assert_eq "an aria-label on the figure and on a group, not on the svg, exits 1" 1 "$_rc"
+assert_has_line "an aria-label on a tag other than svg does not count" 'easy-2: L4: no <svg> with a non-empty aria-label' "$_out"
+assert_only_rule "an aria-label on a tag other than svg breaks only L4" L4 "$_out"
 
 # L4 in figures exported by draw.io, where a box is a cell whose id starts
 # with n-.
@@ -888,6 +945,11 @@ assert_eq "no before section exits 1" 1 "$_rc"
 assert_has_line "no before section is reported" 'page: L5: no <section class="before">' "$_out"
 assert_only_rule "no before section breaks only L5" L5 "$_out"
 
+lint_case l5-two "$_pg_overview" "$_pg_easy2" "$_pg_before" "$_pg_before" "$_pg_fold_open" "$_pg_details" "$_pg_fold_close"
+assert_eq "two before sections exit 1" 1 "$_rc"
+assert_has_line "two before sections are reported" 'page: L5: 2 <section class="before"> elements, expected 1' "$_out"
+assert_only_rule "two before sections break only L5" L5 "$_out"
+
 lint_case l5-fold "$_pg_overview" "$_pg_easy2" "$_pg_fold_open" "$_pg_before" "$_pg_details" "$_pg_fold_close"
 assert_eq "a before section inside the fold exits 1" 1 "$_rc"
 assert_has_line "a before section inside the fold is reported" 'page: L5: <section class="before"> is inside the fold' "$_out"
@@ -995,6 +1057,27 @@ assert_contains "lint of a missing file names it on stderr" "missing.html" "$_er
 assert_empty_file "lint of a missing file prints no finding" "$_out"
 run_pv "$PLAN_VISUAL" lint "$_tmp"
 assert_eq "lint of a directory exits 1" 1 "$_rc"
+assert_contains "lint of a directory is refused before it is read" "html file not found or not readable: $_tmp" "$_err"
+assert_empty_file "lint of a directory prints no finding" "$_out"
+
+mkdir -p "$_tmp/path-failing-awk"
+printf '#!/bin/sh\nexit 2\n' > "$_tmp/path-failing-awk/awk"
+chmod +x "$_tmp/path-failing-awk/awk"
+run_pv env PATH="$_tmp/path-failing-awk:$PATH" "$PLAN_VISUAL" lint "$_good"
+assert_eq "lint with a failing awk exits 1" 1 "$_rc"
+assert_contains "lint with a failing awk says so on stderr" "lint failed: awk exited 2" "$_err"
+assert_empty_file "lint with a failing awk prints no finding" "$_out"
+
+# The copy that ralph init ships, on pages that pass and on pages that break
+# each rule: <case>:<exit code>.
+for _case in good:0 l4-drawio-5:0 l1-missing:1 l2-four:1 l3:1 l4:1 l4-drawio-6:1 l5-missing:1 l6-nofold:1; do
+  _page="$_tmp/lint-${_case%:*}.html"
+  run_pv "$PLAN_VISUAL" lint "$_page"
+  cp "$_out" "$_tmp/root-findings"
+  run_pv "$PROJECT_ROOT/templates/base/scripts/plan-visual.sh" lint "$_page"
+  assert_eq "templates/base plan-visual.sh exits ${_case#*:} on the page ${_case%:*}" "${_case#*:}" "$_rc"
+  assert_same_bytes "templates/base plan-visual.sh prints the same findings on the page ${_case%:*}" "$_tmp/root-findings" "$_out"
+done
 assert_eq "lint does not run ralph" "" "$(fake_ralph_calls "$_fake")"
 
 printf '==> digest\n'
