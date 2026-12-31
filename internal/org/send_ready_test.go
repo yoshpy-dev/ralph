@@ -448,6 +448,101 @@ func TestOrgSendState_HerdrWorking(t *testing.T) {
 	}
 }
 
+// TestOrgSendState_NoReserve covers AC5 for the two sends that keep no
+// reserve, so nothing reads claude's state while herdr reports the seat
+// working for all of --timeout-ms. It is read once after that, for the error
+// alone: busy and waiting are named in it, and any other state leaves the
+// error as it is with no such state, for which nothing is called.
+func TestOrgSendState_NoReserve(t *testing.T) {
+	const timeoutMS = 100
+	for _, send := range []struct {
+		name string
+		gap  time.Duration // the read gap; one too long for a reserve
+		p    SendParams
+	}{
+		{"no screen fallback", 20 * time.Millisecond, SendParams{NoScreenFallback: true}},
+		{"a short --timeout-ms", time.Second, SendParams{}},
+	} {
+		run := func(t *testing.T, state string) (o *Org, h *sendStateHerdr, name string, res SendResult, before int) {
+			o, h, name = sendStateOrg(t, false, state)
+			if state == "not wired" {
+				o.ClaudeAgents = nil
+			}
+			o.SendScreenReadGap = send.gap
+			h.setScreens("pane-1", typeableIdle(t, typeableTurnEnd, ""))
+			before = len(mustReadEvents(t, o))
+			p := send.p
+			p.OrgID, p.To, p.Text, p.TimeoutMS = "org-a", "seat-1", sendFallbackMsg, timeoutMS
+			return o, h, name, o.Send(p), before
+		}
+		t.Run(send.name, func(t *testing.T) {
+			_, h, name, res, _ := run(t, "not wired")
+			unwired := res.Err
+			wait := []string{"wait " + name + " idle,done"}
+			if got := h.calls(); unwired == nil || !slices.Equal(got, wait) {
+				t.Fatalf("not wired: error %v, herdr calls = %q; want an error after %q alone", unwired, got, wait)
+			}
+
+			for state, text := range map[string]string{sendStateBusy: "busy", sendStateWaiting: "waiting (dialog open)"} {
+				o, h, name, res, before := run(t, state)
+				mustNotSend(t, o, h, name, res, before, unwired.Error()+
+					"; claude agents --json: "+text+"; herdr state: neither idle nor done; the screen was not read; ")
+				if got, want := h.calls(), append(slices.Clone(wait), "get "+name, "claude"); !slices.Equal(got, want) {
+					t.Errorf("%s: herdr calls = %q\nwant %q", text, got, want)
+				}
+			}
+			for _, state := range []string{sendStateIdle, sendStateFails} {
+				o, h, _, res, before := run(t, state)
+				if res.Err == nil || res.Err.Error() != unwired.Error() || res.Progress != SendProgressNothingSent {
+					t.Errorf("state %q: Send = %+v\nwant the error %v", state, res, unwired)
+				}
+				if len(resumeSends(h.calls())) != 0 || len(mustReadEvents(t, o)) != before {
+					t.Errorf("state %q: herdr calls = %q; want nothing typed or recorded", state, h.calls())
+				}
+			}
+		})
+	}
+
+	// Every call of that read shares one deadline.
+	t.Run("nothing answers", func(t *testing.T) {
+		t.Parallel()
+		o, h, _ := sendStateOrg(t, false, sendStateBusy)
+		h.blockGet = true
+		o.ClaudeAgents = func(ctx context.Context) ([]driver.ClaudeAgent, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		start := time.Now()
+		res := o.Send(SendParams{OrgID: "org-a", To: "seat-1", Text: sendFallbackMsg, TimeoutMS: timeoutMS, NoScreenFallback: true})
+		if took, limit := time.Since(start), timeoutMS*time.Millisecond+claudeAgentsCallTimeout+sendFallbackSlack; took > limit {
+			t.Errorf("Send took %v; want at most %v", took, limit)
+		}
+		if res.Err == nil || strings.Contains(res.Err.Error(), "claude agents") {
+			t.Errorf("Send = %+v; want the error of herdr's wait alone", res)
+		}
+	})
+
+	// herdr's wait failing before the deadline is no reason to read it.
+	t.Run("herdr fails", func(t *testing.T) {
+		o, h, _ := sendStateOrg(t, false, sendStateBusy)
+		o.Herdr = failingWaitHerdr{h}
+		res := o.Send(SendParams{OrgID: "org-a", To: "seat-1", Text: sendFallbackMsg, TimeoutMS: 5000, NoScreenFallback: true})
+		if want := `org: send: wait for seat "seat-1" idle/done: stub: no such agent`; res.Err == nil || res.Err.Error() != want {
+			t.Errorf("Send = %+v\nwant the error %s", res, want)
+		}
+		if got := h.calls(); len(got) != 0 {
+			t.Errorf("calls = %q; want none", got)
+		}
+	})
+}
+
+// failingWaitHerdr is a sendStateHerdr whose AgentWait fails at once.
+type failingWaitHerdr struct{ *sendStateHerdr }
+
+func (failingWaitHerdr) AgentWait(context.Context, string, []string, int) (string, error) {
+	return "", errors.New("stub: no such agent")
+}
+
 // TestOrgSendState_ClaudeNeverAnswers: a `claude agents --json` that does not
 // answer takes no message from a seat that gets one without it, and is asked
 // once in the send. herdr's wait then runs out of all but the reserve, or

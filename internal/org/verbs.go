@@ -184,9 +184,13 @@ func (p SendProgress) String() string {
 
 // SendParams describes one `ralph org send` invocation.
 type SendParams struct {
-	OrgID     string
-	To        string
-	Text      string
+	OrgID string
+	To    string
+	Text  string
+	// TimeoutMS bounds the whole Send but one read for an error: that of a
+	// claude seat's own state after the deadline, at most
+	// claudeAgentsCallTimeout (see Send's doc comment). Zero or less means
+	// defaultSendTimeoutMS.
 	TimeoutMS int
 	DryRun    bool
 	// Raw bypasses AC-11 typed-protocol validation entirely, for the rare
@@ -452,7 +456,10 @@ func (e taskNotSentError) Unwrap() error { return e.refusal }
 // and after it, both herdr's (confirmSubmitted) and the screen's
 // (SendScreenSubmitted) must confirm the submit. Details hold
 // `claude_state=<state> `, right before `submit_unconfirmed=true `, when the
-// state was read.
+// state was read. A Send that keeps no reserve, and to whose seat herdr's
+// wait ran to the --timeout-ms deadline, has not read the state by then. It
+// reads it once after that deadline, in at most claudeAgentsCallTimeout
+// (3 s), so that its error can name a waiting or busy seat.
 //
 // On both paths the `sent` event also carries TextSHA256, the sha256 of the
 // whole of Text as written (sentTextSHA256), since Details holds only its

@@ -2,6 +2,7 @@ package org
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -24,9 +25,11 @@ import (
 //	busy       working       does not type
 //	waiting    any           does not type
 //
-// "working" is herdr's wait running out of all but the reserve. A seat Send
-// does not type into for its state is looked at again, the read gap later,
-// from herdr's wait on, until --timeout-ms runs out.
+// "working" is herdr's wait running out of all but the reserve. A Send that
+// keeps none types nothing then, whatever the state, and reads it only for
+// its error (readStateForError). A seat Send does not type into for its state
+// is looked at again, the read gap later, from herdr's wait on, until
+// --timeout-ms runs out.
 
 // sendRoute is how Send found the seat ready to type into. screen is the
 // screen path, nil on herdr's path. claude is the state the seat was judged
@@ -69,11 +72,13 @@ type sendWaiter struct {
 	waited      bool
 	reserveUsed bool
 
-	// hold keeps the last state Claude Code told. off is the unreadable
+	// asked is true once this Send read claude's own state, whatever came of
+	// it. hold keeps the last state Claude Code told. off is the unreadable
 	// state of a read that ran out of time before any had told it: claude is
 	// not called again in this Send, which would wait for it each time.
-	hold claudeStateHold
-	off  *claudeState
+	asked bool
+	hold  claudeStateHold
+	off   *claudeState
 
 	// Why the latest look did not end in typing: refused is the refusal by
 	// claude's own state, and check the screen check that did not find the
@@ -146,6 +151,7 @@ func (w *sendWaiter) look(ctx context.Context) (*sendRoute, error) {
 		_, err = w.herdrWait(ctx)
 	}
 	if err != nil {
+		w.readStateForError(ctx)
 		return nil, w.waitErr(ctx, err)
 	}
 
@@ -238,6 +244,23 @@ func (w *sendWaiter) lookInReserve(ctx context.Context) *sendRoute {
 	return nil
 }
 
+// readStateForError reads claude's own state once for the error of a herdr
+// wait that ran to the --timeout-ms deadline, when this Send has not read it:
+// one with no reserve (sendScreenReserve) whose seat herdr never reported
+// idle or done. ctx is over by then, so the read gets a deadline of its own,
+// claudeAgentsCallTimeout for all its calls, and Send ends that much later at
+// most. A waiting or busy seat is named in the error (w.refused), and any
+// other state leaves it as it was. It is never a reason to type.
+func (w *sendWaiter) readStateForError(ctx context.Context) {
+	if w.asked || !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return
+	}
+	state := w.claudeState(context.Background(), claudeAgentsCallTimeout)
+	if state.status == claudeStatusWaiting || state.status == claudeStatusBusy {
+		w.refuse(state, "neither idle nor done", sendScreenNotRead)
+	}
+}
+
 // takePaneLock takes the seat's pane lock (pane_lock.go; plan
 // 2026-11-07-org-seat-resume, D8) before the look under it, the last approval
 // check, and the budget check, so that check measures what those waits left:
@@ -325,6 +348,7 @@ func (w *sendWaiter) timeForRound(ctx context.Context) bool {
 // to go by (claudeStateHold): a waiting or busy seat stays so when a later
 // read fails.
 func (w *sendWaiter) claudeState(ctx context.Context, limit time.Duration) claudeState {
+	w.asked = true
 	if w.off != nil {
 		return *w.off
 	}
