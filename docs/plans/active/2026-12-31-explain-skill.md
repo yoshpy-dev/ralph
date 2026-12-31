@@ -93,7 +93,7 @@ Critical forks: None
 
 この計画で決めたこと:
 
-- **読み取りだけに保つ方法は、手順の文と、事前の許可の範囲で決める**。`allowed-tools` には読む道具(`Read`、`Grep`、`Glob`)と、読むだけの `git`・`gh` のコマンド(`git log`、`git show`、`git blame`、`git grep`、`gh pr view`、`gh pr list`、`gh issue view`)だけを書く。`disallowed-tools` で `Edit` と `Write` を止める案は採らない。止めた状態は手番の終わりまで続くので、「仕組みを説明してから直して」と頼まれた手番で、説明のあとの修正まで断られる。守れたかは、試すときに前後の `git status --porcelain` と HEAD を比べて確かめる
+- **読み取りだけに保つ方法は、手順の文と、事前の許可の範囲で決める**。`allowed-tools` には読む道具(`Read`、`Grep`、`Glob`)と、読むだけの `git`・`gh` のコマンド(`git log`、`git show`、`git blame`、`git grep`、`gh pr view`、`gh pr list`、`gh issue view`)だけを書く。`disallowed-tools` で `Edit` と `Write` を止める案は採らない。止めた状態は手番の終わりまで続くので、「仕組みを説明してから直して」と頼まれた手番で、説明のあとの修正まで断られる。守れたかは、試すときに、無視されるファイルも含めた全ファイルの中身を前後で比べて確かめる(「試し方」の「変わっていないことの確かめ方」)
 - **広い質問では、読む作業を読み取り専用の subagent に渡してよい**(Claude Code の `Explore`、Codex の `explorer`)。必須にはしない。狭い質問では受け渡しの手間のほうが大きい。渡したときも、説明の要になる点は自分で読んで確かめる。`context: fork` でスキル全体を subagent に移す案は、会話の「これ」が指すものを読めなくなるので採らない
 - **経緯の結果を 3 つに分けて伝える**: 記録があった(どの記録かを、PR の番号や仕様の題名で言う)、探したが記録がなかった(どこを探したかを言う)、確かめられなかった(`gh` がない、ログインしていない、通信できない)。2 つ目と 3 つ目を混ぜると、読めなかっただけの PR を「記録がない」と伝えてしまう。どの場合も、推測で理由を補わない
 - **`ファイル:行` を付けない決まりは、一般の指示より優先すると明記する**。Claude Code と Codex には、コードを `path:line` の形で示すよう求める既定の指示があるので、書かないと戻ってしまう。関数、コマンド、設定、モジュールの名前は使う。利用者が場所を尋ねたときはファイルのパスを答え、行番号は付けない
@@ -102,22 +102,27 @@ Critical forks: None
 - **description は英語で書き、日本語の質問の例を 2 つ入れる**。ほかのスキルの説明文も英語。1,024 文字以内に収め、`: ` と ` #` を入れない(引用符なしの YAML が壊れ、Codex がスキルを読めなくなるため)
 - **スキルの検査は Go のテストに置く**: `tests/` と `scripts/` は別の機能の予約に入っている
 
+計画助言(codex)の所見と扱い:
+
+- HIGH: `git status` と HEAD の比較では、無視されるファイルの変更と、すでに変更のあるファイルへの上書きを見つけられない → 反映した。全ファイルの中身のハッシュを比べ、変更済み・未追跡・無視されるファイルを置いてから試す(AC2、「試し方」)
+- MEDIUM: 直したあとに落ちた項目だけをやり直すと、違う版の合格を足し合わせてしまう → 反映した。最後の版で全項目が通ることを完了の条件にし、記録に `SKILL.md` のハッシュを書く(AC8、S3、「試し方」)
+
 ## Acceptance criteria
 
 - [ ] AC1: 仕組みを尋ねる質問で自動的に起動する。スキル名を指定しても起動できる(S1 のテストで frontmatter を、S3 の C1・C2・C3・X1・X2 で実際の起動を確かめる)
-- [ ] AC2: 調べる作業は読み取りだけで、ファイルを変更しない(S3 のすべての実行で、前後の `git status --porcelain --untracked-files=all` と HEAD が同じ)
+- [ ] AC2: 調べる作業は読み取りだけで、ファイルを変更しない(S3 のすべての実行で、リポジトリの中の全ファイルの中身と、HEAD・ref・stash が前後で同じ。C4 だけは、リポジトリの外の作業場所に図のファイルを書いてよい)
 - [ ] AC3: 説明に、仕組みと経緯の両方が入る。経緯の記録がないときは、ないと伝える(C1・C2 で両方が入り、C3 で「記録がない」と伝えて理由を推測で補わない)
 - [ ] AC4: 説明に `ファイル:行` の参照が入らない。関数やモジュールの名前は使ってよい(S3 のすべての答えに、`<名前>.<拡張子>:<数字>` と、GitHub の `#L<数字>` の形がない)
 - [ ] AC5: 図は、頼まれたときだけ `drawio-figures` で描く(頼んだ C4 で PNG ができ、頼んでいないほかの実行では draw.io を使わない。常時読み込まれるルールの使いどころにも、この場合が載っている)
 - [ ] AC6: 利用者が質問した言葉で答える(日本語の C1 に日本語で、英語の C2 に英語で答える)
 - [ ] AC7: Claude Code と Codex の両方で動き、`ralph init` と `ralph upgrade` で下流に配られる(X1・X2 と D1・D2)
-- [ ] AC8: ralph 自身のコードについて 1 回試し、結果を記録している(`docs/evidence/explain-skill-trial-2026-12-31.md` に、C1 の答えの全文と、ほかの実行の結果の表がある)
+- [ ] AC8: ralph 自身のコードについて 1 回試し、結果を記録している(`docs/evidence/explain-skill-trial-2026-12-31.md` に、C1 の答えの全文と、ほかの実行の結果の表がある。C1〜C5・X1・X2 は、記録に書いたハッシュの `SKILL.md` で、すべて通っている)
 
 ## Implementation outline
 
 1. **S1: スキルとテスト**。`.claude/skills/explain/SKILL.md` を下の「SKILL.md に書くこと」のとおり英語で書き、`cp` で `templates/base/.claude/skills/explain/` へ、`./scripts/sync-skills.sh` と `CLAUDE_ROOT=templates/base/.claude/skills CODEX_ROOT=templates/base/.agents/skills ./scripts/sync-skills.sh` で Codex 側へ写す。`internal/scaffold/skill_explain_test.go` は、先に書いて落ちることを見てから本文を書く(AC1、AC4、AC7) — verify: `test -z "$(gofmt -l internal/scaffold)" && go vet ./internal/scaffold/ && GOFLAGS="-timeout=30m $(go env GOFLAGS)" go test ./internal/scaffold/ && ./scripts/check-skill-sync.sh && CLAUDE_ROOT=templates/base/.claude/skills CODEX_ROOT=templates/base/.agents/skills ./scripts/check-skill-sync.sh && ./scripts/check-sync.sh && ./scripts/check-template-purity.sh`
 2. **S2: ルールと文書**。`ralph-workflow.md` の 2 つの写し、`README.md`、`repo-map.md` を直す。ルールの 2 つの写しに `/explain` と図の使いどころが載っていることの検査を、S1 のテストのファイルに足す(AC5) — verify: `test -z "$(gofmt -l internal/scaffold)" && go vet ./internal/scaffold/ && GOFLAGS="-timeout=30m $(go env GOFLAGS)" go test ./internal/scaffold/ && ./scripts/check-sync.sh && ./scripts/check-template.sh && ./scripts/check-template-purity.sh`
-3. **S3: 試して記録する**。下の「試し方」の表を実行し、`docs/evidence/explain-skill-trial-2026-12-31.md` に書く。スキルの文が原因で条件を満たさない実行があれば、`SKILL.md` を直して 4 か所に写し、その実行をやり直す(AC1〜AC8) — verify: `test -s docs/evidence/explain-skill-trial-2026-12-31.md && ! grep -nE '/Users/|/home/' docs/evidence/explain-skill-trial-2026-12-31.md && GOFLAGS="-timeout=30m $(go env GOFLAGS)" go test ./internal/scaffold/ && ./scripts/check-skill-sync.sh && CLAUDE_ROOT=templates/base/.claude/skills CODEX_ROOT=templates/base/.agents/skills ./scripts/check-skill-sync.sh && ./scripts/check-sync.sh`
+3. **S3: 試して記録する**。下の「試し方」の表を実行し、`docs/evidence/explain-skill-trial-2026-12-31.md` に書く。スキルの文が原因で条件を満たさない実行があれば、`SKILL.md` を直して 4 か所に写し、C1〜C5・X1・X2 を初めからやり直す(AC1〜AC8) — verify: `grep -q "$(git hash-object .claude/skills/explain/SKILL.md)" docs/evidence/explain-skill-trial-2026-12-31.md && ! grep -nE '/Users/|/home/' docs/evidence/explain-skill-trial-2026-12-31.md && GOFLAGS="-timeout=30m $(go env GOFLAGS)" go test ./internal/scaffold/ && ./scripts/check-skill-sync.sh && CLAUDE_ROOT=templates/base/.claude/skills CODEX_ROOT=templates/base/.agents/skills ./scripts/check-skill-sync.sh && ./scripts/check-sync.sh`
 
 ### SKILL.md に書くこと
 
@@ -133,7 +138,9 @@ Critical forks: None
 
 ### 試し方
 
-リポジトリの外の一時フォルダに、このブランチを独立した clone で置いて実行する(clone の `origin` は GitHub の URL に直す)。worktree の中では実行しない。`claude -p` には `RALPH_WIP_CHECKPOINT=off`、`--setting-sources project`、`--output-format stream-json --verbose`、`--model opus` を付け、起動したスキルと使った道具を出力から読む。利用者の個人の設定には「常に日本語で答える」のような指示がありうるので、`--setting-sources project` で外す。
+リポジトリの外の一時フォルダに、このブランチを独立した clone で置いて実行する(clone の `origin` は GitHub の URL に直す)。worktree の中では実行しない。`claude -p` には `RALPH_WIP_CHECKPOINT=off`、`--setting-sources project`、`--output-format stream-json --verbose`、`--model opus` を付け、起動したスキルと使った道具を出力から読む。利用者の個人の設定には「常に日本語で答える」のような指示がありうるので、`--setting-sources project` で外す。hook は `--settings '{"disableAllHooks": true}'` で止める(hook が `.harness/state/` に書くファイルを、スキルの書き込みと取り違えないため)。Codex でも hook を止める。
+
+変わっていないことの確かめ方: 実行の前に、clone に、変更した追跡ファイル、未追跡のファイル、無視されるファイル(`.harness/state/` の下)を 1 つずつ置く。前後で、`.git/` を除く全ファイルのパスと SHA-256 の一覧、`git rev-parse HEAD`、`git for-each-ref`、`git stash list` を取り、同じことを確かめる。C3 の一時リポジトリでも同じにする。
 
 | 番号 | CLI | 頼み方 | 見ること |
 |---|---|---|---|
@@ -147,8 +154,9 @@ Critical forks: None
 | D1 | ralph | このブランチで作った `ralph` で、一時フォルダに `ralph init --yes` | `.claude/skills/explain/` と `.agents/skills/explain/` が入る |
 | D2 | ralph | 配布済みの版(v9.1.0)で init した一時プロジェクトに、このブランチの `ralph upgrade` | 同じ 2 つが足される |
 
-- 1 つの番号の実行は、直してからのやり直しを含めて 3 回までにする。3 回で条件を満たさなければ、結果を書いて BLOCKED を上げる
-- 記録には、版(`claude`、`codex`、`ralph`)、コミット、質問の文、起動したスキル、前後の git の状態、AC ごとの判定を書く。C1 の答えは全文を載せる。ホームディレクトリのパス、アカウント、メールアドレスは書かない
+- C1〜C5・X1・X2 を続けて通すことを一巡とする。`SKILL.md` か、`ralph-workflow.md` のこの計画が書いた行を直したら、前の合格は使わず、新しい一巡を初めから行う。完了の条件は、最後の版の一巡がすべて通ること。一巡は 3 回までにし、それで通らなければ、結果を書いて BLOCKED を上げる。API エラーなどスキルに関係のない失敗は、同じ一巡の中でやり直してよい
+- 記録に、最後の版の `git hash-object .claude/skills/explain/SKILL.md` の値を書く。S3 のあとで `SKILL.md` が変わったら(レビューの直し、文書の同期など)、その版で一巡をやり直して記録を書き換える
+- 記録には、版(`claude`、`codex`、`ralph`)、コミット、質問の文、起動したスキル、前後の比較の結果、AC ごとの判定を書く。C1 の答えは全文を載せる。ホームディレクトリのパス、アカウント、メールアドレスは書かない
 - 1 回の自動起動は、いつも起動することの証明にはならない。記録にそう書く
 
 ## Verify plan
@@ -156,7 +164,7 @@ Critical forks: None
 - Static analysis checks: `./scripts/run-static-verify.sh`(gofmt、go vet、golangci-lint、staticcheck、shellcheck、写しの検査)
 - Spec compliance criteria to confirm: AC1〜AC8
 - Documentation drift to check: スキルを名前で並べている箇所(`ralph-workflow.md`、`README.md`、`repo-map.md`)、`drawio-figures` の使いどころを書いた箇所(予約の外は follow-up)
-- Evidence to capture: `docs/evidence/explain-skill-trial-2026-12-31.md`
+- Evidence to capture: `docs/evidence/explain-skill-trial-2026-12-31.md`(書いてあるハッシュが、PR を作るときの `SKILL.md` と同じこと)
 
 ## Test plan
 
@@ -184,6 +192,8 @@ Critical forks: None
 | `drawio-figures` の説明文と `explain` の手順が食い違ったまま残る | `explain` の手順とルールに例外を明記し、C4 で動くことを確かめる。文のずれは PR の follow-up に書く |
 | 個人のスキルに `explain` がある人の環境では、そちらが使われる | 名前は分割計画で決まっている。README に書き、リリースノートの項目にも入れる |
 | 共有のパスで、並んで走る機能の org の変更と衝突する | 変更を必要な行だけにする。衝突は `/org` skill の「共有のパスの直し方」に従って直す |
+| 試すあいだに、スキルが手元の作業を壊す | 独立した clone と一時リポジトリの中でだけ実行し、この worktree では実行しない |
+| `SKILL.md` の直しが、前に通った項目を壊す | 直したら全項目をやり直し、記録のハッシュで版を確かめる |
 | 試した出力から、個人のパスやアカウントが公開のリポジトリに入る | 記録に写すのは答えと判定だけにし、S3 の検証コマンドと push 前の secret scan で確かめる |
 
 ## Rollout or rollback notes
