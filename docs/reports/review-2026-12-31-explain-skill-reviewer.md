@@ -140,3 +140,89 @@ worktree の外の clone で、変異を 1 つずつ入れて `TestExplainSkill`
 ## スコープ外の気づき
 
 `templates/base/.claude/settings.json` の `Bash(git log:*)`、`Bash(git show:*)`、`Bash(git diff:*)` も、M1 と同じ理由で `--output=<file>` を確認なしで通します。この機能の予約の外なので、follow-up の候補として挙げます。
+
+---
+
+# 再レビュー: 指摘の直し
+
+- 日付: 2027-01-01
+- TASK_ID: review-s1-fix
+- 計画: 同じファイル(承認の取り直し後。digest `6c127f114d73` は `plan-visual.sh digest` の値と一致)
+- 範囲: `bc8b0860`(前のレビューの HEAD は `06f12158`)
+- HEAD: `bc8b086096f0b081effdaf9e2a3d103005851971`
+- BASE: `f1d9bd12c8654ade19849a2a4ba961012d2c844a`
+
+## 結論
+
+ゲートは通り、M1〜M3 と L1〜L9 はすべて直っています。直しは計画の「Design decisions」「SKILL.md に書くこと」「Test plan」と合っています。新しい所見は LOW が 2 件で、どちらも `SKILL.md` の 1 文の直しです。S3 の前に直すことを勧めます。CRITICAL、HIGH、MEDIUM はありません。
+
+Merge: R1 と R2 を直してから S3 へ進む。
+
+| コマンド | 結果 |
+|---|---|
+| `./scripts/run-static-verify.sh` | pass(exit 0)。`docs/evidence/verify-2026-12-31-151127.log` |
+
+## S3 の前に直すもの
+
+**R1(LOW). 図の形を「one flow or a sequence」に限っている**(`.claude/skills/explain/SKILL.md:125-127`)
+
+`drawio-figures` の手順 1 は、問いに合う見本を選ぶよう求め、状態の図(`state.drawio`)とデータの構造の図(`data-structure.drawio`)も用意しています。「どんな状態があるか」「何を保存しているか」を図で頼まれると、2 つの指示が食い違います。この言い方は前のレビューの L6 の案から来ていて、案のほうが狭すぎました。
+
+同じ文の「what happens on failure stays `n-fail`」は、詳しい図にも掛かって読めます。`n-fail` は Easy figure だけの役割です(`drawio-figures/SKILL.md:122-125`)。
+
+- 直し方: 「The code is already there. Draw every part as existing (`n-old`, with `n-fail` for what happens on failure; `keep` in a detail figure), in the form that fits the question: a flow, a sequence, states, or records. Before and after is only for how it came to be.」
+
+**R2(LOW). `--comments` は、差分の行に付いたコメントを出さない**(`SKILL.md:74`)
+
+「prints the discussion only」とあるので、読んだ agent は議論をすべて読んだと受け取ります。公開の PR(cli/cli の #15365)で比べると、API が返す行へのコメント 12 件のうち調べた 2 件は、`gh pr view --comments` の出力にありませんでした。理由がそこだけにあると、「読める場所はすべて読んだが、記録がない」と言ってしまいます。
+
+- 直し方: `--comments` の説明の後ろに、「the comments on lines of a PR's diff are not in it: `gh api 'repos/{owner}/{repo}/pulls/<number>/comments'`」を足す。`{owner}` と `{repo}` は `gh` が埋める(この repo の #321 で exit 0)。`allowed-tools` には足さない。`gh api` は書き込みもできるので、M1 と同じ問題になる。`templates/base/.claude/settings.json` が `gh api:*` を許しているので、ralph で作ったプロジェクトでは確認なしで動く
+
+## 直さなくてよいもの(LOW)
+
+| 場所 | 気づき | 直さなくてよい理由 |
+|---|---|---|
+| `SKILL.md:73` | 「go on to the one before it」のやり方(`git blame <commit>^ -- <file>` など)を書いていない | 知られた使い方で、agent が自分で組み立てられる |
+| `SKILL.md:73-74` | 表の 1 マスに 4〜5 文が入り、読みにくい | 順に読めば意味は 1 つに決まる |
+| `SKILL.md:84` | `docs/adr/` や changelog が理由を述べていたときの言い方がない | 「the title of the spec or plan」から類推できる |
+| `SKILL.md:55-63` | git の管理下にないフォルダでは 2 つのコマンドがエラーになる | エラーの文で分かり、「skip one the project does not have」が当てはまる |
+
+## 指摘ごとの確認
+
+| # | 判定 | 根拠 |
+|---|---|---|
+| M1 | 直った | `git` の 4 項目が消え、`gh issue list` が入った(4 行目)。表の説明(159 行)とテストの `readOnlyTool`・コメントも合っている。手順が使う `git` は、前のレビューでルールなしで通ることを見た |
+| M2 | 直った | 57-60 行。`--is-shallow-repository` で見分け、一番古いコミットを始まりと読まない。`--depth 1` の clone で `true`、全履歴で `false` |
+| M3 | 直った | 85-86 行の行の名前 |
+| L1 | 直った | 61-63 行。`git remote` で見分け、件名の `(#12)` は「読めなかった」。GitHub 以外の host は 86 行 |
+| L2 | 直った | 73 行。`git log --follow -S 'worktree' -- .claude/skills/implement/SKILL.md` の一番古いものは、改名の前の `9640010f` |
+| L3 | 直った。R2 が残る | 74 行 |
+| L4 | 直った | 28-30 行 |
+| L5 | 直った | 84 行 |
+| L6 | 直った。R1 が残る | 120-130 行 |
+| L7 | 直った | 132-134 行、139 行、160 行 |
+| L8 | 直った | description は 693 文字。4 つの写しとも、Ruby の YAML で読めた |
+| L9 | 直った | 下の変異の結果。`Makefile:12` の形はテストに足さず、S3 で目で確かめると計画に書いてある |
+
+## レポートの案と変えた点
+
+- **M3 の条件を表の行の名前に入れた**: 妥当で、前の案より良いと判断しました。判定の条件と言い方が同じ行に並ぶので、後ろの段落を読み落としても取り違えません。3 つの行は「記録がある」「すべて読んで、ない」「ないが、読めない所が残る」で、重なりも抜けもありません
+- **L3 の `--comments` を 2 回目にした**: 正しい直しです。端末でない出力では、`gh pr view 321` は本文を含む 8,597 バイトを出し、`--comments` を付けるとコメントのない PR なので 0 バイトでした。前の案のまま 1 回にすると、本文を読めないところでした
+- **L2 でファイルを指定しない `git log -S` を残した**: 妥当です。別のファイルから移ってきたコードの元をたどれます。この repo の全履歴で 1.8 秒でした
+- **L6 の役割名を `keep` にした**: 正しい名前です。`style.md:67` の役割の名前と一致します
+
+## テストの変異
+
+前と同じ方法で、`bc8b0860` の clone に変異を入れました。変異なしは通ります。前に落ちた変異は、すべて落ちるままです。
+
+| 変異 | 結果 |
+|---|---|
+| description の末尾が `:`、先頭が `[` か `"` | 落ちる(前は末尾の `:` と先頭の `[` が通った) |
+| 「行を書かない」の決まりを消す、3 つの結果の行を 1 つずつ消す | 落ちる(前は通った) |
+| `allowed-tools` に `Bash(git grep *)`、`Bash(git log *)`、`Bash(git blame *)`、`Bash(gh pr edit *)` | 落ちる |
+| `Makefile:12`、`root.go, line 42`、見出し「Easy figures」の改名、ほかの 4 つの決まりと shallow clone の確かめを消す | 通る。計画の Test plan の範囲の外なので、直さなくてよい |
+
+## 確かめていないこと
+
+- スキルの実際の起動と答え(S3)、フルのテスト(gate の TASK)
+- S3 の C4 で許す道具は `Write` と 2 つのスクリプトだけで、`mktemp` と `cp` は計画の一覧にもルートの `.claude/settings.json` にもない。scratch のフォルダを持たない実行で `$(mktemp -d)` が断られると、スキルと関係なく図が描けないおそれがある。推測で、試していない
