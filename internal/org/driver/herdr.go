@@ -814,13 +814,13 @@ func wrapHerdrRunError(verb, out string, err error) error {
 }
 
 // herdrGetResult is the contract PaneGet, TabGet, WorkspaceGet, PaneList and
-// PaneListAll share, and PaneSplit with them: a failure follows
-// checkHerdrCloseResult (an unknown id is an error for which IsNotFound is
-// true), and a success must be a JSON envelope, whose result payload is
-// returned for the caller to parse. Unlike WorkspaceCreate and TabCreate,
-// non-JSON stdout is an error, not a bare-id fallback: the caller compares
-// labels from the payload before it closes anything, or splits a pane it
-// lists, so an answer it cannot read must never pass as one.
+// PaneListAll share, and PaneSplit and PaneProcessInfo with them: a failure
+// follows checkHerdrCloseResult (an unknown id is an error for which
+// IsNotFound is true), and a success must be a JSON envelope, whose result
+// payload is returned for the caller to parse. Unlike WorkspaceCreate and
+// TabCreate, non-JSON stdout is an error, not a bare-id fallback: the caller
+// compares labels from the payload before it closes anything, or splits a
+// pane it lists, so an answer it cannot read must never pass as one.
 func herdrGetResult(verb, out string, err error) (json.RawMessage, error) {
 	if err != nil {
 		return nil, wrapHerdrRunError(verb, out, err)
@@ -865,6 +865,35 @@ func (h Herdr) PaneGet(ctx context.Context, paneID string) (HerdrPane, error) {
 		pane.PaneID = paneID
 	}
 	return pane, nil
+}
+
+// PaneProcessInfo runs `herdr pane process-info --pane PANEID` and returns
+// the id of the process group in the foreground of the pane's terminal, from
+// the envelope's result.process_info.foreground_process_group_id. In a pane
+// whose shell started claude, herdr 0.7.5 gave claude's own pid
+// (docs/evidence/claude-agents-state-probe-2026-12-31.md): a shell with job
+// control gives each command a process group named after its first process.
+// It follows herdrGetResult's contract (an unknown id is an error for which
+// IsNotFound is true; non-JSON stdout is an error), and a reply with no such
+// id, or one that is not positive, is an error too.
+func (h Herdr) PaneProcessInfo(ctx context.Context, paneID string) (foregroundProcessGroupID int, err error) {
+	out, runErr := h.R.Run(ctx, "herdr", "pane", "process-info", "--pane", paneID)
+	result, err := herdrGetResult("pane process-info", out, runErr)
+	if err != nil {
+		return 0, err
+	}
+	var payload struct {
+		ProcessInfo struct {
+			ForegroundProcessGroupID int `json:"foreground_process_group_id"`
+		} `json:"process_info"`
+	}
+	if err := json.Unmarshal(result, &payload); err != nil {
+		return 0, fmt.Errorf("herdr pane process-info: parse result: %w", err)
+	}
+	if payload.ProcessInfo.ForegroundProcessGroupID <= 0 {
+		return 0, fmt.Errorf("herdr pane process-info: envelope has no positive result.process_info.foreground_process_group_id")
+	}
+	return payload.ProcessInfo.ForegroundProcessGroupID, nil
 }
 
 // TabGet runs `herdr tab get TABID` and returns the tab's label, from the

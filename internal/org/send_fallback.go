@@ -259,7 +259,8 @@ func (o *Org) sendHerdrState(ctx context.Context, name string) string {
 // sendScreenCall runs one herdr call of the screen check with
 // driverCallTimeout as its own deadline, as Resume and `ralph org status
 // --live` run each of theirs (callWithTimeout), but inside ctx, so the call
-// never outlasts the check either.
+// never outlasts the check either. readClaudeState (claude_state.go) runs
+// each of its calls the same way.
 func (o *Org) sendScreenCall(ctx context.Context, call func(ctx context.Context) error) error {
 	ctx, cancel := context.WithTimeout(ctx, o.driverCallTimeout())
 	defer cancel()
