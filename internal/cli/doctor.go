@@ -90,7 +90,11 @@ func runDoctor(targetDir string) error {
 // later check. The Node
 // toolchain (Check 14) runs `git ls-files` (up to 10 s, toolchain.LsFilesTimeout)
 // and, when the directory has a Node marker, one login shell as its probe
-// (`$SHELL -lc`, or `/bin/sh -lc`; up to 20 s, doctorNodeTimeout).
+// (`$SHELL -lc`, or `/bin/sh -lc`; up to 20 s, doctorNodeTimeout). With
+// claude in [org].driver_pool, the state of a claude seat (Check 8c) runs
+// `claude agents --json` once, after herdr, lsof, and ps have found the herdr
+// server's CLAUDE_CONFIG_DIR, all under one deadline of 3 s
+// (doctorClaudeAgentsTimeout).
 //
 // Signature/behavior preserved exactly (never runs under --strict, always
 // strict=false) so pre-existing callers/tests that predate FR-9 doctor
@@ -173,6 +177,13 @@ func runDoctorStateDir(targetDir string, probeModels, strict bool, stateDir stri
 	// whatever its flags -- see checkShellAliases and
 	// docs/recipes/codex-seat-permissions.md.
 	results = append(results, checkShellAliases(doctorShellAliasEnv, herdrResult.Status == "pass"))
+
+	// Check 8c: whether `claude agents --json` answers, from which ralph org
+	// send, resume, and status --live read a claude seat's own state. Only
+	// when claude is in [org].driver_pool is there a line; warn when it does
+	// not answer, since those verbs then go by herdr and the screen alone,
+	// never fail -- see checkClaudeAgents (issue #386).
+	results = append(results, checkClaudeAgents(cfg.Org)...)
 
 	// Check 9: agmsg availability (org runtime driver adapter).
 	results = append(results, checkAgmsgAvailable(driver.ResolveAgmsgHome(cfg.Org.AgmsgHome)))

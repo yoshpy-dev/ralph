@@ -1471,6 +1471,26 @@ func newOrgSendCmd(orgID, stateDir, configPath *string) *cobra.Command {
 			"whose pause before Enter is over 4 seconds. --no-screen-fallback\n" +
 			"turns the look off: send waits on herdr alone.\n" +
 			"\n" +
+			"For a claude seat, send also reads the state Claude Code itself reports\n" +
+			"(`claude agents --json`, run with the running herdr server's\n" +
+			"CLAUDE_CONFIG_DIR), once before it takes the pane's lock and once more\n" +
+			"holding it. That state only ever keeps send from typing. A seat that\n" +
+			"waits for a person (a permission prompt, an open dialog) gets nothing\n" +
+			"typed, whatever herdr and the screen say. A busy seat gets the message\n" +
+			"only when herdr reports it idle or done and its screen waits for input\n" +
+			"and stays the same, on two reads 3 seconds apart and on one more under\n" +
+			"the lock: Claude Code also calls a seat busy whose turn ended with a\n" +
+			"Monitor or a background command left. A seat held back this way is looked\n" +
+			"at again until --timeout-ms runs out, and the error then gives Claude\n" +
+			"Code's state, herdr's, and what the screen showed.\n" +
+			"--no-screen-fallback does not turn this off:\n" +
+			"the screen of a busy seat herdr reports idle or done is read with it too.\n" +
+			"When --timeout-ms runs out before send has read that state (with\n" +
+			"--no-screen-fallback or a short --timeout-ms), it reads it once for the\n" +
+			"error, so send can end up to about 3 seconds after --timeout-ms. When the\n" +
+			"state cannot be read, send goes by herdr and the screen as above. The\n" +
+			"sent event has `claude_state=<state>` when it was read.\n" +
+			"\n" +
 			"Send also takes the lock of the seat's pane, the one `ralph org resume`\n" +
 			"takes, and holds it until Enter is pressed and the submit is checked. It\n" +
 			"waits for the lock no longer than what is left of --timeout-ms. When\n" +
@@ -1530,6 +1550,7 @@ func newOrgSendCmd(orgID, stateDir, configPath *string) *cobra.Command {
 				return err
 			}
 			wireOrgWatchGate(cmd, rt, resolvedStateDir)
+			wireOrgClaudeAgents(rt)
 			result := rt.Send(org.SendParams{
 				OrgID: *orgID, To: to, Text: text, TimeoutMS: timeoutMS, DryRun: dryRun, Raw: raw,
 				EnterDelayMS: enterDelayMS, NoScreenFallback: noScreenFallback,
@@ -2117,7 +2138,19 @@ func newOrgStatusCmd(orgID, stateDir, configPath *string) *cobra.Command {
 			"pane: each row gains a HERDR and a SCREEN column (--json, a `live`\n" +
 			"object), and a seat herdr reports working while its screen waits for\n" +
 			"input gets a `mismatch:` line that names `herdr agent explain`. It\n" +
-			"starts no herdr server. Without --live the command reads the ledger only.",
+			"starts no herdr server. Without --live the command reads the ledger only.\n" +
+			"\n" +
+			"--live also reads the state Claude Code itself reports for each claude\n" +
+			"seat (`claude agents --json`, run with the running herdr server's\n" +
+			"CLAUDE_CONFIG_DIR). Each row gains a CLAUDE column with it (idle, busy,\n" +
+			"waiting, or unreadable, with what the seat waits for or why it cannot be\n" +
+			"read, and `-` for a seat that is not claude) and a JUDGED_BY column, what\n" +
+			"`ralph org send` and `ralph org resume` judge the seat by: `claude agents`\n" +
+			"for that state next to herdr's and the screen, or `screen` for herdr's\n" +
+			"state and the screen alone. When that state does not agree with herdr's\n" +
+			"or with the screen, the seat's `mismatch:` line says so, and what\n" +
+			"`ralph org send` does with the seat. --json has them in `live` as\n" +
+			"claude_state, claude_reason, judged_by, and claude_mismatch.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := requireOrgID(*orgID); err != nil {
 				return err
@@ -2136,12 +2169,13 @@ func newOrgStatusCmd(orgID, stateDir, configPath *string) *cobra.Command {
 			}
 			var states []org.LiveSeatState
 			if live {
+				wireOrgClaudeAgents(rt)
 				states = rt.LiveSeatStates(result.Seats)
 			}
 			if jsonOut {
 				return printStatusJSON(cmd, result, states, reservation, feature)
 			}
-			printStatusTable(cmd, result, states, reservation, feature)
+			printStatusTable(cmd, result, states, rt.ClaudeAgents != nil, reservation, feature)
 			return nil
 		},
 	}
@@ -2181,15 +2215,22 @@ type orgSeatJSON struct {
 // under `ralph org status --live`: the herdr agent name, herdr's state and,
 // when herdr could not tell it, why (herdr_error), the screen's kind, reason,
 // and deciding line (screen_line, omitted when there is none), and whether
-// herdr reports working while the screen waits for input.
+// herdr reports working while the screen waits for input. The claude_* keys
+// and judged_by are LiveSeatState's Claude, ClaudeReason, JudgedBy, and
+// ClaudeMismatch, each omitted when empty, so a runtime that does not read
+// the state Claude Code reports (wireOrgClaudeAgents) prints none of them.
 type orgSeatLiveJSON struct {
-	Agent        string `json:"agent"`
-	HerdrState   string `json:"herdr_state"`
-	HerdrError   string `json:"herdr_error,omitempty"`
-	Screen       string `json:"screen"`
-	ScreenReason string `json:"screen_reason"`
-	ScreenLine   string `json:"screen_line,omitempty"`
-	Mismatch     bool   `json:"mismatch"`
+	Agent          string `json:"agent"`
+	HerdrState     string `json:"herdr_state"`
+	HerdrError     string `json:"herdr_error,omitempty"`
+	Screen         string `json:"screen"`
+	ScreenReason   string `json:"screen_reason"`
+	ScreenLine     string `json:"screen_line,omitempty"`
+	Mismatch       bool   `json:"mismatch"`
+	ClaudeState    string `json:"claude_state,omitempty"`
+	ClaudeReason   string `json:"claude_reason,omitempty"`
+	JudgedBy       string `json:"judged_by,omitempty"`
+	ClaudeMismatch string `json:"claude_mismatch,omitempty"`
 }
 
 // orgStatusJSON is the --json wire shape for `ralph org status`.
@@ -2262,6 +2303,7 @@ func printStatusJSON(cmd *cobra.Command, result org.StatusResult, live []org.Liv
 			seats[i].Live = &orgSeatLiveJSON{
 				Agent: st.Agent, HerdrState: st.HerdrState, HerdrError: st.HerdrErr, Screen: st.Screen,
 				ScreenReason: st.ScreenReason, ScreenLine: st.ScreenLine, Mismatch: st.Mismatch,
+				ClaudeState: st.Claude, ClaudeReason: st.ClaudeReason, JudgedBy: st.JudgedBy, ClaudeMismatch: st.ClaudeMismatch,
 			}
 		}
 	}
@@ -2289,8 +2331,10 @@ func printStatusJSON(cmd *cobra.Command, result org.StatusResult, live []org.Liv
 // live is nil without --live; with it (one org.LiveSeatState per seat, in
 // the same order), each row gains a HERDR and a SCREEN column, `-` for a
 // seat --live did not read, and a `mismatch:` line (printLiveMismatches)
-// follows the rows.
-func printStatusTable(cmd *cobra.Command, result org.StatusResult, live []org.LiveSeatState, reservation []string, feature *org.FeatureBinding) {
+// follows the rows. claude is whether --live read the state Claude Code
+// reports too (wireOrgClaudeAgents); each row then also gains a CLAUDE and a
+// JUDGED_BY column, whatever the seats are.
+func printStatusTable(cmd *cobra.Command, result org.StatusResult, live []org.LiveSeatState, claude bool, reservation []string, feature *org.FeatureBinding) {
 	out := cmd.OutOrStdout()
 	if len(result.Seats) == 0 {
 		_, _ = fmt.Fprintln(out, "no seats")
@@ -2298,6 +2342,9 @@ func printStatusTable(cmd *cobra.Command, result org.StatusResult, live []org.Li
 		header := "SEAT_ID\tROLE\tDRIVER\tMODEL\tSTATE\tPANE_ID"
 		if live != nil {
 			header += "\tHERDR\tSCREEN"
+		}
+		if claude {
+			header += "\tCLAUDE\tJUDGED_BY"
 		}
 		_, _ = fmt.Fprintln(out, header)
 		for i, s := range result.Seats {
@@ -2311,6 +2358,9 @@ func printStatusTable(cmd *cobra.Command, result org.StatusResult, live []org.Li
 			row := fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%s", s.SeatID, s.Role, s.Driver, org.ModelOrCLIDefault(s.Model), state, s.PaneID)
 			if live != nil {
 				row += "\t" + liveStatusColumns(live[i])
+			}
+			if claude {
+				row += "\t" + inboxField(live[i].ClaudeText()) + "\t" + inboxField(live[i].JudgedBy)
 			}
 			_, _ = fmt.Fprintln(out, row)
 		}
@@ -2347,10 +2397,21 @@ func liveStatusColumns(st org.LiveSeatState) string {
 // printLiveMismatches prints, for each seat of seats whose live state is a
 // mismatch (herdr reports working while the screen waits for input), one
 // line that names `herdr agent explain <agent>`, the command
-// `ralph org send`'s screen check error names too. live is nil without
+// `ralph org send`'s screen check error names too. A seat whose
+// ClaudeMismatch is set gets that text instead, which says what ralph org
+// send does by the state Claude Code reports, followed by the same command
+// when herdr's state and the screen are a mismatch too. live is nil without
 // --live, and then it prints nothing.
 func printLiveMismatches(out io.Writer, seats []org.SeatStatus, live []org.LiveSeatState) {
 	for i, st := range live {
+		if st.ClaudeMismatch != "" {
+			explain := ""
+			if st.Mismatch {
+				explain = "; see the rule behind herdr's state with `herdr agent explain " + org.ShellWord(st.Agent) + "`"
+			}
+			_, _ = fmt.Fprintf(out, "mismatch: seat %s: %s%s\n", seats[i].SeatID, inboxField(st.ClaudeMismatch), explain)
+			continue
+		}
 		if !st.Mismatch {
 			continue
 		}
