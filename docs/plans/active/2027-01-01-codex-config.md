@@ -1,7 +1,7 @@
 # 配る Codex の設定を直す
 
-- Status: Approved
-- Approved: 2027-01-01 sha256:4975627eb95e
+- Status: Draft
+- Approved: TBD
 - Owner: codex-config の leader
 - Date: 2027-01-01
 - Related request: 分割計画 codex-config の機能 codex-config
@@ -129,9 +129,9 @@ B(モデルを呼ぶ。`CODEX_HOME` は変えない。合わせて 20 回まで�
 
 - 配る `.codex/config.toml` が、モデル名を固定しなくなりました。個人の `~/.codex/config.toml` に `model` があればそのモデル、なければ Codex が選ぶモデルで動きます。同じプロジェクトでも、人によってモデルが変わることがあります。前の版の `gpt-5.6-sol` は ChatGPT アカウントでは使えず、起動しても失敗していました
 - スキルの説明文が Codex のモデルに渡るようになりました(`omit_skill_descriptions = false` と `max_context_tokens = 10000`)。`ralph init` した直後のプロジェクトでは、スキルの一覧が約 6,500 文字増えます(codex-cli 0.179.0)。スキルが多い環境では、一覧は最大で 10,000 トークンになります
-- この 2 つの設定の働きは、Codex の版で変わります。0.179.0 と 0.180.0 では両方が働きます。0.154.0 と 0.174.0 は、もともと説明文を渡していて、上限を上げた分だけ長くなります。0.128.0 では、どちらも無視され、何も変わりません
+- この 2 つの設定の働きは、Codex の版で変わります。0.179.0 と 0.180.0 では両方が働きます。0.154.0 と 0.174.0 は、もともと説明文を渡しています。説明文が長くなるのはスキルが多い環境(試したのは約 120 件)だけで、0.174.0 では、文脈の大きいモデルを使うと変わりません。0.128.0 では、どちらも無視され、何も変わりません
 - `ralph upgrade` は、`.codex/config.toml` を変えていないプロジェクトでは新しい設定に置き換えます
-- `.codex/config.toml` を手で変えたプロジェクトでは、upgrade はファイルを残し、未解決の drift として知らせて終了コード 3 で終わります。`model` の行を消し、上の 2 つの設定を手で足してください。自分の変更が要らなければ、`ralph adopt .codex/config.toml` で新しい設定に置き換えられます
+- `.codex/config.toml` を手で変えたプロジェクトでは、upgrade はファイルを残し、未解決の drift として知らせて終了コード 3 で終わります。`model` の行を消し、上の 2 つの設定を手で足してください。手で直したファイルは配る設定と違うままなので、次の upgrade でも同じ知らせと終了コード 3 が出ます。`ralph eject .codex/config.toml` を打つと、次から 0 で終わります。自分の変更が要らなければ、`ralph adopt .codex/config.toml` で新しい設定に置き換えられます。未コミットの変更があると、`ralph adopt` は何もせずに終了コード 1 で終わるので、先にコミットしてください
 - `ralph eject` したプロジェクトでは、upgrade はファイルを残し、違いを報告書の Advisories に載せます。同じように手で直してください
 
 ## Open questions
