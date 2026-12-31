@@ -26,8 +26,15 @@ set -eu
 #           an html=1 cell with a tag draw.io drops, such as &lt;slug&gt;;
 #           D7 no shape to draw, no <mxGraphModel> (a compressed
 #           <diagram>), or more than one <diagram> (only the first page is
-#           exported, and only its cells are checked). XML comments are
-#           skipped.
+#           exported, and only its cells are checked); D8 a cell with neither
+#           vertex="1" nor edge="1" that is not the root or a layer; D9 a
+#           shape without <mxGeometry as="geometry">, or without a width and a
+#           height in it (relative="1", as on the label of a line, needs
+#           none); D10 what else XML does not allow: a tag not closed, an end
+#           tag without its start, an attribute written twice, or a comment
+#           with "--" in it. The text of a comment is skipped. A figure with a
+#           stray quote (D5) gets no D8-D10, since the quote can hide the tags
+#           after it.
 #   embed   Export <fig.drawio> as SVG and put it in the place of the first
 #           <svg> of <figure id="<figure-id>"> in <page.html>; every other
 #           byte of the page stays. The SVG is fixed to the light theme,
@@ -71,7 +78,8 @@ Usage:
 Check:
   Reads the XML only (no draw.io) and prints one finding per line on stdout ("<cell id or file>: <rule>: <detail>").
   D1 repeated id, D2 unknown parent, D3 edge without geometry, D4 edge end tied to nothing,
-  D5 bare "<" or "&" or an unescaped quote, D6 label tag that draw.io drops, D7 nothing to draw.
+  D5 bare "<" or "&" or an unescaped quote, D6 label tag that draw.io drops, D7 nothing to draw,
+  D8 cell without vertex="1" or edge="1", D9 shape without geometry or size, D10 unclosed tag or other broken XML.
 Embed:
   Replaces the first <svg> of <figure id="<figure-id>"> with the exported SVG and leaves the rest of the page as it is.
   --label is the aria-label; without it the label of the replaced <svg> stays.
@@ -196,7 +204,8 @@ TAG_AWK='
   # next_tag() — go to the next tag of REST and return 1, or 0 at the end of
   # the text. Sets NAME ("/name" for an end tag), ATTRS (the text after the
   # name), and START, the offset of its "<" from 0; POS is then the offset
-  # after its ">". Comments and declarations are skipped.
+  # after its ">". Comments and declarations are skipped; BAD_COMMENT is
+  # whether one of the comments is not allowed in XML.
   function next_tag(    c, e, body) {
     while ((e = index(REST, "<")) > 0) {
       skip(e - 1)
@@ -204,6 +213,8 @@ TAG_AWK='
       c = substr(REST, 2, 1)
       if (substr(REST, 1, 4) == "<!--") {
         e = index(substr(REST, 5), "-->")
+        # The "-" added at the end finds a comment that ends with "--->".
+        if (e == 0 || index(substr(REST, 5, e - 1) "-", "--")) BAD_COMMENT = 1
         if (e == 0) return 0
         skip(e + 6)
       } else if (c == "!" || c == "?") {
@@ -226,11 +237,13 @@ TAG_AWK='
   # parse_attrs() — read ATTRS into ATTR[name] (raw values; the first of a
   # repeated attribute wins) and ATTR_NAME[1..NATTR]. CLOSED is whether the
   # tag closes itself ("/>"). STRAY is the first text that is not
-  # name="value", which XML does not allow.
+  # name="value", and REPEATED the first attribute that is there twice; XML
+  # allows neither.
   function parse_attrs(    t, name, v, q, k, bad) {
     split("", ATTR)
     NATTR = 0
     STRAY = ""
+    REPEATED = ""
     t = ATTRS
     CLOSED = (substr(t, length(t)) == "/")
     if (CLOSED) t = substr(t, 1, length(t) - 1)
@@ -262,7 +275,7 @@ TAG_AWK='
       if (!(name in ATTR)) {
         ATTR[name] = v
         ATTR_NAME[++NATTR] = name
-      }
+      } else if (REPEATED == "") REPEATED = name
     }
   }
 
@@ -302,7 +315,7 @@ TAG_AWK='
 '
 
 # scan_figure <findings|cells> <fig.drawio> — "findings" prints the findings
-# of the rules D1-D7, one per line in rule order, and exits 1 when there is
+# of the rules D1-D10, one per line in rule order, and exits 1 when there is
 # any. "cells" prints "edge <id>" or "cell <id>" for each cell that draw.io
 # must draw. The figure is read on stdin so that a name like a=b.drawio is
 # not taken for an awk assignment.
@@ -311,6 +324,7 @@ scan_figure() {
     BEGIN {
       DOC = ""
       NCELL = 0; NDIAGRAM = 0; HAS_MODEL = 0; CELL = 0; IN_OBJECT = 0
+      ROOT = 0; DEPTH = 0; MISREAD = 0
       # The elements that draw.io keeps in an html=1 label.
       n = split("b i u s em strong strike br hr div p span font sub sup small big code pre ul ol li table thead tbody tr td th h1 h2 h3 h4 h5 h6 a img", NAMES, " ")
       for (i = 1; i <= n; i++) HTML_NAME[NAMES[i]] = 1
@@ -329,7 +343,27 @@ scan_figure() {
       return decode(v)
     }
 
-    # check_values(label) — D5 on the tag just parsed.
+    # open_tag(label) — put the start tag just parsed on the stack of open
+    # tags, OPEN[1..DEPTH], unless it closes itself. label is what a finding
+    # about it starts with.
+    function open_tag(label) {
+      if (CLOSED) return
+      OPEN[++DEPTH] = NAME
+      OPEN_LABEL[DEPTH] = label
+    }
+
+    # close_to(level, name) — take the open tags off the stack down to level.
+    # The end tag of all but <name> is missing (D10).
+    function close_to(level, name) {
+      for (; DEPTH >= level; DEPTH--) {
+        if (OPEN[DEPTH] != name) add(10, OPEN_LABEL[DEPTH], "<" OPEN[DEPTH] "> has no </" OPEN[DEPTH] ">")
+        if (DEPTH == CELL_LEVEL) { CELL = 0; CELL_LEVEL = 0; LABEL = "file" }
+        if (DEPTH == IN_OBJECT) IN_OBJECT = 0
+      }
+    }
+
+    # check_values(label) — D5, and D10 for a repeated attribute, on the tag
+    # just parsed.
     function check_values(label,    i, name, v) {
       for (i = 1; i <= NATTR; i++) {
         name = ATTR_NAME[i]
@@ -339,6 +373,7 @@ scan_figure() {
         if (index(v, "&")) add(5, label, name " has a bare \"&\", or an entity that XML does not define; write &amp;")
       }
       if (STRAY != "") add(5, label, "text in <" NAME "> that is not name=\"value\": " STRAY " (an unescaped quote in a value? write &quot;)")
+      if (REPEATED != "") add(10, label, "<" NAME "> has " REPEATED " more than once")
     }
 
     # html_style(style) — whether the last html= of a style turns HTML
@@ -374,6 +409,7 @@ scan_figure() {
       NAME_OF[CELL] = LABEL
       if (id != "" && ++USES[id] == 1) CELL_OF[id] = CELL
       HAS_PARENT[CELL] = ("parent" in ATTR)
+      if (!HAS_PARENT[CELL] && !ROOT) ROOT = CELL
       PARENT[CELL] = id_attr("parent")
       EDGE[CELL] = (attr("edge") == "1")
       VERTEX[CELL] = (attr("vertex") == "1")
@@ -385,33 +421,56 @@ scan_figure() {
       label = IN_OBJECT ? OBJECT_LABEL : attr("value")
       # D5 already covers a label with a bare "<" or a stray quote.
       if (html_style(attr("style")) && !index(label, "<") && STRAY == "") check_label(LABEL, label)
-      if (CLOSED) { CELL = 0; LABEL = "file" }
+      open_tag(LABEL)
+      OBJECT_USED = 1
+      if (CLOSED) { CELL = 0; LABEL = "file" } else CELL_LEVEL = DEPTH
     }
 
-    function start_tag() {
+    function start_object(    label) {
+      OBJECT_ID = id_attr("id")
+      OBJECT_LABEL = attr("label")
+      label = (OBJECT_ID != "") ? OBJECT_ID : "file"
+      check_values(label)
+      open_tag(label)
+      IN_OBJECT = CLOSED ? 0 : DEPTH
+      OBJECT_USED = 0
+    }
+
+    function start_tag(    object) {
       parse_attrs()
+      if (STRAY != "") MISREAD = 1
       if (NAME == "diagram") NDIAGRAM++
       # draw.io exports the first page only, and every page has its own ids.
-      if (NDIAGRAM > 1) return
+      if (NDIAGRAM > 1) { open_tag("file"); return }
       if (NAME == "mxGraphModel") HAS_MODEL = 1
-      if (NAME == "mxCell") { start_cell(); return }
-      if (NAME == "object" || NAME == "UserObject") {
-        OBJECT_ID = id_attr("id")
-        OBJECT_LABEL = attr("label")
-        IN_OBJECT = !CLOSED
-        check_values((OBJECT_ID != "") ? OBJECT_ID : "file")
+      object = (NAME == "object" || NAME == "UserObject")
+      if (object || NAME == "mxCell") {
+        # A cell holds no other cell, and an object holds one, so the one
+        # that is still open here was not closed. draw.io loses a cell that
+        # sits inside another.
+        if (CELL) close_to(CELL_LEVEL, "")
+        if (IN_OBJECT && OBJECT_USED) close_to(IN_OBJECT, "")
+        if (object) start_object()
+        else start_cell()
         return
       }
       check_values(LABEL)
+      open_tag(LABEL)
       if (!CELL) return
-      if (NAME == "mxGeometry" && attr("as") == "geometry") GEOMETRY[CELL] = 1
+      if (NAME == "mxGeometry" && attr("as") == "geometry") {
+        GEOMETRY[CELL] = 1
+        if (attr("relative") == "1" || (attr("width") + 0 > 0 && attr("height") + 0 > 0)) SIZED[CELL] = 1
+      }
       if (NAME == "mxPoint" && attr("as") == "sourcePoint") SOURCE_POINT[CELL] = 1
       if (NAME == "mxPoint" && attr("as") == "targetPoint") TARGET_POINT[CELL] = 1
     }
 
-    function end_tag() {
-      if (NAME == "/mxCell") { CELL = 0; LABEL = "file" }
-      if (NAME == "/object" || NAME == "/UserObject") IN_OBJECT = 0
+    function end_tag(    name, level) {
+      name = substr(NAME, 2)
+      level = DEPTH
+      while (level > 0 && OPEN[level] != name) level--
+      if (level) close_to(level, name)
+      else add(10, LABEL, "</" name "> closes no open <" name ">" ((!CELL && NCELL) ? ", after cell " NAME_OF[NCELL] : ""))
     }
 
     # undrawn(i) — whether the file itself keeps cell i out of the picture:
@@ -423,6 +482,11 @@ scan_figure() {
         if (HIDDEN[i] || COLLAPSED[i]) return 1
       }
       return 0
+    }
+
+    # is_layer(i) — whether cell i sits right under the root cell.
+    function is_layer(i) {
+      return (PARENT[i] in CELL_OF) && CELL_OF[PARENT[i]] == ROOT
     }
 
     # check_end(i, side, end, point) — D4 for one end of edge i.
@@ -445,6 +509,8 @@ scan_figure() {
           check_end(i, "source", SOURCE[i], SOURCE_POINT[i])
           check_end(i, "target", TARGET[i], TARGET_POINT[i])
         }
+        if (!VERTEX[i] && !EDGE[i] && i != ROOT && !is_layer(i)) add(8, NAME_OF[i], "a cell with neither vertex=\"1\" nor edge=\"1\", so it is not drawn")
+        if (VERTEX[i] && !SIZED[i]) add(9, NAME_OF[i], "a shape without <mxGeometry width=\"...\" height=\"...\" as=\"geometry\"/>, so its box is not drawn")
         if (VERTEX[i] && !undrawn(i)) shapes++
       }
       if (!HAS_MODEL) {
@@ -464,13 +530,16 @@ scan_figure() {
         if (substr(NAME, 1, 1) == "/") end_tag()
         else start_tag()
       }
+      close_to(1, "")
+      if (BAD_COMMENT) add(10, "file", "a comment with \"--\" in it, or without its \"-->\"; take it out")
       if (mode == "cells") {
         for (i = 1; i <= NCELL; i++) if (ID[i] != "" && !undrawn(i)) print (EDGE[i] ? "edge " : "cell ") ID[i]
         exit 0
       }
       check_cells()
       n = 0
-      for (rule = 1; rule <= 7; rule++) {
+      # After a stray quote, D8-D10 would blame tags that it hides.
+      for (rule = 1; rule <= (MISREAD ? 7 : 10); rule++) {
         for (i = 1; i <= NFINDING[rule] + 0; i++) { print FINDING[rule, i]; n++ }
       }
       exit (n > 0)

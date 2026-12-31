@@ -120,6 +120,8 @@ To go on without draw.io:
   (`server-sync`, `call-save`).
 - A cell that comes later is drawn on top: panels first, then boxes, lines, and
   badges.
+- A box needs `vertex="1"` and a `width` and a `height` in its geometry; a line
+  needs `edge="1"`. draw.io leaves out what lacks them and still exits 0.
 - A line names its boxes in `source` and `target`, so it follows them when they
   move. Only the arrows of a sequence figure use points instead. Every line
   needs `<mxGeometry relative="1" as="geometry"/>`; without it draw.io draws
