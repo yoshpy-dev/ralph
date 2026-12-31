@@ -97,7 +97,7 @@ Critical forks: 上の 3 点のほかになし
 - [x] AC9: `/spec` が、最終確認の前に図を描くかを決め、描いたら PNG を開いて見せ、docs/spec PR の本文に貼る。描かない・描けないときは理由を言う。承認の前の図はリポジトリの外に置き、直し・取り消し・Issue-only・PR のそれぞれで、図をどこに置いてどう片付けるかを書いている
 - [x] AC10: draw.io のない環境で `/plan` と `/pr` が今と同じに動く(`embed` が 0 以外で終わったときの手順が書いてあり、`visual-template.html` の inline SVG の見本が残っている)
 - [x] AC11: `ralph init` で作ったプロジェクトに、スキルとスクリプト(実行権限つき)が入る
-- [ ] AC12: `./scripts/run-verify.sh` が通る
+- [x] AC12: `./scripts/run-verify.sh` が通る
 
 ## Implementation outline
 
@@ -161,6 +161,7 @@ Critical forks: 上の 3 点のほかになし
   - `run-verify.sh` は、この Mac では `origin/main` でも落ちるシェルテストが 3 本ある(会社の secret scan の hook と、`rm` の確認用スクリプトのため)。どちらの設定も変えず、設定のない Linux のコンテナと CI で確かめる
   - `/sync-docs`(cycle 1): 上の申し送りと、verify の V1〜V4・V11、台帳の行を反映した。記録は `docs/reports/sync-docs-2026-12-31-drawio-figures.md`
   - `/cross-review`(cycle 1): codex の指摘は 0 件。記録は `docs/reports/cross-review-triage-drawio-figures.md`
+  - AC12: 文書を直したあとの 0c11c897 で、設定のない Debian 13 のコンテナで `RALPH_VERIFY_SCOPE=full ./scripts/run-verify.sh` を打ち直し、終了コード 0(Go 11 パッケージ ok、secret scan は clean。golangci-lint と staticcheck はコンテナにないので飛んだ)
 - [x] Review artifact created
 - [x] Verification artifact created
 - [x] Test artifact created
