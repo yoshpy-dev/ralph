@@ -1,5 +1,7 @@
 #!/usr/bin/env sh
-# Regression guard for the self-review phase boundary.
+# Regression guard for what /self-review covers: the quality of the diff and
+# the plan's acceptance criteria, with no check run again, no broad audit, and
+# the mechanical items left to the implementing side.
 
 set -eu
 
@@ -84,25 +86,40 @@ assert_joined_contains_exact() {
   fi
 }
 
+# assert_line DESC LINE FILE: case-sensitive; LINE is a whole line of FILE.
+assert_line() {
+  _desc="$1"
+  _line="$2"
+  _file="$3"
+  if grep -Fxq -- "$_line" "$_file"; then
+    record_pass "$_desc"
+  else
+    record_fail "$_desc (missing line: $_line in $_file)"
+  fi
+}
+
+# assert_no_removed_phase FILE: FILE names neither /verify, /test, nor their
+# agents: scripts/run-checks.sh takes their place. A path such as
+# docs/evidence/verify-x.log or tests/test-x.sh does not count.
+assert_no_removed_phase() {
+  _file="$1"
+  if grep -Enw -- 'verifier|tester' "$_file" ||
+    grep -En -- '(^|[^[:alnum:]_/-])/(verify|test)([^[:alnum:]_-]|$)' "$_file"; then
+    record_fail "$_file hands work to /verify, /test, or their agents (the lines above)"
+  else
+    record_pass "$_file hands no work to /verify, /test, or their agents"
+  fi
+}
+
 # review_areas FILE: the lines that list the review areas: the description
-# line, and the "Focus on diff quality only:" or "Evaluate the diff for:"
+# line, and the "Check the quality of the diff:" or "Evaluate the diff for:"
 # line with the "- " or "N. " items right below it.
 review_areas() {
   awk '
     index($0, "description") == 1 { print; next }
-    !inside && (index($0, "Focus on diff quality only:") == 1 || index($0, "Evaluate the diff for:") == 1) { inside = 1; print; next }
+    !inside && (index($0, "Check the quality of the diff:") == 1 || index($0, "Evaluate the diff for:") == 1) { inside = 1; print; next }
     inside && ($0 ~ /^- / || $0 ~ /^[0-9]+\. /) { print; next }
     inside { exit }
-  ' "$1"
-}
-
-# area_values FILE: the report template's "Area recommended values" comment,
-# from its first line through the line that closes it.
-area_values() {
-  awk '
-    index($0, "Area recommended values") { inside = 1 }
-    inside { print }
-    inside && index($0, "-->") { exit }
   ' "$1"
 }
 
@@ -158,19 +175,30 @@ templates/base/.codex/agents/reviewer.toml
 "
 
 for file in $self_review_files; do
-  assert_contains "$file declares diff quality only" "diff quality only" "$file"
+  assert_not_contains_any_case "$file is not limited to diff quality" "diff quality only" "$file"
+  assert_joined_contains_exact "$file covers each acceptance criterion" \
+    "each acceptance criterion of the plan" "$file"
+  assert_joined_contains_exact "$file fails a criterion it cannot confirm" \
+    "One you cannot confirm is \`not met\`." "$file"
+
   assert_contains "$file forbids running tests" "Do NOT run tests" "$file"
   assert_contains "$file forbids static analysis" "static analysis" "$file"
+  assert_contains "$file forbids documentation drift checks" "documentation drift checks" "$file"
   assert_contains "$file forbids broad unrelated scope" "broad unrelated" "$file"
   assert_contains "$file forbids repo audits" "repo audits" "$file"
+  assert_joined_contains_exact "$file reads the report of the checks instead of running them" \
+    "read its report, and do not run them again" "$file"
+  assert_joined_contains_exact "$file leaves stale docs to /sync-docs" \
+    "Leave stale docs to \`/sync-docs\`" "$file"
 
   assert_not_contains "$file must not call run-test.sh" "run-test.sh" "$file"
   assert_not_contains "$file must not call run-static-verify.sh" "run-static-verify.sh" "$file"
   assert_not_contains "$file must not call run-verify.sh" "run-verify.sh" "$file"
+  assert_no_removed_phase "$file"
 done
 
-# /self-review checks six areas; the four mechanical ones moved to the
-# implementing side (the implementer's mechanical self-check before commit).
+# In the diff /self-review checks six areas; the four mechanical ones moved to
+# the implementing side (the implementer's mechanical self-check before commit).
 self_review_skill_files="
 .agents/skills/self-review/SKILL.md
 .claude/skills/self-review/SKILL.md
@@ -194,6 +222,60 @@ for file in $self_review_skill_files; do
     review_areas "$file" "3. **Null safety and defensive checks**"
   assert_part_contains_exact "$file review areas include exception handling" \
     review_areas "$file" "4. **Exception handling**"
+
+  # Before the review: the checks passed for this content, and it is committed.
+  assert_joined_contains_exact "$file asks first whether the checks still hold" \
+    "Run \`./scripts/run-checks.sh --status\`, which runs no check. Unless it exits 0, stop before you look, and write neither a report nor an event." "$file"
+  assert_joined_contains_exact "$file tells the caller why it stopped and what to run" \
+    "Return to the caller the line it printed, and that \`./scripts/run-checks.sh\` has to run once before the review starts again." "$file"
+  assert_joined_contains_exact "$file commits everything before the review" \
+    "Commit everything before you look" "$file"
+  assert_joined_contains_exact "$file takes the reviewed commit from git" \
+    "\`- Reviewed commit:\` is what \`git rev-parse HEAD\` prints" "$file"
+  assert_joined_contains_exact "$file takes the plan digest from the script" \
+    "\`- Plan digest:\` is what \`./scripts/plan-visual.sh digest <plan>\` prints" "$file"
+
+  # The acceptance criteria.
+  assert_joined_contains_exact "$file looks for the evidence itself" \
+    "Find the evidence yourself" "$file"
+  assert_joined_contains_exact "$file has two verdicts" \
+    "The verdict is \`met\` or \`not met\`, and nothing else." "$file"
+  assert_joined_contains_exact "$file ties a finding to the criterion it fails" \
+    "write it into the findings table too, with the number of the criterion (\`AC2\`) in \`Finding\`" "$file"
+  assert_joined_contains_exact "$file fails a criterion only the pull request can show" \
+    "A criterion that only the pull request can show (its body, its CI) is \`not met\`." "$file"
+  assert_joined_contains_exact "$file has such a criterion moved to Rollout and the plan approved again" \
+    "the caller moves it to the plan's \`## Rollout or rollback notes\`, has the plan approved again (\`/plan\` steps 10 and 12), and runs this review again" "$file"
+
+  # The form of the report that run-checks.sh --pr-gate reads.
+  assert_joined_contains_exact "$file has four severities with nothing added" \
+    "\`Severity\` is \`CRITICAL\`, \`HIGH\`, \`MEDIUM\`, or \`LOW\`, with nothing added. A number such as \`F-1\` goes into \`Finding\`." "$file"
+  assert_joined_contains_exact "$file takes a kind from the list first" \
+    "Take the \`Kind\` from the list \"Finding kinds\" in \`docs/insights/README.md\` first" "$file"
+  assert_joined_contains_exact "$file takes a fixed finding out of the table" \
+    "A finding that was fixed leaves the table and is told in words under \`## Fixed findings\`, with the SHA of the commit that fixed it." "$file"
+  assert_joined_contains_exact "$file rewrites the report in a second review" \
+    "Rewrite the same report to say what holds now" "$file"
+  assert_joined_contains_exact "$file keeps the report's name on a later day" \
+    "Keep its file name on a later day too" "$file"
+
+  # The insight event.
+  assert_joined_contains_exact "$file gives the event the kinds" "--kind <kind>=<N>" "$file"
+  assert_joined_contains_exact "$file fails the event for a CRITICAL finding or a criterion that is not met" \
+    "Use \`--verdict fail\` when the report has a CRITICAL finding or a criterion that is \`not met\`, else \`--verdict pass\`." "$file"
+done
+
+# What the skill points at: the steps of /plan, the heading of the plan, and
+# the list of kinds.
+for file in .claude/skills/plan/SKILL.md templates/base/.claude/skills/plan/SKILL.md; do
+  assert_contains "$file step 10 is the visual review page" "10. **Visual review page**" "$file"
+  assert_contains "$file step 12 is the approval gate" "12. **Approval gate**" "$file"
+done
+for file in docs/plans/templates/feature-plan.md templates/base/docs/plans/templates/feature-plan.md; do
+  assert_line "$file has the Rollout heading" "## Rollout or rollback notes" "$file"
+done
+for file in docs/insights/README.md templates/base/docs/insights/README.md; do
+  assert_line "$file has the list of finding kinds" "### Finding kinds" "$file"
 done
 
 # The reviewer definitions' focus list. Pinned by phrase, not by bare word:
@@ -205,7 +287,7 @@ templates/base/.claude/agents/reviewer.md
 
 for file in $reviewer_md_files; do
   assert_part_contains_exact "$file focus line lists the six areas" review_areas "$file" \
-    "Focus on diff quality only: naming, readability, null safety, exception handling, security, and maintainability."
+    "Check the quality of the diff: naming, readability, null safety, exception handling, security, and maintainability."
 done
 
 reviewer_toml_files="
@@ -232,20 +314,27 @@ for file in $self_review_skill_files $reviewer_md_files $reviewer_toml_files; do
     "$mechanical_items" "$file"
 done
 
-# The report template's Area values carry the six areas only.
-self_review_template_files="
+# The report templates: the skill's own and the general one, on every side.
+# tests/test-run-checks.sh fills them in and has the PR gate read them.
+report_template_files="
 .claude/skills/self-review/template.md
 .agents/skills/self-review/template.md
 templates/base/.claude/skills/self-review/template.md
 templates/base/.agents/skills/self-review/template.md
+docs/reports/templates/review-report.md
+templates/base/docs/reports/templates/review-report.md
 "
 
-for file in $self_review_template_files; do
-  for word in $removed_area_words; do
-    assert_part_lacks_any_case "$file Area values leave out \"$word\"" area_values "$file" "$word"
-  done
-  assert_part_contains_exact "$file Area values keep null-safety" area_values "$file" "null-safety"
-  assert_part_contains_exact "$file Area values keep exception-handling" area_values "$file" "exception-handling"
+for file in $report_template_files; do
+  assert_line "$file has the reviewed commit" "- Reviewed commit:" "$file"
+  assert_line "$file has the plan digest" "- Plan digest:" "$file"
+  assert_line "$file has the findings table with the kind" \
+    "| Severity | Kind | Finding | Evidence | Recommendation |" "$file"
+  assert_line "$file has a place for fixed findings" "## Fixed findings" "$file"
+  assert_line "$file has the criteria heading" "## Acceptance criteria" "$file"
+  assert_line "$file has the criteria table" "| AC | Verdict | Evidence |" "$file"
+  assert_joined_contains_exact "$file names the list of kinds" \
+    "\"Finding kinds\" in docs/insights/README.md" "$file"
 done
 
 implementer_files="

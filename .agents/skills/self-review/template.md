@@ -2,6 +2,9 @@
 
 - Date:
 - Plan:
+- Reviewed commit:
+- Plan digest:
+- Checks report:
 - Reviewer:
 - Scope:
 
@@ -9,11 +12,24 @@
 
 ## Findings
 
-<!-- Area recommended values: naming, readability, null-safety,
-     exception-handling, security, maintainability -->
+<!-- Open findings only; none: keep the table with no rows.
+     Severity: CRITICAL, HIGH, MEDIUM, or LOW, with nothing added.
+     Kind: from the list "Finding kinds" in docs/insights/README.md first. -->
 
-| Severity | Area | Finding | Evidence | Recommendation |
+| Severity | Kind | Finding | Evidence | Recommendation |
 | --- | --- | --- | --- | --- |
+
+## Fixed findings
+
+<!-- In words, each with the SHA of the commit that fixed it. -->
+
+## Acceptance criteria
+
+<!-- One row for each checkbox of the plan, AC1, AC2, ... from the top.
+     Verdict: met or not met. Evidence: file and line, test, or log. -->
+
+| AC | Verdict | Evidence |
+| --- | --- | --- |
 
 ## Positive notes
 

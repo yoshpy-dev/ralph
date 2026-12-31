@@ -35,7 +35,7 @@ cd "$PROJECT_ROOT"
 ROOT_SIDE=".claude"
 TEMPLATE_SIDE="templates/base/.claude"
 # Mutation target: any agent but implementer, so (a)-(g) never also trip the pin-sentence check.
-TARGET_AGENT="tester"
+TARGET_AGENT="reviewer"
 # Removal target for the cross check: any agent other than TARGET_AGENT, so the cross cases touch two files.
 CROSS_FIXTURE_AGENT="doc-maintainer"
 # Name of the template-only agent added by self-test (i); must not exist on either side.

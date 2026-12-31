@@ -3,7 +3,7 @@
 # checks and the tests leaves a report, two insight events, and a result bound
 # to the commit, --status says whether that result still holds, and --pr-gate
 # whether the pull request may be made (plan 2026-12-31-scripted-checks, slices
-# S1 and S2).
+# S1, S2, and S4).
 #
 # Every case works in its own copy of a small repository whose
 # run-static-verify.sh and run-test.sh are stand-ins (write_stub), so no check
@@ -1223,6 +1223,40 @@ case_gate_findings() {
   gate_fails "a code fence that does not end" "$(line_of '~~~') a code fence starts here and does not end"
 }
 
+# fill_template <template> <findings> -- the report that the template gives once
+# its two first lines, its findings table, and its criteria table are filled in.
+# Every other line stays as the template has it.
+fill_template() {
+  COMMIT="$reviewed" DIGEST="$(cd "$repo" && ./scripts/plan-visual.sh digest "$plan")" FINDINGS="$2" awk '
+    $0 == "- Reviewed commit:" { $0 = $0 " `" ENVIRON["COMMIT"] "`" }
+    $0 == "- Plan digest:" { $0 = $0 " `" ENVIRON["DIGEST"] "`" }
+    { print }
+    /^[|] Severity [|] Kind [|] Finding [|]/ { rows = ENVIRON["FINDINGS"] }
+    /^[|] AC [|] Verdict [|] Evidence [|]/ {
+      rows = "| AC1 | met | main.go:3 |\n| AC2 | met | TestDemo |\n| AC3 | met | docs/evidence/demo.log |\n"
+    }
+    /^[|] --- [|]/ { printf "%s", rows; rows = "" }
+  ' "$1" > "$review"
+}
+
+case_gate_templates() {
+  echo "==> --pr-gate: the report templates of this repository"
+  new_gate_repo RALPH_VERIFY_SCOPE=full
+  for template in .claude/skills/self-review/template.md docs/reports/templates/review-report.md; do
+    cp "$REPO_ROOT/$template" "$review"
+    gate_fails "$template, not filled in" "$(line_of '- Reviewed commit:') the reviewed commit is \"\"" \
+      "$(line_of '- Plan digest:') the plan changed after the review" "AC1 is missing" "AC2 is missing" "AC3 is missing"
+    assert_eq "$template, not filled in: nothing else is wrong" 5 "$(printf '%s\n' "$out" | grep -c '^  - ')"
+
+    fill_template "$REPO_ROOT/$template" ''
+    gate_passes "$template, filled in, no finding"
+    fill_template "$REPO_ROOT/$template" $'| LOW | naming | F-1: a name | main.go:3 | rename |\n'
+    gate_passes "$template, filled in, one LOW finding"
+    fill_template "$REPO_ROOT/$template" $'| CRITICAL | injection | a hole | main.go:3 | quote |\n'
+    gate_fails "$template, filled in, one CRITICAL finding" "$(line_of '| CRITICAL | injection') a CRITICAL finding"
+  done
+}
+
 case_gate_all_reasons() {
   echo "==> --pr-gate: every reason is listed"
   new_gate_repo
@@ -1262,6 +1296,7 @@ lane g case_gate_pass case_gate_plan
 lane h case_gate_checks case_gate_report case_gate_all_reasons
 lane i case_gate_criteria case_gate_head
 lane j case_gate_findings
+lane k case_gate_templates
 wait
 
 for name in "${lanes[@]}"; do
