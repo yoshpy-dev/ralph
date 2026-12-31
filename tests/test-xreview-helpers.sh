@@ -208,7 +208,10 @@ FAKE_PATH="$FAKE_BIN:$PATH"
 TOOLS="$WORK_DIR/tools"
 mkdir -p "$TOOLS"
 for _tool in git mktemp cat sed grep rm; do
-  printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v "$_tool")" > "$TOOLS/$_tool"
+  # The rm on PATH can be a wrapper that runs the next rm on PATH, which would
+  # be this stand-in again: take the system's rm.
+  if [ "$_tool" = rm ]; then _tool_path="$(PATH=/usr/bin:/bin; command -v rm)"; else _tool_path="$(command -v "$_tool")"; fi
+  printf '#!/bin/sh\nexec "%s" "$@"\n' "$_tool_path" > "$TOOLS/$_tool"
   chmod +x "$TOOLS/$_tool"
 done
 

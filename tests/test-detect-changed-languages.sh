@@ -805,7 +805,10 @@ assert_calls "from a subdirectory, verify.base is read in the root" "$(root_call
 tools="$workdir/tools"
 mkdir -p "$tools"
 for tool in sh git mktemp sort sed find dirname rm cat grep; do
-  printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v "$tool")" > "$tools/$tool"
+  # The rm on PATH can be a wrapper that runs the next rm on PATH, which would
+  # be this stand-in again: take the system's rm.
+  if [ "$tool" = rm ]; then tool_path="$(PATH=/usr/bin:/bin; command -v rm)"; else tool_path="$(command -v "$tool")"; fi
+  printf '#!/bin/sh\nexec "%s" "$@"\n' "$tool_path" > "$tools/$tool"
   chmod +x "$tools/$tool"
 done
 if (PATH="$tools" && command -v ralph >/dev/null 2>&1); then
