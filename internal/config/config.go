@@ -117,11 +117,11 @@ type PlanVisualConfig struct {
 	// a "~/". Load refuses a value that is not "", "none", or an absolute
 	// path, and one with a control character (D3).
 	Browser string `toml:"browser"`
-	// Opener is the command `plan-visual.sh open` runs with the page's path as
-	// its argument. "", the default, runs open on macOS, else xdg-open when it
-	// is on PATH, and "none" opens nothing. It is run as one word, so Load
-	// refuses a value with white space or a control character, and one that
-	// starts with "-" (D3).
+	// Opener is the command `plan-visual.sh open` runs with the path of the file
+	// to open (/plan's page, or the PNG of /spec's figure) as its argument. "",
+	// the default, runs open on macOS, else xdg-open when it is on PATH, and
+	// "none" opens nothing. It is run as one word, so Load refuses a value with
+	// white space or a control character, and one that starts with "-" (D3).
 	Opener string `toml:"opener"`
 }
 

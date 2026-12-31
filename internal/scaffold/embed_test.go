@@ -73,6 +73,7 @@ var requiredTemplateScripts = []string{
 	"ensure-pr-title-prefix.sh",
 	"new-feature-plan.sh",
 	"plan-visual.sh",
+	"drawio-figures.sh",
 	"codex-check.sh",
 	"ralph-config.sh",
 	"ralph-worktree.sh",

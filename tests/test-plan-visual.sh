@@ -635,6 +635,16 @@ lint_case quoted-gt "$_ov_gt" "$_pg_before" "$_pg_fold_open" "$_pg_details" "$_p
 assert_eq "a > inside a quoted value does not end the tag" 0 "$_rc"
 assert_empty_file "a > inside a quoted value prints no finding" "$_out"
 
+# Reading the last id gives two overviews (L1), the last class a figure that
+# is not easy (L6), and the last aria-label an empty one (L4).
+_easy2_twice='  <figure id="easy-2" id="overview" class="easy" class="words">
+    <h2>見出し</h2>
+    <svg viewBox="0 0 10 10" aria-label="図" aria-label=""><rect class="n-new"/></svg>
+  </figure>'
+lint_case attr-twice "$_pg_overview" "$_easy2_twice" "$_pg_before" "$_pg_fold_open" "$_pg_details" "$_pg_fold_close"
+assert_eq "the first of a repeated id, class, and aria-label wins (exit 0)" 0 "$_rc"
+assert_empty_file "a repeated id, class, and aria-label print no finding" "$_out"
+
 # awk would take a bare a=b.html operand for an assignment and read stdin.
 cp "$_good" "$_tmp/a=b.html"
 _saved_pwd="$(pwd)"
@@ -663,6 +673,10 @@ assert_eq "two id=overview exit 1" 1 "$_rc"
 assert_has_line "two id=overview are reported" 'page: L1: 2 elements have id="overview", expected 1' "$_out"
 assert_only_rule "two id=overview break only L1" L1 "$_out"
 
+lint_case l1-comment '  <!-- a > b <figure class="easy" id="overview"> -->' "$_pg_overview" "$_pg_easy2" "$_pg_before" "$_pg_fold_open" "$_pg_details" "$_pg_fold_close"
+assert_eq "a > inside a comment does not end it (exit 0)" 0 "$_rc"
+assert_empty_file "an id=overview after a > inside a comment prints no finding" "$_out"
+
 # The page layout before this rule: overview is not easy, no fold.
 _old_page='  <figure id="overview">
     <h2>全体図</h2>
@@ -672,6 +686,7 @@ _old_page='  <figure id="overview">
 lint_case old "$_old_page"
 assert_eq "old-format page exits 1" 1 "$_rc"
 assert_has_line "old-format page is reported under L1" 'overview: L1: the id="overview" figure lacks class easy' "$_out"
+assert_has_line "a page without an easy figure is reported under L2" 'page: L2: 0 easy figures (<figure class="easy">), expected 1 to 3' "$_out"
 
 # L2
 _easy3="$(printf '%s\n' "$_pg_easy2" | sed 's/id="easy-2"/id="easy-3"/')"
@@ -748,6 +763,39 @@ lint_case l3-split "$_pg_overview" "$_easy2_open" \
 assert_eq "separate <text> elements, a tspan with x or y, and <br> split words (exit 0)" 0 "$_rc"
 assert_empty_file "separate <text> elements, a tspan with x or y, and <br> print no finding" "$_out"
 
+# lint_words <name> <line>... — lint_case with the lines under the svg of
+# easy-2.
+lint_words() {
+  _words_name="$1"
+  shift
+  lint_case "$_words_name" "$_pg_overview" "$_easy2_open" '    </svg>' "$@" '  </figure>' "$_pg_before" "$_pg_fold_open" "$_pg_details" "$_pg_fold_close"
+}
+
+lint_words l3-inline-x '    <p>in<span x="1">/x</span> and</p>'
+assert_eq "a path split by a span with x exits 1" 1 "$_rc"
+assert_has_line "x on an inline tag other than tspan does not split a word" 'easy-2: L3: path-like text: in/x' "$_out"
+
+lint_words l3-repeat \
+  '    <p>internal/org を直す。internal/org を見る。</p>' \
+  '    <p><b class="mono">x</b> と <b class="mono">y</b></p>'
+assert_eq "a repeated path and a repeated class mono exit 1" 1 "$_rc"
+assert_has_line "a repeated path is reported" 'easy-2: L3: path-like text: internal/org' "$_out"
+assert_has_line "a repeated class mono is reported" 'easy-2: L3: class mono on <b>' "$_out"
+assert_eq "each repeated finding is printed once" 2 "$(wc -l < "$_out" | tr -d ' ')"
+
+# lint reads the page as it is written (diagrams.md, "What lint does not
+# check"): each of these pages shows internal/org or a <code> element in the
+# browser and passes.
+lint_words l3-reference '    <p>internal&#47;org と internal&#x2F;org と internal&sol;org</p>'
+assert_eq "a / written as a character reference is not decoded (exit 0)" 0 "$_rc"
+assert_empty_file "a / written as a character reference prints no finding" "$_out"
+lint_words l3-upper-case '    <p><CODE>x</CODE> と internal/<SPAN>org</SPAN></p>'
+assert_eq "tag names in upper case are not read (exit 0)" 0 "$_rc"
+assert_empty_file "tag names in upper case print no finding" "$_out"
+lint_words l3-comment '    <p>internal/<!-- c -->org</p>'
+assert_eq "a comment splits a word (exit 0)" 0 "$_rc"
+assert_empty_file "a word split by a comment prints no finding" "$_out"
+
 # L4
 _easy2_l4='  <figure class="easy" id="easy-2">
     <h3>見出しが h3</h3>
@@ -773,11 +821,134 @@ lint_case l4-blank "$_pg_overview" "$_easy2_blank" "$_pg_before" "$_pg_fold_open
 assert_eq "an aria-label of spaces only exits 1" 1 "$_rc"
 assert_only_rule "an aria-label of spaces only breaks only L4" L4 "$_out"
 
+_easy2_aria_elsewhere='  <figure class="easy" id="easy-2" aria-label="書く">
+    <h2>決まりは機械で確かめる</h2>
+    <svg viewBox="0 0 1080 180" role="img"><g aria-label="確かめる"><rect class="n-new"/></g></svg>
+  </figure>'
+lint_case l4-aria-elsewhere "$_pg_overview" "$_easy2_aria_elsewhere" "$_pg_before" "$_pg_fold_open" "$_pg_details" "$_pg_fold_close"
+assert_eq "an aria-label on the figure and on a group, not on the svg, exits 1" 1 "$_rc"
+assert_has_line "an aria-label on a tag other than svg does not count" 'easy-2: L4: no <svg> with a non-empty aria-label' "$_out"
+assert_only_rule "an aria-label on a tag other than svg breaks only L4" L4 "$_out"
+
+# L4 in figures exported by draw.io, where a box is a cell whose id starts
+# with n-.
+
+# drawio_label <text> — the label of a cell as draw.io writes it: HTML, then
+# the same words as SVG text.
+drawio_label() {
+  printf '%s' "<g><g><switch><foreignObject style=\"overflow: visible; text-align: left;\" pointer-events=\"none\" width=\"100%\" height=\"100%\"><div xmlns=\"http://www.w3.org/1999/xhtml\" style=\"display: flex; width: 1px;\"><div style=\"font-size: 0; color: #6b7280; \"><div style=\"display: inline-block; font-size: 17px; \">$1</div></div></div></foreignObject><text x=\"22\" y=\"93\" fill=\"#6b7280\">ラベル</text></switch></g></g>"
+}
+
+# drawio_cells <id>... — one group per cell, as draw.io writes them.
+drawio_cells() {
+  for _cell_id in "$@"; do
+    printf '%s' "<g data-cell-id=\"$_cell_id\"><g><rect x=\"20\" y=\"72\" width=\"60\" height=\"32\" fill=\"none\" pointer-events=\"all\"/></g>$(drawio_label ラベル)</g>"
+  done
+}
+
+# drawio_figure <figure start tag> <cells>... — a figure whose <svg> is a
+# draw.io export: the cells sit in the groups of the cells 0 and 1, after the
+# frame.
+drawio_figure() {
+  printf '%s\n' "  $1" '    <h2>決まりは機械で確かめる</h2>'
+  shift
+  printf '%s' '    <svg role="img" aria-label="書く、確かめる、見せる" xmlns="http://www.w3.org/2000/svg" style="background: transparent; color-scheme: light;" version="1.1" width="1081px" height="331px" viewBox="0 0 1081 331"><defs/><g><g data-cell-id="0"><g data-cell-id="1"><g data-cell-id="frame"><g><rect x="0" y="0" width="1080" height="330" fill="none" stroke="none"/></g></g>'
+  printf '%s' "$@"
+  printf '%s\n' '</g></g></g></svg>' '  </figure>'
+}
+
+# lint_drawio <name> <cells>... — lint_case with easy-2 drawn by draw.io.
+lint_drawio() {
+  _drawio_name="$1"
+  shift
+  lint_case "$_drawio_name" "$_pg_overview" "$(drawio_figure '<figure class="easy" id="easy-2">' "$@")" "$_pg_before" "$_pg_fold_open" "$_pg_details" "$_pg_fold_close"
+}
+
+# assert_only_line <desc> <exact line> <file> — the file is that one line.
+assert_only_line() {
+  assert_eq "$1" "$2" "$(cat "$3")"
+}
+
+_no_box='no box: a draw.io figure names its boxes n-new-*, n-old-*, or n-fail-*'
+_cells4="$(drawio_cells row-today n-old-a n-old-b line-today n-new-a n-new-b)"
+_cells5="$_cells4$(drawio_cells n-fail-a)"
+
+lint_drawio l4-drawio-5 "$_cells5"
+assert_eq "a draw.io figure with 5 n-* cells exits 0" 0 "$_rc"
+assert_empty_file "a draw.io figure with 5 n-* cells prints no finding" "$_out"
+assert_empty_file "a draw.io figure prints nothing on stderr" "$_err"
+
+lint_drawio l4-drawio-6 "$_cells5" "$(drawio_cells n-new-c)"
+assert_eq "a draw.io figure with 6 n-* cells exits 1" 1 "$_rc"
+assert_only_line "6 n-* cells are the one finding" 'easy-2: L4: 6 boxes (cell id n-*), at most 5' "$_out"
+
+lint_drawio l4-drawio-single-quote "$_cells5" "<g data-cell-id='n-old-c'></g>"
+assert_eq "a sixth n-* cell in single quotes exits 1" 1 "$_rc"
+assert_only_line "a cell id in single quotes counts" 'easy-2: L4: 6 boxes (cell id n-*), at most 5' "$_out"
+
+lint_drawio l4-drawio-0 "$(drawio_cells row-today call-save)"
+assert_eq "a draw.io figure without an n-* cell exits 1" 1 "$_rc"
+assert_only_line "a draw.io figure without an n-* cell is the one finding" "easy-2: L4: $_no_box" "$_out"
+
+lint_drawio l4-drawio-not-boxes "$_cells5" "$(drawio_cells run-n-1 n new-a area-n-new)"
+assert_eq "ids that do not start with n- are not boxes (exit 0)" 0 "$_rc"
+assert_empty_file "ids that do not start with n- print no finding" "$_out"
+lint_drawio l4-drawio-only-not-boxes "$(drawio_cells run-n-1 n)"
+assert_only_line "ids that do not start with n- leave the figure without a box" "easy-2: L4: $_no_box" "$_out"
+
+lint_drawio l4-drawio-repeat "$_cells5" "$(drawio_cells n-new-a n-old-a)"
+assert_eq "a cell id drawn again is one box (exit 0)" 0 "$_rc"
+assert_empty_file "a cell id drawn again prints no finding" "$_out"
+
+lint_drawio l4-drawio-class "$_cells4" '<g class="n-new" data-cell-id="n-new-c"></g>'
+assert_eq "a tag with an n-* class and an n-* cell id is one box (exit 0)" 0 "$_rc"
+assert_empty_file "a tag with an n-* class and an n-* cell id prints no finding" "$_out"
+
+lint_drawio l4-drawio-attr-twice "$_cells5" '<g data-cell-id="line-b" data-cell-id="n-new-c"></g>'
+assert_eq "the first of a repeated data-cell-id wins (exit 0)" 0 "$_rc"
+assert_empty_file "the first of a repeated data-cell-id prints no finding" "$_out"
+
+# One figure's count does not reach the next one: inline SVG beside draw.io,
+# and the same cell ids in two draw.io figures.
+_easy2_6='  <figure class="easy" id="easy-2">
+    <h2>決まりは機械で確かめる</h2>
+    <svg viewBox="0 0 1080 180" role="img" aria-label="書く">
+      <rect class="n-old"/><rect class="n-old"/><rect class="n-new"/><rect class="n-new"/><rect class="n-fail"/><rect class="n-fail"/>
+    </svg>
+  </figure>'
+_ov_drawio="$(drawio_figure '<figure class="easy" id="overview">' "$_cells5")"
+lint_case l4-drawio-then-inline "$_ov_drawio" "$_easy2_6" "$_pg_before" "$_pg_fold_open" "$_pg_details" "$_pg_fold_close"
+assert_only_line "an inline figure after a draw.io one keeps its own count and wording" 'easy-2: L4: 6 boxes (class n-*), at most 5' "$_out"
+lint_case l4-drawio-same-ids "$_ov_drawio" "$(drawio_figure '<figure class="easy" id="easy-2">' "$_cells5" "$(drawio_cells n-new-c)")" "$_pg_before" "$_pg_fold_open" "$_pg_details" "$_pg_fold_close"
+assert_only_line "the same cell ids in two figures count in both" 'easy-2: L4: 6 boxes (cell id n-*), at most 5' "$_out"
+
+_easy2_nobox="$(printf '%s\n' "$_pg_easy2" | sed '/<rect class="n-old"\/>/d')"
+lint_case l4-inline-0 "$_ov_drawio" "$_easy2_nobox" "$_pg_before" "$_pg_fold_open" "$_pg_details" "$_pg_fold_close"
+assert_eq "the no-box fixture really has no n-* class" 0 "$(grep -c 'class="n-' "$_case_page" || true)"
+assert_eq "an inline figure without a box exits 0, also after a draw.io one" 0 "$_rc"
+assert_empty_file "an inline figure without a box prints no finding" "$_out"
+
+lint_case l4-drawio-fold "$_pg_overview" "$_pg_easy2" "$_pg_before" "$_pg_fold_open" \
+  "$(drawio_figure '<figure id="detail-overview">' "$_cells5" "$(drawio_cells n-new-c)")" \
+  "$(drawio_figure '<figure id="detail-2">' "$(drawio_cells scripts-a scripts-b)")" "$_pg_fold_close"
+assert_eq "draw.io figures in the fold have no box rule (6 n-* cells in one, none in the other: exit 0)" 0 "$_rc"
+assert_empty_file "draw.io figures in the fold print no finding" "$_out"
+
+# L3 reads the label that draw.io writes as HTML.
+lint_drawio l3-drawio "$_cells5" "<g data-cell-id=\"note\">$(drawio_label 'internal/org を直す')</g>"
+assert_eq "a path in a draw.io label exits 1" 1 "$_rc"
+assert_only_line "a path in the HTML of a draw.io label is reported" 'easy-2: L3: path-like text: internal/org' "$_out"
+
 # L5
 lint_case l5-missing "$_pg_overview" "$_pg_easy2" "$_pg_fold_open" "$_pg_details" "$_pg_fold_close"
 assert_eq "no before section exits 1" 1 "$_rc"
 assert_has_line "no before section is reported" 'page: L5: no <section class="before">' "$_out"
 assert_only_rule "no before section breaks only L5" L5 "$_out"
+
+lint_case l5-two "$_pg_overview" "$_pg_easy2" "$_pg_before" "$_pg_before" "$_pg_fold_open" "$_pg_details" "$_pg_fold_close"
+assert_eq "two before sections exit 1" 1 "$_rc"
+assert_has_line "two before sections are reported" 'page: L5: 2 <section class="before"> elements, expected 1' "$_out"
+assert_only_rule "two before sections break only L5" L5 "$_out"
 
 lint_case l5-fold "$_pg_overview" "$_pg_easy2" "$_pg_fold_open" "$_pg_before" "$_pg_details" "$_pg_fold_close"
 assert_eq "a before section inside the fold exits 1" 1 "$_rc"
@@ -886,6 +1057,27 @@ assert_contains "lint of a missing file names it on stderr" "missing.html" "$_er
 assert_empty_file "lint of a missing file prints no finding" "$_out"
 run_pv "$PLAN_VISUAL" lint "$_tmp"
 assert_eq "lint of a directory exits 1" 1 "$_rc"
+assert_contains "lint of a directory is refused before it is read" "html file not found or not readable: $_tmp" "$_err"
+assert_empty_file "lint of a directory prints no finding" "$_out"
+
+mkdir -p "$_tmp/path-failing-awk"
+printf '#!/bin/sh\nexit 2\n' > "$_tmp/path-failing-awk/awk"
+chmod +x "$_tmp/path-failing-awk/awk"
+run_pv env PATH="$_tmp/path-failing-awk:$PATH" "$PLAN_VISUAL" lint "$_good"
+assert_eq "lint with a failing awk exits 1" 1 "$_rc"
+assert_contains "lint with a failing awk says so on stderr" "lint failed: awk exited 2" "$_err"
+assert_empty_file "lint with a failing awk prints no finding" "$_out"
+
+# The copy that ralph init ships, on pages that pass and on pages that break
+# each rule: <case>:<exit code>.
+for _case in good:0 l4-drawio-5:0 l1-missing:1 l2-four:1 l3:1 l4:1 l4-drawio-6:1 l5-missing:1 l6-nofold:1; do
+  _page="$_tmp/lint-${_case%:*}.html"
+  run_pv "$PLAN_VISUAL" lint "$_page"
+  cp "$_out" "$_tmp/root-findings"
+  run_pv "$PROJECT_ROOT/templates/base/scripts/plan-visual.sh" lint "$_page"
+  assert_eq "templates/base plan-visual.sh exits ${_case#*:} on the page ${_case%:*}" "${_case#*:}" "$_rc"
+  assert_same_bytes "templates/base plan-visual.sh prints the same findings on the page ${_case%:*}" "$_tmp/root-findings" "$_out"
+done
 assert_eq "lint does not run ralph" "" "$(fake_ralph_calls "$_fake")"
 
 printf '==> digest\n'

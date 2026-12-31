@@ -2,7 +2,10 @@
 <!--
   Visual review page skeleton for /plan. Rules: diagrams.md (same directory).
   Copy to .harness/state/plan-visual/<slug>.html, replace every __PLACEHOLDER__,
-  and replace the example figures. Keep the page self-contained: inline CSS and
+  and replace the example figures: scripts/drawio-figures.sh embed puts a
+  draw.io figure in the place of the example <svg>. The examples also show how
+  to draw a figure as inline SVG when draw.io does not work (diagrams.md,
+  "Drawing the figures"). Keep the page self-contained: inline CSS and
   inline SVG only (no external scripts, fonts, images, or CDNs). Escape & < >
   in page text as &amp; &lt; &gt;: a raw <slug> is parsed as a tag.
   Order: header, easy figures (overview first), the "Before you approve" box,
@@ -94,8 +97,9 @@
   .sw.mod { background: var(--orange-bg); border: 2px solid var(--orange); }
   .sw.keep { background: var(--card); border: 1.5px solid var(--line); }
   .sw.del { background: var(--card); border: 1.5px dashed var(--muted); color: var(--muted); font-size: 11px; line-height: 11px; text-align: center; }
-  .sw.copy, .sw.uses { width: 26px; height: 0; border-radius: 0; border-top: 2px dashed var(--muted); }
+  .sw.copy, .sw.uses, .sw.edge-add, .sw.edge-del { width: 26px; height: 0; border-radius: 0; border-top: 2px dashed var(--muted); }
   .sw.uses { border-top-color: var(--blue); }
+  .sw.edge-add { border-top: 2px solid var(--blue); }
   .pill { background: var(--blue); color: #fff; font-size: 11px; font-weight: 700; font-style: normal; line-height: 17px; padding: 0 8px; border-radius: 999px; }
   figure { margin: 0 0 40px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px 20px 16px; }
   figure h3 { margin: 0 0 2px; font-size: 18px; }
@@ -118,6 +122,8 @@
   figure svg .edge { fill: none; stroke: var(--ink); stroke-width: 1.5; }
   figure svg .edge.copy { stroke: var(--muted); stroke-dasharray: 4 4; }
   figure svg .edge.uses { stroke: var(--blue); stroke-dasharray: 4 4; }
+  figure svg .edge.add { fill: none; stroke: var(--blue); stroke-width: 2; }
+  figure svg .edge.del { fill: none; stroke: var(--muted); stroke-dasharray: 5 4; }
   figure svg .arrowhead { fill: var(--ink); }
   figure svg .arrowhead.blue { fill: var(--blue); }
   figure svg .arrowhead.muted { fill: var(--muted); }
@@ -198,8 +204,9 @@
   </figure>
 
   <!-- Easy figures 2 and 3 (optional, at most 3 easy figures in all) go here:
-       the same parts as figure 1, with id="easy-<topic>", their own <defs>, and
-       markers prefixed e2-, e3-. -->
+       the same parts as figure 1 (an <svg> for embed to replace included), with
+       id="easy-<topic>". As inline SVG, each has its own <defs>, with markers
+       prefixed e2-, e3-. -->
 
   <!-- Before you approve: always present, outside the fold, in plain words.
        Approving starts: the slices. What to watch: what the approver should
@@ -257,6 +264,8 @@
         <span><i class="sw del">✕</i>Removed</span>
         <span><i class="sw copy"></i>Copy / generated</span>
         <span><i class="sw uses"></i>Uses this part</span>
+        <span><i class="sw edge-add"></i>Added line</span>
+        <span><i class="sw edge-del"></i>Removed line ✕</span>
         <span><i class="pill">S1</i>Slice</span>
       </div>
     </div>
@@ -300,7 +309,7 @@
 
     <!-- Detail figures: one per question about the mechanism (at most 4 after
          the detail overview). Pick the type from diagrams.md; rename the id to
-         detail-<topic>, and give each figure its own <defs> with markers
+         detail-<topic>. As inline SVG, each has its own <defs>, with markers
          prefixed by that id. -->
     <figure id="detail-1">
       <h3>Detail 2 · __DETAIL_TITLE__</h3>

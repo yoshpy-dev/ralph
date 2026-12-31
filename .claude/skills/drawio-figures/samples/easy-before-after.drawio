@@ -1,0 +1,46 @@
+<mxGraphModel>
+  <root>
+    <mxCell id="0"/>
+    <mxCell id="1" parent="0"/>
+    <mxCell id="frame" style="rounded=0;fillColor=none;strokeColor=none;" vertex="1" parent="1">
+      <mxGeometry width="1080" height="330" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="row-today" value="Today" style="text;html=1;align=left;verticalAlign=middle;fontSize=17;fontStyle=1;fontColor=#6b7280;" vertex="1" parent="1">
+      <mxGeometry x="20" y="72" width="80" height="32" as="geometry"/>
+    </mxCell>
+    <mxCell id="you-today" style="shape=actor;html=1;fillColor=#1d2433;strokeColor=none;" vertex="1" parent="1">
+      <mxGeometry x="118" y="66" width="34" height="44" as="geometry"/>
+    </mxCell>
+    <mxCell id="n-old-write" value="You write a note with no network&lt;br&gt;&lt;font style='font-size: 14px' color='#6b7280'&gt;the phone shows it but does not save it&lt;/font&gt;" style="rounded=1;absoluteArcSize=1;arcSize=24;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#c9c4b8;strokeWidth=1.5;fontColor=#1d2433;fontSize=18;align=left;spacingLeft=20;spacingRight=12;" vertex="1" parent="1">
+      <mxGeometry x="180" y="40" width="400" height="96" as="geometry"/>
+    </mxCell>
+    <mxCell id="n-old-lost" value="The note is gone when you close it&lt;br&gt;&lt;font style='font-size: 14px' color='#6b7280'&gt;you write it again later&lt;/font&gt;" style="rounded=1;absoluteArcSize=1;arcSize=24;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#c9c4b8;strokeWidth=1.5;fontColor=#1d2433;fontSize=18;align=left;spacingLeft=20;spacingRight=12;" vertex="1" parent="1">
+      <mxGeometry x="650" y="40" width="410" height="96" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="rule" style="line;html=1;strokeColor=#c9c4b8;strokeWidth=1;fillColor=none;" vertex="1" parent="1">
+      <mxGeometry x="20" y="163" width="1040" height="10" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="row-after" value="After" style="text;html=1;align=left;verticalAlign=middle;fontSize=17;fontStyle=1;fontColor=#1f5fbf;" vertex="1" parent="1">
+      <mxGeometry x="20" y="232" width="80" height="32" as="geometry"/>
+    </mxCell>
+    <mxCell id="you-after" style="shape=actor;html=1;fillColor=#1d2433;strokeColor=none;" vertex="1" parent="1">
+      <mxGeometry x="118" y="226" width="34" height="44" as="geometry"/>
+    </mxCell>
+    <mxCell id="n-new-write" value="You write a note with no network&lt;br&gt;&lt;font style='font-size: 14px' color='#6b7280'&gt;the phone saves it at once&lt;/font&gt;" style="rounded=1;absoluteArcSize=1;arcSize=24;whiteSpace=wrap;html=1;fillColor=#e6eefb;strokeColor=#1f5fbf;strokeWidth=2;fontColor=#1d2433;fontSize=18;align=left;spacingLeft=20;spacingRight=12;" vertex="1" parent="1">
+      <mxGeometry x="180" y="200" width="400" height="96" as="geometry"/>
+    </mxCell>
+    <mxCell id="n-new-reach" value="The note reaches your other devices&lt;br&gt;&lt;font style='font-size: 14px' color='#6b7280'&gt;sent when the network is back&lt;/font&gt;" style="rounded=1;absoluteArcSize=1;arcSize=24;whiteSpace=wrap;html=1;fillColor=#e6eefb;strokeColor=#1f5fbf;strokeWidth=2;fontColor=#1d2433;fontSize=18;align=left;spacingLeft=20;spacingRight=12;" vertex="1" parent="1">
+      <mxGeometry x="650" y="200" width="410" height="96" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="line-today" style="endArrow=block;endFill=1;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#1d2433;strokeWidth=2;fontSize=14;fontColor=#1d2433;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="n-old-write" target="n-old-lost">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+    <mxCell id="line-after" style="endArrow=block;endFill=1;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#1d2433;strokeWidth=2;fontSize=14;fontColor=#1d2433;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="n-new-write" target="n-new-reach">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+  </root>
+</mxGraphModel>

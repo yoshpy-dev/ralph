@@ -58,6 +58,10 @@ $implement  # resumes the task worktree, implements, runs the post-impl pipeline
 cannot read the page screenshot, the self-check of the page is skipped and noted
 in the plan's `## Visual review` section.
 
+draw.io aborts inside the Codex sandbox (exit code 134 in the ralph
+repository's probe), so there `$plan` draws the figures of its page as inline
+SVG, and `$spec` leaves its figure out and says why.
+
 After `$implement` completes implementation, the standard pipeline runs
 `self-review → verify → test → sync-docs` through Codex custom agents,
 then runs `$cross-review` and `$pr` inline. Invoke individual phase skills

@@ -42,7 +42,9 @@ images, or CDNs.
 
 Escape `&`, `<`, and `>` in all page text, including SVG `<text>`: write
 `&amp;`, `&lt;`, and `&gt;` (e.g. `plan-visual/&lt;slug&gt;.html`). A raw
-`<slug>` is parsed as a tag, and the rest of the label silently disappears.
+`<slug>` is parsed as a tag, and the rest of the label silently disappears. A
+label in a draw.io figure needs `<` and `>` escaped twice; follow the table
+under "Writing the XML" in [drawio-figures](../drawio-figures/SKILL.md).
 
 Order:
 
@@ -65,6 +67,47 @@ figure. A target inside the closed fold opens it (Chrome), so
 `<page>#detail-overview` shows that figure alone. Attribute values may use
 either quote style. Write page text in the user's language.
 
+## Drawing the figures
+
+This file says what a figure shows. The
+[drawio-figures](../drawio-figures/SKILL.md) skill says how to draw it: draw
+every figure of the page in draw.io with that skill, and put it in the page
+with `embed`.
+
+- The source of a figure is
+  `.harness/state/plan-visual/<slug>/<figure-id>.drawio` (gitignored), where
+  `<slug>` is the file name of the page without `.html`. Put it in the page
+  with:
+  ```sh
+  scripts/drawio-figures.sh embed <page> <figure-id> .harness/state/plan-visual/<slug>/<figure-id>.drawio --label '<text>'
+  ```
+- To change a figure, edit its `.drawio` and run `embed` again. Never edit the
+  `<svg>` that draw.io wrote.
+- When draw.io does not work, draw every figure of the page as inline SVG
+  instead, with the classes of the example figures in the template. Do not mix
+  the two kinds on one page. "When draw.io does not work" in the skill tells
+  this case from a mistake in the figure by the exit code of `embed`, and says
+  what to do with the `.drawio` files already written. Do the same in a
+  worktree made before `scripts/drawio-figures.sh` existed.
+
+### Inline SVG only
+
+These rules are for a figure drawn as inline SVG; a draw.io figure takes its
+styles from the skill. Every other rule in this file holds for both kinds.
+
+- Set colors through the template's classes. A class rule overrides a `fill`
+  or `stroke` attribute on the same element.
+- Element ids are page-wide, so give each SVG its own `<defs>` and prefix its
+  marker and icon ids: with the figure number in an easy figure (`e1-arrow`,
+  `e1-person`), with the figure id in a detail figure (`do-arrow`). Figures
+  then never depend on one another.
+- Easy figures 2 and 3 use the same classes as figure 1, including `t-row` for
+  a row label (`t-row now` for the row after this plan) and `rule` for the line
+  between rows.
+- The `viewBox` is as wide as the figure width in the budget tables below.
+- A label that sits on a line gets a background rect (`class="label-bg"`)
+  behind it.
+
 ## Easy figures
 
 One to three per page, each answering one question the approver has.
@@ -78,11 +121,12 @@ One to three per page, each answering one question the approver has.
    appear (`/director`, `ralph org stop --all`).
 3. A term the reader cannot avoid gets a one-line meaning in
    `<p class="words">` under the figure, the first time it appears.
-4. At most 5 boxes (`n-*` classes): `n-new` is what is added for the reader,
-   `n-old` is what stays, `n-fail` (dashed) is what happens on failure. An
-   `area` panel behind related boxes is not a box. One arrow kind (`line`);
-   `line off` with a ✕ (`t-no`) for what does not happen, and a ✓ (`t-ok`)
-   on the line it is set against. No legend.
+4. At most 5 boxes (`n-*` classes; in draw.io, cell ids with the same prefix,
+   such as `n-new-save`): `n-new` is what is added for the reader, `n-old` is
+   what stays, `n-fail` (dashed) is what happens on failure. An `area` panel
+   behind related boxes is not a box. One arrow kind (`line`); `line off` with
+   a ✕ (`t-no`) for what does not happen, and a ✓ (`t-ok`) on the line it is
+   set against. No legend.
 5. Default form: before → after in two rows (今 / これから). Other forms: one
    flow with a failure branch; one action that reaches the right target and
    not the wrong one.
@@ -93,18 +137,14 @@ One to three per page, each answering one question the approver has.
 
 | Item | Budget |
 |------|--------|
-| SVG `viewBox` width | 1080; choose the height to fit |
+| Figure width (the `frame` cell in draw.io) | 1080; choose the height to fit |
 | Box label | 18px. Text width = full-width characters × 18 + half-width characters × 0.55 × 18 |
 | Sub line (`t-sub`) | 14px |
 | Box width | ≥ text width + 24px |
 | Gap between boxes | ≥ 30px |
 
-Give each figure its own `<defs>`, with marker and icon ids prefixed by the
-figure number (`e1-arrow`, `e1-person`).
-
-Figures 2 and 3 use the same classes as figure 1, including `no` for the
-round number in the `<h2>`, `t-row` for a row label (`t-row now` for the row
-after this plan), and `rule` for the line between rows.
+Figures 2 and 3 have the same parts as figure 1, including the round number in
+the `<h2>` (`<span class="no">`).
 
 ## Before you approve
 
@@ -146,7 +186,7 @@ The box (承認の前に) has three columns, in plain words:
 
 Use color for meaning, not decoration. Always include the legend in the fold.
 
-| Meaning | Look | Template class |
+| Meaning | Look | Template class, and role in [style.md](../drawio-figures/style.md) |
 |---------|------|----------------|
 | Added | blue fill, blue border | `node add` |
 | Changed | orange fill, orange border | `node mod` |
@@ -155,27 +195,26 @@ Use color for meaning, not decoration. Always include the legend in the fold.
 | Copy, generated mirror | gray dashed line | `edge copy` |
 | "Uses this part" | blue dashed line | `edge uses` |
 | Call, data flow, order | solid dark line with an arrowhead | `edge` |
+| Added line | solid blue line with an arrowhead | `edge add` |
+| Removed line | gray dashed line, label starting with ✕ | `edge del` |
 | Slice badge | filled blue pill with white `S1` | `badge` + `badge-text` |
 | Area / group | light beige panel behind related nodes | `group` |
 
-- Set colors through these classes. A class rule overrides a `fill` or
-  `stroke` attribute on the same element.
-- Element ids are page-wide: give each SVG its own `<defs>` with markers
-  prefixed by the figure id (`do-arrow`), so figures never depend on one
-  another.
+Use `edge add` and `edge del` only where the line itself changes (a new
+transition, a dependency that goes away). A line between added nodes is still
+`edge`.
 
 ### Layout budgets
 
 | Item | Budget |
 |------|--------|
-| SVG `viewBox` width | 1080 (the page scales it to the column); choose the height to fit |
+| Figure width (the `frame` cell in draw.io) | 1080 (the page scales it to the column); choose the height to fit |
 | Text size | ≥ 12px for labels and captions; badge text and small symbols (such as ✕) may be 11px; node labels 13–14px |
 | Node width | ≥ text width + 24px. Text width = full-width characters × font size + half-width characters × 0.55 × font size (0.6 in the mono font) |
 | Nodes per figure | ≤ 10 (groups and badges do not count) |
 | Gap between nodes | ≥ 16px |
 
-- Never let a line run through a label. Put a background rect
-  (`class="label-bg"`) behind a label that sits on a line.
+- Never let a line run through a label.
 - Avoid crossing lines; reorder nodes before adding bends.
 - Put badges where no arrow lands (e.g. a node's top-right corner when arrows
   enter from the left).
@@ -216,7 +255,8 @@ Use color for meaning, not decoration. Always include the legend in the fold.
    own PNGs. If a fold figure's PNG comes out blank, add `open` to the
    `<details>` while shooting it, then remove it.
 3. Read every PNG. Fix overlapping text, clipped or cramped labels, lines
-   through labels, and arrows that miss their target.
+   through labels, and arrows that miss their target. Fix a draw.io figure in
+   its `.drawio` and `embed` it again.
 4. Repeat until every PNG is clean.
 
 What `lint` checks, from the HTML text alone:
@@ -233,8 +273,10 @@ What `lint` checks, from the HTML text alone:
   `small`, `sub`, and `sup` do not split a word, so
   `internal/<tspan>org</tspan>` is still a path; to break a line, use a
   `tspan` with `x` or `y`, a separate `<text>`, or `<br>`
-- L4: in each easy figure, at most 5 `n-*` boxes, an `<h2>`, and an `<svg>`
-  with a non-empty `aria-label`
+- L4: in each easy figure, at most 5 boxes, an `<h2>`, and an `<svg>` with a
+  non-empty `aria-label`. A box is a tag with an `n-*` class. In a draw.io
+  figure (any tag has a `data-cell-id`) it is also a cell whose id starts with
+  `n-`, each id counted once, and a figure with no box at all is a finding
 - L5: one `<section class="before">`, outside the fold
 - L6: one fold (`<details class="deep">`) holding `id="detail-overview"`
   and every figure that is not easy; a figure that starts inside another
@@ -242,7 +284,10 @@ What `lint` checks, from the HTML text alone:
 
 What `lint` does not check: whether a heading is a sentence, CamelCase
 function names, whether boxes say only what the plan says, readability, and
-overlaps. Reading the PNGs covers those.
+overlaps. It also does not decode a character reference (`internal&#47;org`),
+read a tag name in upper case (`<CODE>`), or join a word across a comment
+(`internal/<!-- -->org`), since neither the template nor draw.io writes text
+that way. Reading the PNGs covers those.
 
 Skip the shots and the PNG reading, and say so in the plan's
 `## Visual review` section, when:
