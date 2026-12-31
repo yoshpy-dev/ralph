@@ -226,3 +226,118 @@ Merge: R1 と R2 を直してから S3 へ進む。
 
 - スキルの実際の起動と答え(S3)、フルのテスト(gate の TASK)
 - S3 の C4 で許す道具は `Write` と 2 つのスクリプトだけで、`mktemp` と `cp` は計画の一覧にもルートの `.claude/settings.json` にもない。scratch のフォルダを持たない実行で `$(mktemp -d)` が断られると、スキルと関係なく図が描けないおそれがある。推測で、試していない
+
+# 3 回目のレビュー: S3 の 3 巡目の前の変更
+
+- 日付: 2027-01-01
+- TASK_ID: review-s1-fix3
+- 計画: 同じファイル(4 回目の承認。digest `e31f05d5f91a` は `plan-visual.sh digest` の値と一致)
+- 範囲: `git diff e718c7c1..9cce8d18 -- . ':!docs/plans'`(前のレビューの HEAD は `bc8b0860`)
+- HEAD: `9cce8d18e5842f616c1aed398a7a41e67ed3dd4a`
+- BASE: `f1d9bd12c8654ade19849a2a4ba961012d2c844a`
+
+## 結論
+
+ゲートは通り、R1 と R2 は直っています。変更は計画の「人が決めたこと」「SKILL.md に書くこと」「Test plan」と合っています。CRITICAL、HIGH、MEDIUM はありません。
+
+3 巡目の前に直すことを勧めるのは、`SKILL.md` の LOW 2 件(N1、N2)です。どちらも表の 1 マスの直しで、計画の文は変わりません。Codex の「started by a question」は、そのまま残してよいと判断しました。`allowed-tools` の検査を入れ替えたことで、守りは弱くなっていません。
+
+Merge: N1 と N2 を直してから 3 巡目へ進む。
+
+| コマンド | 結果 |
+|---|---|
+| `./scripts/run-static-verify.sh` | pass(exit 0)。`docs/evidence/verify-2026-12-31-162849.log` |
+
+## 3 巡目の前に直すもの
+
+**N1(LOW). 断られたときの直し方が、断られる形と合っていない**(`.claude/skills/explain/SKILL.md:159`)
+
+`9cce8d18` は「no variable, no loop, and no complex search pattern」の形にするよう書いています。Claude Code 2.1.358(haiku、`-p`、既定の権限、許可のルールなし、hook は無効)で測ると、断られる理由の多くは、検索の式ではなくオプションの書き方でした。
+
+| 形 | 断られた | 通った |
+|---|---|---|
+| オプションと値の間 | `git grep -A45 …`、`git grep -n -A5 …`、`git log -S'gate.lock'`、`git log -n3` | `git grep -A 5 …`、`git log -S 'gate.lock'`、`git log -n 3` |
+| `git log` の `-i` と `-L` | `git log -i --grep='gate lock'`、`git log -L 1,5:README.md` | `git log --grep='gate lock'`、`git grep -in 'gate lock'` |
+| 検索の式 | 波かっこのある式(`'a{2,3}'`、`'^func .*Lock\(.*\) .*\{$'`) | 「または」や先読みのある式(`'(gate\|regate\|manifest)\.lock'`、`-P 'gate(?=\.lock)'`) |
+| 変数 | `for c in …; do git show … $c; done` | `git log --oneline -3 \| cat` |
+
+いまの文のとおりに直すと、`git grep -A45 waitGateLock` は式がもう簡単なので、直す所が見つかりません。2 巡目のモデルは自分で別の形を見つけたので、影響は小さいと見ています。3 巡目のあとに直すと一巡がやり直しになるので、いま直すことを勧めます。
+
+- 直し方: 「when a git command is refused, read again with a plainer one: a single command with no variable and no loop, fewer options, a space between an option and its value (`-A 5`, not `-A5`), and no braces in the search pattern」
+
+**N2(LOW). 行へのコメントを読む `gh api` は、30 件で黙って切れる**(`SKILL.md:73`)
+
+公開の PR(cli/cli の #13807)には行へのコメントが 42 件あります。いまのコマンドが返したのは 30 件で、続きがあるという表示はありませんでした。`--paginate` を付けると 42 件です。理由が残りの 12 件にあると、すべて読んだと思って「記録がない」と答えてしまいます。R2 で私が出した案に `--paginate` が抜けていました。
+
+- 直し方: `gh api --paginate 'repos/{owner}/{repo}/pulls/<number>/comments'` にする。`Bash(gh api:*)` を許した実行で、確認なしに動くことを見た
+
+## Codex の「started by a question」は残してよい
+
+`SKILL.md:156` は、直さずに残すことを勧めます。
+
+- このマスは、起動のしかたを並べています。Codex は既定の設定でも 6 回のうち 2 回は質問から起動したので、起動のしかたとしては今も正しい文です
+- この表を読むのは、スキルが起動したあとのモデルです。ここを直しても、起動する回数は変わりません
+- 確実に起動しないことは、利用者が読む README に書いてあります。人が決めた書き場所も、記録、PR、README の 3 つです
+- いま制限を書くと、#388 が入ったあとにまた `SKILL.md` を直し、一巡をやり直すことになります
+
+#388 が入ると、README の「Codex does not always start it on its own」のほうを見直すことになります。#388 の側の作業に入れておくと、忘れずに済みます。
+
+description も、#388 のために直す必要はありません。#388 の測定では、スキルが多い環境で渡る説明文の中央値は 229 文字でした。`explain` の先頭の 229 文字には「how code in this repository works and how it came to be that way」が入っています。質問の例(280 文字目あたりから)は切れますが、何のスキルかは伝わります。
+
+## 直さなくてよいもの(LOW)
+
+| 場所 | 気づき | 直さなくてよい理由 |
+|---|---|---|
+| `SKILL.md:159` | `gh api` もプロジェクトの設定が許しているが、確認なしで動くものの一覧にない | 計画が 4 つと決めている。読んだモデルが困ることはない |
+| `SKILL.md:73` | `gh pr list` と `gh issue list` も、既定では 30 件で切れる | 30 件に届くのは言葉が広すぎるときで、言葉を足して絞るのが先になる |
+| `SKILL.md:85` | 読めなかった理由の例に「コマンドが断られた」がない | 2 巡目の C2 と C4 は、断られた `gh api` を「読めなかった」と書けた |
+| 前の再レビューの 4 件 | 変わっていない | 前の理由のまま |
+
+## テストの守り
+
+弱くなっていません。前のテストは書き込む道具だけを落としましたが、いまは `allowed-tools` があるだけで、4 つの写しのどれでも落ちます。`9cce8d18` の clone に変異を入れて確かめました。
+
+| 変異 | 結果 |
+|---|---|
+| 変異なし | 通る |
+| `allowed-tools: Read`、`Bash(*)`、`[Bash, Write]`、YAML の複数行の一覧、1 つの写しだけに足す | 落ちる |
+| `disallowed-tools: Edit, Write`、`paths: src/**`、`context: fork`、`model: haiku` を足す | 通る |
+| 「Change nothing」の決まりの文を変える | 通る |
+
+次の 2 件は LOW です。直すのはテストだけなので、一巡のやり直しにはならず、3 巡目のあとでもかまいません。
+
+- **T1. 自動の起動を止めるキーが、ほかにもある**(`internal/scaffold/skill_explain_test.go:135-149`)。コメントは「each setting that would keep a CLI from starting the skill」と書いていますが、`disallowed-tools` と `paths` を見ていません。小さな一時リポジトリで試すと、`allowed-tools` と `disallowed-tools` のあるスキルは `Skill` の呼び出しが断られ、`paths` のあるスキルは一覧に出ませんでした。計画は frontmatter を「`name: explain` と `description` だけ」と決めています。キーがこの 2 つだけであることを確かめれば、どれも落とせます
+- **T2. 「Change nothing」の決まりが消えても、どのテストも落ちない**(同 `:194-206`)。読み取りだけに保つ手段は、いまは本文の決まりと S3 の比較の 2 つです。`KeepsTheRulesAnAnswerIsCheckedBy` の一覧に `"- **Change nothing.** "` を足せば守れます。計画の Test plan にはないので、足すかどうかは任せます
+
+## 試行の記録
+
+書き方に問題はありません。ホームディレクトリのパスとメールアドレスはなく、書いてある 2 つのハッシュ(`8b6357ac`、`62701fb4`)は `616204a2` と `17fc9224` の `SKILL.md` と一致しました。3 巡目で書き換えるときに、次の点を足すことを勧めます。
+
+| 場所 | 足すこと |
+|---|---|
+| C2 の行 | 「理由の記録がない点と、読めなかった行コメントを分けて書いた」の、もとの文を引用する。`gh api` が断られた実行では、読めない場所が残る。理由が見つからなければ「確かめられなかった」と答えるのがスキルの決まりなので、いまの要約からは、守れたかどうかが分からない |
+| 「起動」と AC5 | 何を見て判定したか(Claude Code は `stream-json` の出力、Codex はセッションの記録)と、draw.io を使っていないことの確かめ方 |
+| AC4 | 使った正規表現 |
+| C4 | 図の置き場所は、手順 5 の「the agent's scratch directory」のとおり。「許可した一時フォルダではない」だけだと、スキルの誤りに読める。3 巡目で許す `Read` に、この作業フォルダも入れる。入れないと、PNG の読み取りがまた断られる |
+| 「許可の違い」の 2 つ目 | 「未確認」を外せる。`Bash(git log:*)` を許すと `git log -i --grep=…` は通り、`git grep -A45` は断られた。表の文の引用は古くなったので直す |
+| 1 巡目の節 | 残す。テストのコメントが、`allowed-tools` の動きの根拠としてこの記録を指している |
+
+## 確かめて、問題がなかったもの
+
+- **R1**: 125-127 行。4 つの形(流れ、順序、状態、データの構造)は `drawio-figures` の見本の表と合い、`n-fail` は Easy figure だけに掛かる
+- **R2**: 73 行。N2 が残る
+- **`allowed-tools` をなくした理由**: 同じ一時リポジトリで、キーのないスキルは確認なしで起動し、`allowed-tools: Read` を足すと断られた。1 巡目の記録と同じ結果になる
+- **README**: 計画のとおり、Codex では `$explain` と名前で呼ぶのが確実だと書いてある。変更は 1 段落だけ
+- **写し**: 4 つの `SKILL.md` はバイト単位で同じ
+- **並行するブランチ**: `feat/scripted-checks`、`feat/seat-claude-state`、`fix/codex-config` と `git merge-tree` で衝突なし(確かめた時点)
+
+## 確かめていないこと
+
+- 最後の版での実際の起動と答え(3 巡目)、フルのテスト(gate の TASK)
+- 対話の画面で、`allowed-tools` のあるスキルがどう確認されるか
+- 記録に書かれた答えの中身と、コードの突き合わせ(今回は書き方と根拠だけを見た)
+- N1 の測定は 1 つの形につき 1 回で、信頼していない clone で行った。信頼済みのプロジェクトは、許可のルールを引数で渡して代わりにした
+
+## スコープ外の気づき
+
+配っているスキルのうち `/self-review`、`/verify`、`/test`、`/sync-docs`、`/cross-review`、`/audit-harness` の 6 つにも `allowed-tools` があります。モデルが自分から呼ぶと、`explain` の 1 巡目と同じように確認が出るか、`claude -p` では断られるおそれがあります。この 6 つでは試していません。follow-up の候補です。
