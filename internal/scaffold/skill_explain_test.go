@@ -38,10 +38,16 @@ var (
 	// with a letter, so an address such as 127.0.0.1:8080 is no match.
 	lineReference = regexp.MustCompile(`[\w-]+\.[A-Za-z]\w*:\d+|#L\d+`)
 
-	// readOnlyTool matches the tools the skill may use without a permission
-	// prompt: the ones that read files, and the git and gh commands that only
-	// read. Edit, Write, NotebookEdit, and a Bash with no scope are no match.
-	readOnlyTool = regexp.MustCompile(`^(Read|Grep|Glob|Bash\((git (log|show|blame|grep)|gh pr (view|list)|gh issue view) \*\))$`)
+	// readOnlyTool matches the tools the skill may pre-approve: the ones that
+	// read files, and the gh commands that only read. No git command is a
+	// match: Claude Code runs the reading ones without a prompt anyway, and a
+	// rule such as Bash(git grep *) also approves `git grep -O<command>`, which
+	// starts a program, as Bash(git log *) approves --output=<file>.
+	readOnlyTool = regexp.MustCompile(`^(Read|Grep|Glob|Bash\(gh (pr|issue) (view|list) \*\))$`)
+
+	// plainScalar matches a value that YAML reads as a string without quotes, as
+	// far as its two ends go: it starts with a letter and does not end in ":".
+	plainScalar = regexp.MustCompile(`^[A-Za-z].*[^:]$`)
 
 	markdownLink = regexp.MustCompile(`\]\(([^)\s]+)\)`)
 	scriptName   = regexp.MustCompile(`scripts/([\w.-]+\.sh)`)
@@ -126,6 +132,9 @@ func TestExplainSkill_FrontmatterIsPlainYAML(t *testing.T) {
 					t.Errorf("description contains %q, which ends an unquoted YAML value", bad)
 				}
 			}
+			if !plainScalar.MatchString(description) {
+				t.Error("description does not start with a letter, or ends in a colon, so YAML may not read it as a string")
+			}
 		})
 	}
 }
@@ -176,7 +185,8 @@ func TestExplainSkill_PreapprovesReadingOnly(t *testing.T) {
 func TestExplainSkill_PreapprovesReadingOnly_RefusesWritingTools(t *testing.T) {
 	for _, tool := range []string{
 		"Edit", "Write", "NotebookEdit", "Bash", "Bash(*)", "Bash(git *)",
-		"Bash(git checkout *)", "Bash(gh pr merge *)", "Bash(gh issue *)",
+		"Bash(git log *)", "Bash(git grep *)", "Bash(git checkout *)",
+		"Bash(gh pr merge *)", "Bash(gh issue *)",
 	} {
 		if readOnlyTool.MatchString(tool) {
 			t.Errorf("%s passes as a tool that only reads", tool)
@@ -207,6 +217,23 @@ func TestExplainSkill_LinksResolve(t *testing.T) {
 				t.Errorf("no link to %s, which the figure step reads", figures)
 			}
 		})
+	}
+}
+
+// TestExplainSkill_KeepsTheRulesAnAnswerIsCheckedBy looks for the lines whose
+// loss no other test would show: the rule against line references, and the
+// three ways the search for a reason ends.
+func TestExplainSkill_KeepsTheRulesAnAnswerIsCheckedBy(t *testing.T) {
+	_, body := readSkill(t, explainRootClaude)
+	for _, line := range []string{
+		"- **Write no line references.** ",
+		"| A record gives the reason | ",
+		"| You read every place the project has, and no record gives it | ",
+		"| No record gives it, but you could not read every place | ",
+	} {
+		if !strings.Contains(body, "\n"+line) {
+			t.Errorf("no line starts with %q", line)
+		}
 	}
 }
 
