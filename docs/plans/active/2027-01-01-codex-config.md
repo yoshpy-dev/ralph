@@ -58,14 +58,14 @@ Critical forks: None(設定の値と、`model` を消すことは人が決めた
 
 ## Acceptance criteria
 
-- [ ] AC1: 配る `.codex/config.toml` が、モデル名を固定していない。`[profiles.*]` の例にも、使えないモデル名が残っていない
-- [ ] AC2: `ralph init` した直後のプロジェクトの設定で、モデルを指定せずに `codex exec` が成功する。個人の設定に `model` があれば、そのモデルで動く
-- [ ] AC3: `.codex/agents/` のエージェントが、同じモデルを引き継いで動く
-- [ ] AC4: スキルの説明文がモデルに渡る(`codex debug prompt-input` で確かめる)。スキルが多い環境では、上限を配る前より説明文が長く渡る
-- [ ] AC5: この設定を知らない古い Codex でも、起動が失敗しない(確かめた版を記録する)
-- [ ] AC6: 設定で増える量を、このリポジトリと `ralph init` した直後のプロジェクトで測り、記録している
-- [ ] AC7: `explain` と `spec` で、設定の前後の起動した回数を比べて記録している。`explain` は、設定を入れた状態で 3 回試し、1 回以上起動すれば合格とする
-- [ ] AC8: `ralph upgrade` で既存のプロジェクトにどう届くかを、設定を手で変えた場合も含めて確かめ、結果に合うリリースノートの項目がこの計画の Rollout に書いてある
+- [x] AC1: 配る `.codex/config.toml` が、モデル名を固定していない。`[profiles.*]` の例にも、使えないモデル名が残っていない
+- [x] AC2: `ralph init` した直後のプロジェクトの設定で、モデルを指定せずに `codex exec` が成功する。個人の設定に `model` があれば、そのモデルで動く
+- [x] AC3: `.codex/agents/` のエージェントが、同じモデルを引き継いで動く
+- [x] AC4: スキルの説明文がモデルに渡る(`codex debug prompt-input` で確かめる)。スキルが多い環境では、上限を配る前より説明文が長く渡る
+- [x] AC5: この設定を知らない古い Codex でも、起動が失敗しない(確かめた版を記録する)
+- [x] AC6: 設定で増える量を、このリポジトリと `ralph init` した直後のプロジェクトで測り、記録している
+- [x] AC7: `explain` と `spec` で、設定の前後の起動した回数を比べて記録している。`explain` は、設定を入れた状態で 3 回試し、1 回以上起動すれば合格とする
+- [x] AC8: `ralph upgrade` で既存のプロジェクトにどう届くかを、設定を手で変えた場合も含めて確かめ、結果に合うリリースノートの項目がこの計画の Rollout に書いてある
 
 ## Implementation outline
 
@@ -140,12 +140,12 @@ B(モデルを呼ぶ。`CODEX_HOME` は変えない。合わせて 20 回まで�
 
 ## Progress checklist
 
-- [ ] Plan reviewed
-- [ ] Plan approved
-- [ ] Branch created
-- [ ] Implementation started
-- [ ] Review artifact created
-- [ ] Verification artifact created
+- [x] Plan reviewed
+- [x] Plan approved
+- [x] Branch created
+- [x] Implementation started
+- [x] Review artifact created
+- [x] Verification artifact created
 - [ ] Test artifact created
 - [ ] PR created
 
