@@ -25,7 +25,10 @@ import (
 // found the seat waiting for input on its screen while herdr reported it
 // working; send_fallback.go), Send reads the screen once more in place of
 // that wait (sendScreenUnderLock) and types only when it is still idle, so a
-// turn another holder started there stops it too. After that wait or read,
+// turn another holder started there stops it too. For a claude seat Send also
+// reads the state Claude Code reports again once it holds the lock, and
+// releases the lock and starts over when that refuses the seat (lookUnderLock,
+// send_ready.go). After that wait or read,
 // still holding the lock, Send checks a TASK's plan approval a last time
 // (checkSendApproval; cross-review cycle 2 #1 of org-seat-resume), so a plan
 // that changed while Send waited is not started by a TASK typed after it.

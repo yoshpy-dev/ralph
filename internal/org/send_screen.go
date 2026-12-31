@@ -633,14 +633,7 @@ func sendScreenBusyCheck(driver string, table resumeSentenceTable, region, foote
 // turn-end line as the region's last block, or a fresh session, is idle;
 // anything else is unknown.
 func sendScreenTurnCheck(driver string, above, region []string, prompt bool) SendScreen {
-	firsts := sendScreenBlockFirstLines(region)
-	for len(firsts) > 0 && sendScreenTrailer.MatchString(firsts[len(firsts)-1]) {
-		firsts = firsts[:len(firsts)-1]
-	}
-	lastBlock := ""
-	if n := len(firsts); n > 0 {
-		lastBlock = firsts[n-1]
-	}
+	lastBlock := sendScreenLastBlock(region)
 	if isSendTurnEndLine(driver, lastBlock) {
 		return SendScreen{Kind: SendScreenIdle, Reason: sendScreenReasonTurnEnded, Line: lastBlock}
 	}
@@ -653,6 +646,19 @@ func sendScreenTurnCheck(driver string, above, region []string, prompt bool) Sen
 		}
 	}
 	return sendScreenUnknown(sendScreenReasonNoTurnEnd, lastBlock)
+}
+
+// sendScreenLastBlock returns the first line, trimmed, of the last block of
+// region that is no trailer (sendScreenTrailer), or "" when there is none.
+func sendScreenLastBlock(region []string) string {
+	firsts := sendScreenBlockFirstLines(region)
+	for len(firsts) > 0 && sendScreenTrailer.MatchString(firsts[len(firsts)-1]) {
+		firsts = firsts[:len(firsts)-1]
+	}
+	if len(firsts) == 0 {
+		return ""
+	}
+	return firsts[len(firsts)-1]
 }
 
 // sendScreenRegion returns the lines of above after the last prompt block,

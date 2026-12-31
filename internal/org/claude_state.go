@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/yoshpy-dev/ralph/internal/org/driver"
 )
@@ -35,13 +36,22 @@ const (
 	claudeStatusWaiting claudeStatus = "waiting"
 )
 
+// claudeAgentsCallTimeout bounds one `claude agents --json`, when
+// driverCallTimeout is not shorter still. It took 0.2 s in the probe, and a
+// send reads the state twice or more within its --timeout-ms.
+const claudeAgentsCallTimeout = 3 * time.Second
+
 // claudeState is what readClaudeState found for one seat. reason is why the
 // state is unreadable, which may hold the lines a failed command wrote to
 // stderr, or what a waiting seat waits for ("" when Claude Code does not
-// say). It is "" for idle and busy.
+// say). It is "" for idle and busy. timedOut is true for a state that is
+// unreadable because `claude agents --json` had not answered when its time
+// ran out: claudeAgentsCallTimeout, or what the caller's ctx had left after
+// `herdr agent get`.
 type claudeState struct {
-	status claudeStatus
-	reason string
+	status   claudeStatus
+	reason   string
+	timedOut bool
 }
 
 // readable reports whether Claude Code told the state: idle, busy, or
@@ -91,9 +101,10 @@ type claudePaneProber interface {
 //
 // A seat whose driver is not claude, and an Org with no ClaudeAgents, are
 // unreadable without a call to claude or herdr. Otherwise every call gets
-// driverCallTimeout as its own deadline inside ctx (sendScreenCall), so one
-// that never answers ends, and the read goes on with what is left. It types
-// nothing and records nothing.
+// driverCallTimeout as its own deadline inside ctx (sendScreenCall), and
+// claude's no more than claudeAgentsCallTimeout, so one that never answers
+// ends, and the read goes on with what is left. It types nothing and records
+// nothing.
 func (o *Org) readClaudeState(ctx context.Context, seat claudeSeat) claudeState {
 	if seat.driver != "claude" {
 		return claudeUnreadable(fmt.Sprintf("the seat's driver is %q, not claude", seat.driver))
@@ -106,13 +117,17 @@ func (o *Org) readClaudeState(ctx context.Context, seat claudeSeat) claudeState 
 	// newer of the two.
 	sessionID, sessionErr := o.claudeSessionID(ctx, seat.agentName)
 	var agents []driver.ClaudeAgent
+	timedOut := false
 	err := o.sendScreenCall(ctx, func(ctx context.Context) error {
+		ctx, cancel := context.WithTimeout(ctx, claudeAgentsCallTimeout)
+		defer cancel()
 		var err error
 		agents, err = o.ClaudeAgents(ctx)
+		timedOut = err != nil && ctx.Err() != nil
 		return err
 	})
 	if err != nil {
-		return claudeUnreadable(err.Error())
+		return claudeState{status: claudeStatusUnreadable, reason: err.Error(), timedOut: timedOut}
 	}
 
 	var whyNotSession string
@@ -237,9 +252,11 @@ func herdrAgentSessionID(out string) (string, error) {
 // after it, within one send or one resume (a zero claudeStateHold starts
 // one). herdr goes on reporting done for a seat with an open dialog, so
 // treating each failed read as "no state, go by herdr" would type into the
-// dialog the read before it had found.
+// dialog the read before it had found. last is the last readable state, and
+// failed is why the latest read failed ("" when it was readable).
 type claudeStateHold struct {
-	last claudeState
+	last   claudeState
+	failed string
 }
 
 // next is the state to act on, given read, the one just read: read itself
@@ -249,11 +266,35 @@ type claudeStateHold struct {
 // idle seat and an unreadable one the same way.
 func (h *claudeStateHold) next(read claudeState) claudeState {
 	if read.readable() {
-		h.last = read
+		h.last, h.failed = read, ""
 		return read
 	}
+	h.failed = read.reason
 	if h.last.status == claudeStatusBusy || h.last.status == claudeStatusWaiting {
 		return h.last
 	}
 	return read
+}
+
+// text is s, the state next returned for the latest read, for an error:
+// `busy`, `waiting (dialog open)`, or `unreadable (<why>)`, followed, when s
+// is kept over a failed read, by that and why the read failed.
+func (h *claudeStateHold) text(s claudeState) string {
+	text := string(s.status)
+	if s.reason != "" {
+		text += " (" + claudeReasonText(s.reason) + ")"
+	}
+	if s.readable() && h.failed != "" {
+		text += ", kept from an earlier read since the latest one failed (" + claudeReasonText(h.failed) + ")"
+	}
+	return text
+}
+
+// claudeReasonMaxRunes caps the reason of a claudeState quoted in an error.
+const claudeReasonMaxRunes = 200
+
+// claudeReasonText is reason on one line, for an error: a failed command's
+// reason may hold several lines of stderr.
+func claudeReasonText(reason string) string {
+	return cutUsageLimitText(strings.Join(strings.Fields(reason), " "), claudeReasonMaxRunes)
 }

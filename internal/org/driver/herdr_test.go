@@ -1118,6 +1118,18 @@ func TestHerdr_PaneRead(t *testing.T) {
 	}
 }
 
+func TestHerdr_PaneReadANSI(t *testing.T) {
+	f := &fakeRunner{outputs: []string{"❯ \x1b[0m\x1b[2mrun it\x1b[0m\r"}}
+	got, err := Herdr{R: f}.PaneReadANSI(context.Background(), "pane-1", 60)
+	if err != nil || got != "❯ \x1b[0m\x1b[2mrun it\x1b[0m\r" {
+		t.Fatalf("PaneReadANSI = %q, %v; want the output as it is", got, err)
+	}
+	want := []string{"pane", "read", "pane-1", "--source", "recent", "--lines", "60", "--format", "ansi"}
+	if c := f.lastCall(); !reflect.DeepEqual(c.args, want) {
+		t.Fatalf("argv mismatch: got %v, want %v", c.args, want)
+	}
+}
+
 func TestHerdr_PaneSendText(t *testing.T) {
 	f := &fakeRunner{}
 	h := Herdr{R: f}

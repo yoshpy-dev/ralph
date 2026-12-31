@@ -117,7 +117,7 @@ func TestReadClaudeState_TwoSeatsOfOneCwd(t *testing.T) {
 				if got, want := o.readClaudeState(context.Background(), claudeSeatA), (claudeState{status: claudeStatusBusy}); got != want {
 					t.Errorf("seat a = %+v, want %+v", got, want)
 				}
-				if got, want := o.readClaudeState(context.Background(), claudeSeatB), (claudeState{claudeStatusWaiting, "dialog open"}); got != want {
+				if got, want := o.readClaudeState(context.Background(), claudeSeatB), (claudeState{status: claudeStatusWaiting, reason: "dialog open"}); got != want {
 					t.Errorf("seat b = %+v, want %+v", got, want)
 				}
 			})
@@ -166,7 +166,7 @@ func TestReadClaudeState_Match(t *testing.T) {
 		{
 			name: "two rows have the session ID, one the pid",
 			list: claudeList(claudeRow(900, "session-a", `"status":"busy"`), claudeRow(101, "session-a", `"status":"waiting","waitingFor":"input needed"`)),
-			want: claudeState{claudeStatusWaiting, "input needed"}, wantCalls: byPID,
+			want: claudeState{status: claudeStatusWaiting, reason: "input needed"}, wantCalls: byPID,
 		},
 		{
 			name:  "herdr does not know the agent",
@@ -241,7 +241,7 @@ func TestReadClaudeState_Status(t *testing.T) {
 	}{
 		{`"status":"idle"`, claudeState{status: claudeStatusIdle}},
 		{`"status":"busy"`, claudeState{status: claudeStatusBusy}},
-		{`"status":"waiting","waitingFor":"permission prompt"`, claudeState{claudeStatusWaiting, "permission prompt"}},
+		{`"status":"waiting","waitingFor":"permission prompt"`, claudeState{status: claudeStatusWaiting, reason: "permission prompt"}},
 		{`"status":"waiting"`, claudeState{status: claudeStatusWaiting}},
 	} {
 		o, _ := claudeStateFixture(claudeList(claudeRow(101, "session-a", tt.rest)))
@@ -351,6 +351,44 @@ func TestReadClaudeState_CallThatNeverAnswers(t *testing.T) {
 	})
 }
 
+// TestReadClaudeState_ClaudesOwnDeadline: `claude agents --json` gets
+// claudeAgentsCallTimeout, or driverCallTimeout when that is shorter, and only
+// its own time running out marks the state timedOut.
+func TestReadClaudeState_ClaudesOwnDeadline(t *testing.T) {
+	for _, tt := range []struct{ call, want time.Duration }{
+		{0, claudeAgentsCallTimeout}, // the default, 10 s
+		{time.Hour, claudeAgentsCallTimeout},
+		{time.Second, time.Second},
+	} {
+		o, _ := claudeStateFixture("[]")
+		o.DriverCallTimeout = tt.call
+		o.ClaudeAgents = func(ctx context.Context) ([]driver.ClaudeAgent, error) {
+			deadline, ok := ctx.Deadline()
+			if left := time.Until(deadline); !ok || left > tt.want || left < tt.want-500*time.Millisecond {
+				t.Errorf("DriverCallTimeout %v: claude has %v (%v), want %v", tt.call, left, ok, tt.want)
+			}
+			return nil, errors.New("claude: exit status 1")
+		}
+		if got := o.readClaudeState(context.Background(), claudeSeatA); got.timedOut {
+			t.Errorf("state = %+v; want a failure that is no time-out", got)
+		}
+	}
+
+	o, h := claudeStateFixture("[]")
+	o.DriverCallTimeout = 20 * time.Millisecond
+	h.sessions, h.hangPane = nil, true
+	if got := readClaudeStateWithin(t, o, context.Background(), 5*time.Second); got.timedOut {
+		t.Errorf("herdr did not answer: state = %+v; want no time-out of claude", got)
+	}
+	o.ClaudeAgents = func(ctx context.Context) ([]driver.ClaudeAgent, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	if got := readClaudeStateWithin(t, o, context.Background(), 5*time.Second); !got.timedOut || got.readable() {
+		t.Errorf("claude did not answer: state = %+v; want an unreadable one, timed out", got)
+	}
+}
+
 // readClaudeStateWithin is o's readClaudeState of claudeSeatA, and fails the
 // test when it takes longer than limit, rather than hang.
 func readClaudeStateWithin(t *testing.T, o *Org, ctx context.Context, limit time.Duration) claudeState {
@@ -386,7 +424,7 @@ func TestHerdrAgentSessionID(t *testing.T) {
 func TestClaudeStateHold(t *testing.T) {
 	idle := claudeState{status: claudeStatusIdle}
 	busy := claudeState{status: claudeStatusBusy}
-	waiting := claudeState{claudeStatusWaiting, "dialog open"}
+	waiting := claudeState{status: claudeStatusWaiting, reason: "dialog open"}
 	failed := claudeUnreadable("claude: timed out")
 	for _, tt := range []struct {
 		name        string
@@ -409,5 +447,35 @@ func TestClaudeStateHold(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestClaudeStateHold_Text: what an error says of the state next returned,
+// with the reason of the latest failed read when the state is kept over it,
+// each reason on one line and cut.
+func TestClaudeStateHold_Text(t *testing.T) {
+	waiting := claudeState{status: claudeStatusWaiting, reason: "dialog open"}
+	failed := claudeUnreadable("claude: exit status 1:\n  boom")
+	long := claudeUnreadable(strings.Repeat("あ", claudeReasonMaxRunes+1))
+	for _, tt := range []struct {
+		reads []claudeState
+		want  string
+	}{
+		{[]claudeState{{status: claudeStatusIdle}}, "idle"},
+		{[]claudeState{waiting}, "waiting (dialog open)"},
+		{[]claudeState{{status: claudeStatusWaiting}}, "waiting"},
+		{[]claudeState{failed}, "unreadable (claude: exit status 1: boom)"},
+		{[]claudeState{waiting, failed}, "waiting (dialog open), kept from an earlier read since the latest one failed (claude: exit status 1: boom)"},
+		{[]claudeState{waiting, failed, {status: claudeStatusBusy}}, "busy"},
+		{[]claudeState{long}, "unreadable (" + strings.Repeat("あ", claudeReasonMaxRunes-1) + "…)"},
+	} {
+		var hold claudeStateHold
+		var s claudeState
+		for _, read := range tt.reads {
+			s = hold.next(read)
+		}
+		if got := hold.text(s); got != tt.want {
+			t.Errorf("text after %+v = %q, want %q", tt.reads, got, tt.want)
+		}
 	}
 }

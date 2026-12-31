@@ -85,7 +85,8 @@ var resultMissingHistoryLimits = []int{50, 200, 1000}
 // runs the submit check: on herdr's path herdr's agent wait
 // (confirmSubmitted), which herdr ends at its --timeout of
 // defaultSendSubmitConfirmTimeout (3 s); on the screen path the pane reads
-// of sendScreenSubmitChecks, which stop at that same window, and a read still
+// of sendSubmitChecks, and for a claude seat whose own state is busy that
+// wait and then those reads, which stop at that same window, and a read still
 // running then is killed and waited for up to the driver's exec WaitDelay
 // (2 s, execWaitDelay in package driver). A seat with a short turn can send
 // its RESULT, QUESTION, or BLOCKED in that time, so the line is timed before

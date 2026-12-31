@@ -39,19 +39,16 @@ const (
 	sendHerdrStateUnknown = "unknown"
 )
 
-// errSendTextNotInInput is the screen path's check before Enter refusing:
-// the pane read after the typing shows no input box holding the message
-// (sendInputHolds).
+// errSendTextNotInInput is the check before Enter (sendSubmitChecks)
+// refusing: the pane read after the typing shows no input box holding the
+// message (sendInputHolds).
 var errSendTextNotInInput = errors.New("the typed text was not found in the input box")
 
 // sendScreenPath is how Send goes on once its screen check found the seat
 // waiting for input (D2, D3, D8). herdrState is what herdr reported at the
-// check, which the `sent` event records; checked is set once the check
-// before Enter ran, so Send can tell its refusal from the pause before Enter
-// running out.
+// check, which the `sent` event records.
 type sendScreenPath struct {
 	herdrState string
-	checked    bool
 }
 
 // details is the start of the `sent` event's Details for a send by the
@@ -112,60 +109,11 @@ func (o *Org) sendScreenReserve(p SendParams, driver string, timeout, enterDelay
 	return reserve
 }
 
-// sendWaitForSeat is Send's wait for the seat before the pane lock (D1).
-// With no reserve (sendScreenReserve), it is herdr's idle/done wait for all
-// of timeoutMS, as before the fallback. With one, herdr's first wait gets
-// timeoutMS less the reserve, and only when it runs out of that time (not
-// when herdr fails otherwise) does Send run the screen check: a seat waiting
-// for input on the screen goes on by the screen (a non-nil *sendScreenPath),
-// and any other seat gets herdr's wait again for what is left of ctx. The
-// check gets at most half the reserve, so a herdr call in it that hangs
-// still leaves the other half to that wait (AC11). It returns nil and no
-// error when herdr reported the seat idle or done, and the error of the wait
-// that failed otherwise.
-func (o *Org) sendWaitForSeat(ctx context.Context, p SendParams, seat SeatStatus, name string, timeoutMS int, enterDelay time.Duration) (*sendScreenPath, error) {
-	timeout := time.Duration(timeoutMS) * time.Millisecond
-	reserve := o.sendScreenReserve(p, seat.Driver, timeout, enterDelay)
-	if reserve == 0 {
-		// Wait for "idle" OR "done": live-probed herdr (v0.7.5) reports an
-		// interactive agent resting at its input prompt as "done" (turn
-		// finished), not "idle" -- waiting on "idle" alone times out against
-		// a perfectly receptive seat (found by the PR③ live smoke).
-		if _, err := o.Herdr.AgentWait(ctx, name, []string{"idle", "done"}, timeoutMS); err != nil {
-			return nil, sendWaitErr(ctx, p.To, err, timeoutMS)
-		}
-		return nil, nil
-	}
-	ranOut, err := o.sendFirstWait(ctx, name, timeout-reserve)
-	if err == nil {
-		return nil, nil
-	}
-	if !ranOut {
-		return nil, sendWaitErr(ctx, p.To, err, timeoutMS)
-	}
-	// Half the reserve: sendScreenReserve keeps at least two read gaps and
-	// the pause before Enter, so the check always has the gap between its
-	// reads and half that pause for its herdr calls.
-	checkCtx, cancelCheck := context.WithTimeout(ctx, reserve/2)
-	check := o.checkSendScreen(checkCtx, seat, name)
-	cancelCheck()
-	if check.idle {
-		return &sendScreenPath{herdrState: check.herdrState}, nil
-	}
-	// Back to herdr's wait for what is left (AC11): a seat that ends its turn
-	// after the first wait ran out but within --timeout-ms still gets the
-	// message on herdr's path.
-	if _, err := o.Herdr.AgentWait(ctx, name, []string{"idle", "done"}, capMSToContext(ctx, timeout)); err != nil {
-		return nil, sendScreenWaitErr(ctx, p, name, timeoutMS, err, check)
-	}
-	return nil, nil
-}
-
-// sendFirstWait is herdr's first idle/done wait when Send keeps a reserve:
-// wait long, on a deadline of its own inside ctx. ranOut reports whether it
-// ended because that time ran out, read from the deadline, not from the
-// error's text, as for the wait with no reserve: herdr's own --timeout gets
-// the same ms but starts after the deadline.
+// sendFirstWait is herdr's idle/done wait while Send keeps a reserve
+// (herdrWait, send_ready.go): wait long, on a deadline of its own inside ctx.
+// ranOut reports whether it ended because that time ran out, read from the
+// deadline, not from the error's text, as for the wait with no reserve:
+// herdr's own --timeout gets the same ms but starts after the deadline.
 func (o *Org) sendFirstWait(ctx context.Context, name string, wait time.Duration) (ranOut bool, err error) {
 	waitCtx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
@@ -174,49 +122,53 @@ func (o *Org) sendFirstWait(ctx context.Context, name string, wait time.Duration
 }
 
 // checkSendScreen is the screen check of D1 and D4, on ctx, which ends when
-// the check's time does (sendWaitForSeat), and each herdr call in it under
-// sendScreenCall. It asks herdr for the seat's state (sendHerdrState); a
-// seat herdr reports idle or done by now is left to herdr's wait, which then
-// returns at once, and its screen is not read. Otherwise it reads the pane
-// (sendReadIdleScreen). Only an idle screen is read again, after the read
-// gap, and the seat waits for input only when that read is idle too and its
-// text is the same as the first one's, byte for byte. A failed read (one cut
-// off by the time running out included), or the time running out between
-// the reads, is not idle.
+// the check's time does (look, send_ready.go), and each herdr call in it
+// under sendScreenCall. It asks herdr for the seat's state (sendHerdrState);
+// a seat herdr reports idle or done by now is left to herdr's wait, which
+// then returns at once, and its screen is not read. Otherwise the seat waits
+// for input when two reads of its pane (sendReadTwice) are both idle
+// (sendReadIdleScreen).
 func (o *Org) checkSendScreen(ctx context.Context, seat SeatStatus, name string) sendScreenCheck {
 	check := sendScreenCheck{herdrState: o.sendHerdrState(ctx, name)}
 	if check.herdrState == "idle" || check.herdrState == "done" {
-		check.verdict = "the screen was not read"
+		check.verdict = sendScreenNotRead
 		return check
 	}
-	first, verdict := o.sendReadIdleScreen(ctx, seat)
-	if verdict != "" {
-		check.verdict = verdict
-		return check
-	}
-	gap := o.sendScreenReadGap()
-	if err := waitOrCtxDone(ctx, gap); err != nil {
-		check.verdict = "the screen check ran out of time between its two reads"
-		return check
-	}
-	second, verdict := o.sendReadIdleScreen(ctx, seat)
-	switch {
-	case verdict != "":
-		check.verdict = verdict
-	case second != first:
-		check.verdict = "the screen changed between two reads " + gap.String() + " apart"
-	default:
-		check.idle = true
-	}
+	_, check.verdict = o.sendReadTwice(ctx, seat, o.sendReadIdleScreen)
+	check.idle = check.verdict == ""
 	return check
 }
 
-// sendReadIdleScreen reads seat's pane (resumeReadLines lines, as Resume
-// does, under sendScreenCall) and classifies it with ClassifySendScreen for
-// the seat's driver. It returns the screen's text when it is idle, and
-// otherwise the verdict for checkSendScreen: what the screen was, or that it
-// could not be read.
-func (o *Org) sendReadIdleScreen(ctx context.Context, seat SeatStatus) (screen, verdict string) {
+// sendReadTwice reads seat's pane twice with read, the read gap apart. Only a
+// screen that passes read is read again, and the two pass only when the
+// second passes too and its text is the same as the first one's, byte for
+// byte. It returns that text and "", or "" and the verdict, for an error: that
+// of the read that did not pass (one cut off by the time running out
+// included), that the screen changed, or that the time ran out between the
+// reads.
+func (o *Org) sendReadTwice(ctx context.Context, seat SeatStatus, read func(context.Context, SeatStatus) (screen, verdict string)) (screen, verdict string) {
+	first, verdict := read(ctx, seat)
+	if verdict != "" {
+		return "", verdict
+	}
+	gap := o.sendScreenReadGap()
+	if err := waitOrCtxDone(ctx, gap); err != nil {
+		return "", "the screen check ran out of time between its two reads"
+	}
+	second, verdict := read(ctx, seat)
+	switch {
+	case verdict != "":
+		return "", verdict
+	case second != first:
+		return "", "the screen changed between two reads " + gap.String() + " apart"
+	}
+	return second, ""
+}
+
+// sendReadScreen reads seat's pane (resumeReadLines lines, as Resume does,
+// under sendScreenCall). It returns the screen's text and "", or "" and the
+// verdict that it could not be read.
+func (o *Org) sendReadScreen(ctx context.Context, seat SeatStatus) (screen, verdict string) {
 	err := o.sendScreenCall(ctx, func(ctx context.Context) error {
 		var err error
 		screen, err = o.Herdr.PaneRead(ctx, seat.PaneID, resumeReadLines)
@@ -224,6 +176,18 @@ func (o *Org) sendReadIdleScreen(ctx context.Context, seat SeatStatus) (screen, 
 	})
 	if err != nil {
 		return "", fmt.Sprintf("the screen could not be read (herdr pane read %s failed: %v)", seat.PaneID, err)
+	}
+	return screen, ""
+}
+
+// sendReadIdleScreen reads seat's pane (sendReadScreen) and classifies it
+// with ClassifySendScreen for the seat's driver. It returns the screen's text
+// when it is idle, and otherwise the verdict: what the screen was, or that it
+// could not be read.
+func (o *Org) sendReadIdleScreen(ctx context.Context, seat SeatStatus) (screen, verdict string) {
+	screen, verdict = o.sendReadScreen(ctx, seat)
+	if verdict != "" {
+		return "", verdict
 	}
 	if s := ClassifySendScreen(seat.Driver, screen); s.Kind != SendScreenIdle {
 		return "", "the screen was " + sendScreenText(s)
@@ -283,9 +247,11 @@ func (o *Org) sendScreenUnderLock(ctx context.Context, p SendParams, seat SeatSt
 	return nil
 }
 
-// sendScreenSubmitChecks returns the check before Enter and the check after
-// it that typeAndSubmit runs on the screen path, and nil, nil for a send
-// after herdr's wait (sp nil), which keeps typeAndSubmit's own.
+// sendSubmitChecks returns the check before Enter and the check after it that
+// typeAndSubmit runs for a send by route to seat, whose herdr agent is name:
+// those below on the screen path and for a claude seat whose own state is
+// busy, and nil, nil for any other send after herdr's wait, which keeps
+// typeAndSubmit's own.
 //
 // Before Enter (D3, AC4), the pane is read and its input box must hold text
 // (sendInputHolds: its start, as ResumeInputHolds checks; its end, for a
@@ -293,18 +259,23 @@ func (o *Org) sendScreenUnderLock(ctx context.Context, p SendParams, seat SeatSt
 // codex's one placeholder for it, `[Pasted Content <N> chars]`; white space
 // is dropped, so a message of several lines matches the box's joined lines);
 // otherwise Enter is not pressed. After Enter (D8, AC10), herdr's
-// state says nothing, since herdr kept reporting working: the pane is read
-// at once and then every sendScreenConfirmInterval (a quarter of the window
-// when that is shorter), for no longer than the submit confirmation window
-// (sendSubmitConfirmTimeout, 3 s by default) and what is left of ctx, and
-// the submit is confirmed only when SendScreenSubmitted holds. A read that
-// fails counts as not confirmed. Neither presses a key.
-func (o *Org) sendScreenSubmitChecks(sp *sendScreenPath, seat SeatStatus, text string) (func(context.Context) error, func(context.Context) bool) {
-	if sp == nil {
+// state says nothing on the screen path, since herdr kept reporting working:
+// the pane is read at once and then every sendScreenConfirmInterval (a
+// quarter of the window when that is shorter), for no longer than the submit
+// confirmation window (sendSubmitConfirmTimeout, 3 s by default) and what is
+// left of ctx, and the submit is confirmed only when SendScreenSubmitted
+// holds. A read that fails counts as not confirmed. For a busy claude seat
+// herdr reported idle or done, the seat must first leave that state, as on
+// herdr's path (confirmSubmitted), and the pane is read in what that leaves
+// of the same window: a Monitor of the seat can start a turn of its own with
+// the message still in the input box. Neither presses a key.
+func (o *Org) sendSubmitChecks(route *sendRoute, seat SeatStatus, name, text string) (func(context.Context) error, func(context.Context) bool) {
+	busy := route.claude.status == claudeStatusBusy
+	if route.screen == nil && !busy {
 		return nil, nil
 	}
 	beforeEnter := func(ctx context.Context) error {
-		sp.checked = true
+		route.checked = true
 		screen, err := o.Herdr.PaneRead(ctx, seat.PaneID, resumeReadLines)
 		if err != nil {
 			return fmt.Errorf("herdr pane read %s after typing failed: %w", seat.PaneID, err)
@@ -319,6 +290,9 @@ func (o *Org) sendScreenSubmitChecks(sp *sendScreenPath, seat SeatStatus, text s
 		interval := min(sendScreenConfirmInterval, window/4)
 		ctx, cancel := context.WithTimeout(ctx, window)
 		defer cancel()
+		if route.screen == nil && !o.confirmSubmitted(ctx, name) {
+			return false
+		}
 		for {
 			screen, err := o.Herdr.PaneRead(ctx, seat.PaneID, resumeReadLines)
 			if err == nil && SendScreenSubmitted(seat.Driver, screen, text) {

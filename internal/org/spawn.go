@@ -398,7 +398,8 @@ type Org struct {
 	// ClaudeAgents reads the rows of `claude agents --json`, from which
 	// readClaudeState (claude_state.go) takes a claude seat's own state. It
 	// must return once its ctx ends, as driver.ListClaudeAgents does; the
-	// deadline of one call is DriverCallTimeout. nil (the field's default)
+	// deadline of one call is claudeAgentsCallTimeout (3 s), or
+	// DriverCallTimeout when that is shorter. nil (the field's default)
 	// means the state cannot be read, and then neither claude nor herdr is
 	// called for it.
 	ClaudeAgents func(ctx context.Context) ([]driver.ClaudeAgent, error)

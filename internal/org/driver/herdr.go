@@ -742,6 +742,14 @@ func (h Herdr) PaneRead(ctx context.Context, paneID string, lines int) (string, 
 	return h.R.Run(ctx, "herdr", "pane", "read", paneID, "--source", "recent", "--lines", strconv.Itoa(lines), "--format", "text")
 }
 
+// PaneReadANSI is PaneRead with `--format ansi`: the same lines with the
+// escape sequences of their colors and styles in them. herdr 0.7.5 ends its
+// lines with CR LF, and the white space at their ends differs from
+// PaneRead's.
+func (h Herdr) PaneReadANSI(ctx context.Context, paneID string, lines int) (string, error) {
+	return h.R.Run(ctx, "herdr", "pane", "read", paneID, "--source", "recent", "--lines", strconv.Itoa(lines), "--format", "ansi")
+}
+
 // PaneSendText runs `herdr pane send-text PANEID TEXT`.
 func (h Herdr) PaneSendText(ctx context.Context, paneID, text string) error {
 	_, err := h.R.Run(ctx, "herdr", "pane", "send-text", paneID, text)
