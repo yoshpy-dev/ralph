@@ -1,7 +1,7 @@
 # 配る Codex の設定を直す
 
-- Status: Draft
-- Approved: TBD
+- Status: Approved
+- Approved: 2027-01-01 sha256:1feefd32240a
 - Owner: codex-config の leader
 - Date: 2027-01-01
 - Related request: 分割計画 codex-config の機能 codex-config
