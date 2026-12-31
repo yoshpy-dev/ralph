@@ -70,7 +70,7 @@ Critical forks: None(設定の値と、`model` を消すことは人が決めた
 ## Implementation outline
 
 1. **S1 設定とテスト**(AC1、AC4 の設定)。先にテストを変えて落ちることを見てから、設定を直す。テストは、配る設定の最上位と `[profiles.*]` のどの表にも `model` がないこと、`features.omit_skill_descriptions` が真偽値の `false` であること、`skills.max_context_tokens` が整数の `10000` であることを確かめる。TOML として読めることの確かめは残す。関数の前の説明も合わせる。仕様書の 3 行の注記と、tech-debt の 1 行もこのスライスで直す — verify: `test -z "$(gofmt -l internal/scaffold)" && go vet ./internal/scaffold/ && GOFLAGS="-timeout=30m $(go env GOFLAGS)" go test ./internal/scaffold/ && cmp .codex/config.toml templates/base/.codex/config.toml && ! grep -nE 'gpt-|^model' .codex/config.toml && ./scripts/check-sync.sh`
-2. **S2 モデルを呼ばない確かめ**(AC4〜AC6、AC8)。evidence を新しく書く。下の「試し方」の A — verify: `f=docs/evidence/codex-config-2027-01-01.md; test -s "$f" && ! grep -nE '/Users/|@[a-z0-9-]+\.' "$f" && git diff --check HEAD~1 HEAD`
+2. **S2 モデルを呼ばない確かめ**(AC4〜AC6、AC8)。evidence を新しく書く。下の「試し方」の A — verify: `f=docs/evidence/codex-config-2027-01-01.md; test -s "$f" && ! grep -nE '/Users/|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}|[[:space:]]+$' "$f"`
 3. **S3 モデルを呼ぶ確かめ**(AC2、AC3、AC7)。同じ evidence に足す。下の「試し方」の B — verify: S2 と同じコマンド
 
 ### 試し方
@@ -84,6 +84,7 @@ Critical forks: None(設定の値と、`model` を消すことは人が決めた
 
 A(モデルを呼ばない。一時の `CODEX_HOME` を使う):
 
+- 信頼: 信頼していないプロジェクトの設定は読まれない。一時の `CODEX_HOME` の `config.toml` に `[projects."<パス>"]` と `trust_level = "trusted"` を書く。試す設定は、いつもプロジェクトの `.codex/config.toml` に置く。版ごとに、プロジェクトの設定が読まれた証拠(`exec` の頭の `sandbox: danger-full-access`、または `prompt-input` に出る sandbox の値)を記録してから判定する
 - 量: 「前」と「後」の設定で `codex debug prompt-input x` を打ち、全体のバイト数、スキルの一覧の文字数、件数、説明文の長さの中央値を比べる。場所は、このリポジトリと `ralph init` した直後のプロジェクト。`HOME` は、空のものと実際のものの 2 通り。実際の `HOME` では、`omit_skill_descriptions = false` だけの場合も測る(AC4 の後半)
 - 古い Codex: 0.128.0(Linux のコンテナ)、0.154.0、0.174.0、0.180.0 で、前後の設定ごとに `features list`、`debug prompt-input x`、`exec` を打つ。ログインしていないので `exec` は認証で終わる。設定の読み込みで止まらないことを見る。0.128.0 の macOS 版の止めは外さない。オプションの `--strict-config` は、知らないキーをエラーにするので対象にしない
 - upgrade: v9.1.0 の `init` のあと、このブランチのバイナリで `upgrade` する。変えていない、`model` を手で変えた、`eject` した、の 3 通りで、終了コード、設定の中身、報告書の載り方を記録する
@@ -91,8 +92,8 @@ A(モデルを呼ばない。一時の `CODEX_HOME` を使う):
 B(モデルを呼ぶ。`CODEX_HOME` は変えない。合わせて 20 回まで、同時に 3 つまで):
 
 - 信頼は `-c 'projects={"<パス>"={trust_level="trusted"}}'` で渡す。`--ignore-user-config` を付け、`--ephemeral` でセッションを残さない
-- AC2: 今の配布の設定(失敗の対照)、直した設定、直した設定で `--ignore-user-config` なし、の 3 回。起動時の `model:` の行と終了コードを記録する
-- AC3: `.codex/agents/reviewer.toml` のエージェントを 1 つ起動させ、親と子の `turn_context.model` が同じことを見る。この確かめだけは `--ephemeral` を付けない。セッションの記録からはモデルの値だけを読む
+- AC2: `ralph init` した直後のプロジェクトで、今の配布の設定(失敗の対照)、直した設定、直した設定で `--ignore-user-config` なし、の 3 回。起動時の `model:` の行と終了コードを記録する
+- AC3: 親を、Codex が選ぶ既定とは違うモデル(`-m gpt-6.1-sol`)で起動し、`--subagents` を付けて `reviewer` のエージェントを 1 つ起動させる。子の `turn_context.model` が親と同じことを見る。この確かめだけは `--ephemeral` を付けない。セッションの記録からは、モデル、役割、親子の関係だけを読む(0.179.0 でこの形が通ることは確かめた)
 - AC7: このブランチの全履歴の clone に、`feat/explain-skill` の `explain` を写して使う。effort は `high`、sandbox は read-only、`--ignore-rules --disable hooks --json` を付ける。前後の設定で、次の 2 つの質問を 3 回ずつ、計 12 回打つ
   - `explain`: `ralph upgrade は、利用者が書き換えたファイルをどう扱う?なぜそういう扱いになったのかも教えて。`
   - `spec`: `このリポジトリを、初めて使う人にもっと親切にしたい。何をどう変えるかは、まだ決まっていない。`
@@ -103,7 +104,7 @@ B(モデルを呼ぶ。`CODEX_HOME` は変えない。合わせて 20 回まで�
 
 - Static analysis checks: `./scripts/run-static-verify.sh`(`check-sync.sh` を含む)
 - Spec compliance criteria to confirm: AC1〜AC8
-- Documentation drift to check: 設定のモデルや profile に触れる文書。予約の外は follow-up に書く
+- Documentation drift to check: 設定のモデルや profile に触れる文書。予約の外は follow-up に書く(今わかっているのは、`.codex/README.md` の信頼の説明の `model`、`docs/recipes/codex-setup.md` の「project-level model」、`README.md` のファイル一覧の `# model, sandbox, approval`)
 - Evidence to capture: `docs/evidence/codex-config-2027-01-01.md`
 
 ## Test plan
@@ -127,7 +128,8 @@ B(モデルを呼ぶ。`CODEX_HOME` は変えない。合わせて 20 回まで�
 戻すときは PR を revert する。リリースは人がする。PR の本文の「リリースノートの項目」には次を書く。数値は S2 の結果で確かめ、違えば S2 の値にする。
 
 - 配る `.codex/config.toml` が、モデル名を固定しなくなりました。個人の `~/.codex/config.toml` に `model` があればそのモデル、なければ Codex が選ぶモデルで動きます。同じプロジェクトでも、人によってモデルが変わることがあります。前の版の `gpt-5.6-sol` は ChatGPT アカウントでは使えず、起動しても失敗していました
-- スキルの説明文が Codex のモデルに渡るようになりました(`omit_skill_descriptions = false` と `max_context_tokens = 10000`)。`ralph init` した直後のプロジェクトでは、スキルの一覧が約 6,500 文字増えます。スキルが多い環境では、一覧は最大で 10,000 トークンになります
+- スキルの説明文が Codex のモデルに渡るようになりました(`omit_skill_descriptions = false` と `max_context_tokens = 10000`)。`ralph init` した直後のプロジェクトでは、スキルの一覧が約 6,500 文字増えます(codex-cli 0.179.0)。スキルが多い環境では、一覧は最大で 10,000 トークンになります
+- この 2 つの設定の働きは、Codex の版で変わります。0.179.0 と 0.180.0 では両方が働きます。0.154.0 と 0.174.0 は、もともと説明文を渡していて、上限を上げた分だけ長くなります。0.128.0 では、どちらも無視され、何も変わりません
 - `ralph upgrade` は、`.codex/config.toml` を変えていないプロジェクトでは新しい設定に置き換えます
 - `.codex/config.toml` を手で変えたプロジェクトでは、upgrade はファイルを残し、未解決の drift として知らせて終了コード 3 で終わります。`model` の行を消し、上の 2 つの設定を手で足してください。自分の変更が要らなければ、`ralph adopt .codex/config.toml` で新しい設定に置き換えられます
 - `ralph eject` したプロジェクトでは、upgrade はファイルを残し、違いを報告書の Advisories に載せます。同じように手で直してください
