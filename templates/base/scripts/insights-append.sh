@@ -5,8 +5,15 @@
 #   Required: --slug --flow --phase --verdict --source
 #   Optional: --run-id --cycle N|auto --critical N --high N --medium N --low N
 #             --action-required N --worth-considering N --dismissed N
+#             --kind KIND=N (repeatable)
 #             --driver X --requested-model X --effective-model X
 #             --honored true|false --events-dir DIR --state-dir DIR
+#
+# --kind error-handling=2 --kind naming=1 writes the optional field
+# "finding_kinds": {"error-handling": 2, "naming": 1}; without --kind the field
+# is left out. KIND is lowercase words joined by single hyphens, at most 40
+# characters; docs/insights/README.md lists the recommended ones, and any other
+# kind of that form is accepted. N is 1 or more, and a kind is given once.
 #
 # --cycle auto resolves the standard-pipeline cycle with the same rule as
 # /cross-review step 1: when <state-dir>/active-plan.json and
@@ -38,6 +45,7 @@ _low=""
 _action_required=""
 _worth_considering=""
 _dismissed=""
+_kinds=()
 _driver=""
 _requested_model=""
 _effective_model=""
@@ -73,6 +81,11 @@ Optional:
   --action-required N      ACTION_REQUIRED triage count (default: 0)
   --worth-considering N    WORTH_CONSIDERING triage count (default: 0)
   --dismissed N            DISMISSED triage count (default: 0)
+  --kind KIND=N            Number of findings (1 or more) of one kind, such as
+                           error-handling=2; repeatable, each kind once
+                           (default: omitted). KIND is lowercase words joined
+                           by single hyphens, at most 40 characters; see
+                           docs/insights/README.md for the recommended kinds
   --driver claude|codex    Driver used (default: omitted)
   --requested-model MODEL  Model requested (default: omitted)
   --effective-model MODEL  Model actually used (default: omitted)
@@ -104,6 +117,7 @@ while [ $# -gt 0 ]; do
     --action-required)   shift; _action_required="${1:-}" ;;
     --worth-considering) shift; _worth_considering="${1:-}" ;;
     --dismissed)         shift; _dismissed="${1:-}"       ;;
+    --kind)              shift; _kinds+=("${1:-}")        ;;
     --driver)            shift; _driver="${1:-}"          ;;
     --requested-model)   shift; _requested_model="${1:-}" ;;
     --effective-model)   shift; _effective_model="${1:-}" ;;
@@ -144,6 +158,34 @@ validate_nonneg_int() {
   case "$_vni_val" in
     ''|*[!0-9]*) _err "Invalid non-negative integer for --${_vni_name}: '${_vni_val}'" ;;
   esac
+}
+
+# validate_kinds KIND=N ... — refuse a bad form and a kind given twice. The
+# letters are spelled out because [a-z] matches capitals in some locales.
+validate_kinds() {
+  _vk_seen=" "
+  for _vk_value; do
+    _vk_kind="${_vk_value%%=*}"
+    _vk_count="${_vk_value#*=}"
+    case "$_vk_value" in
+      *=*) ;;
+      *) _err "Invalid value for --kind: '${_vk_value}'. Use <kind>=<count>, such as error-handling=2" ;;
+    esac
+    case "$_vk_kind" in
+      '' | -* | *- | *--* | *[!abcdefghijklmnopqrstuvwxyz-]*) _vk_bad=1 ;;
+      *) _vk_bad=0 ;;
+    esac
+    if [ "$_vk_bad" -eq 1 ] || [ "${#_vk_kind}" -gt 40 ]; then
+      _err "Invalid kind for --kind: '${_vk_kind}'. Use lowercase words joined by single hyphens, at most 40 characters"
+    fi
+    case "$_vk_count" in
+      '' | 0* | *[!0-9]*) _err "Invalid count for --kind ${_vk_kind}: '${_vk_count}'. Use 1 or more; leave out a kind with no finding" ;;
+    esac
+    case "$_vk_seen" in
+      *" ${_vk_kind} "*) _err "Invalid --kind: '${_vk_kind}' is given more than once" ;;
+    esac
+    _vk_seen="${_vk_seen}${_vk_kind} "
+  done
 }
 
 # ─── --cycle auto resolution ──────────────────────────────────────────────────
@@ -226,6 +268,10 @@ validate_nonneg_int "action-required"   "$_action_required"
 validate_nonneg_int "worth-considering" "$_worth_considering"
 validate_nonneg_int "dismissed"         "$_dismissed"
 
+if [ "${#_kinds[@]}" -gt 0 ]; then
+  validate_kinds "${_kinds[@]}"
+fi
+
 # Default cycle to 1 when omitted (source:pipeline events are always cycle >= 1).
 # source:skill events written by post-implementation skills pass --cycle auto so
 # a cycle-2 run is not recorded as cycle 1.
@@ -295,6 +341,12 @@ _json_line="$(jq -cn \
 # Add run_id when provided.
 if [ -n "$_run_id" ]; then
   _json_line="$(printf '%s\n' "$_json_line" | jq -c --arg v "$_run_id" '. + {run_id: $v}')"
+fi
+
+# Add the kinds of the findings when provided.
+if [ "${#_kinds[@]}" -gt 0 ]; then
+  _kinds_json="$(printf '%s\n' "${_kinds[@]}" | jq -cRn '[inputs | split("=") | {(.[0]): (.[1] | tonumber)}] | add')"
+  _json_line="$(printf '%s\n' "$_json_line" | jq -c --argjson v "$_kinds_json" '. + {finding_kinds: $v}')"
 fi
 
 # Add routing fields when provided.

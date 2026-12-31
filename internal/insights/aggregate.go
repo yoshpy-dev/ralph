@@ -1,7 +1,9 @@
 package insights
 
 import (
+	"cmp"
 	"maps"
+	"slices"
 	"sort"
 
 	"github.com/yoshpy-dev/ralph/internal/org"
@@ -42,6 +44,13 @@ type TriageTotals struct {
 	ActionRequired   int `json:"action_required"`
 	WorthConsidering int `json:"worth_considering"`
 	Dismissed        int `json:"dismissed"`
+}
+
+// FindingKindCount is the number of findings of one kind, summed over the
+// events of every phase.
+type FindingKindCount struct {
+	Kind  string `json:"kind"`
+	Count int    `json:"count"`
 }
 
 // EscalationOutcome describes the pipeline outcome for one slug that had
@@ -111,6 +120,11 @@ type AggregateResult struct {
 	SkippedLines int `json:"skipped_lines"`
 	// PerPhase maps phase name to its aggregated stats.
 	PerPhase map[string]*PhaseStats `json:"per_phase"`
+	// FindingKinds lists the kinds of the findings, the most frequent first
+	// and those of the same count by name. Only events that carry
+	// finding_kinds add to it. It is never nil, so the JSON is [] when no
+	// event has a kind.
+	FindingKinds []FindingKindCount `json:"finding_kinds"`
 	// Escalations holds slugs that had events at cycle >= 2.
 	Escalations []EscalationOutcome `json:"escalations"`
 	// Receipts holds org runtime model receipts grouped by org_id x seat_id
@@ -138,6 +152,8 @@ func Aggregate(events []Event, stats ReadStats) *AggregateResult {
 		honored int
 	}
 	phaseRouting := make(map[string]*routingAccum)
+
+	kindCounts := make(map[string]int)
 
 	for _, ev := range events {
 		ps, ok := agg.PerPhase[ev.Phase]
@@ -170,6 +186,10 @@ func Aggregate(events []Event, stats ReadStats) *AggregateResult {
 		ps.Findings.Medium += ev.Findings.Medium
 		ps.Findings.Low += ev.Findings.Low
 
+		for kind, n := range ev.FindingKinds {
+			kindCounts[kind] += n
+		}
+
 		ps.Triage.ActionRequired += ev.Triage.ActionRequired
 		ps.Triage.WorthConsidering += ev.Triage.WorthConsidering
 		ps.Triage.Dismissed += ev.Triage.Dismissed
@@ -194,6 +214,8 @@ func Aggregate(events []Event, stats ReadStats) *AggregateResult {
 		}
 		slugPhaseVerdict[ev.Slug][ev.Cycle][ev.Phase] = ev.Verdict
 	}
+
+	agg.FindingKinds = sortedKindCounts(kindCounts)
 
 	// Compute per-phase honored-rate from routing accumulator.
 	for phase, ra := range phaseRouting {
@@ -223,6 +245,19 @@ func Aggregate(events []Event, stats ReadStats) *AggregateResult {
 	}
 
 	return agg
+}
+
+// sortedKindCounts turns counts into a list in the order FindingKinds
+// documents. The list is empty, not nil, when counts is.
+func sortedKindCounts(counts map[string]int) []FindingKindCount {
+	list := make([]FindingKindCount, 0, len(counts))
+	for kind, n := range counts {
+		list = append(list, FindingKindCount{Kind: kind, Count: n})
+	}
+	slices.SortFunc(list, func(a, b FindingKindCount) int {
+		return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Kind, b.Kind))
+	})
+	return list
 }
 
 // AggregateReceipts groups receipts by org_id x seat_id (Orgs sorted by

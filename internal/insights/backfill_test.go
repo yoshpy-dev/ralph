@@ -616,6 +616,11 @@ func TestAppendBackfillEvent_JSONStructure(t *testing.T) {
 	if _, ok := m["source_report_path"]; !ok {
 		t.Error("JSON missing source_report_path field")
 	}
+	// A report's findings carry no kind that backfill reads, so the optional
+	// field is left out, not written as null.
+	if v, ok := m["finding_kinds"]; ok {
+		t.Errorf("JSON has finding_kinds %s, want no such field", v)
+	}
 }
 
 // writeCrossReviewReport writes body as a cross-review-triage report under

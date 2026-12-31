@@ -3,7 +3,8 @@
 # schema-v1-valid JSON lines; rejects invalid inputs with exit != 0 and
 # produces no file; enum validation enforced; counts land in findings/triage
 # objects; --events-dir override works; --cycle auto resolves the cycle from
-# the standard-pipeline state dir and falls back to 1.
+# the standard-pipeline state dir and falls back to 1; --kind records the kinds
+# of the findings and refuses a bad form or a duplicate.
 
 set -eu
 
@@ -400,6 +401,79 @@ assert_eq "8i. default state dir is the repo root's" "2" "$(cycle_of default-rep
 assert_eq "8j. default state dir outside git is the current directory's" "2" "$(cycle_of default-nogit)"
 
 cd "$OLD_DIR"; rm -rf "$TMP8"; trap - EXIT INT TERM
+
+# ── Case 9: --kind records the kinds of the findings ─────────────────────────
+printf '\n==> Case 9: --kind records the kinds of the findings\n'
+
+TMP9="$(mktemp -d)"
+trap 'cd "$OLD_DIR"; rm -rf "$TMP9"' EXIT INT TERM
+
+# append_kinds DIR [ARG ...] — append one event with the arguments to
+# $TMP9/DIR; sets _rc and _err9 (stderr).
+append_kinds() {
+  _dir9="${TMP9}/$1"
+  shift
+  _rc=0
+  _err9="$(bash "$APPEND_SH" --slug kinds --flow standard --phase self_review \
+    --verdict pass --source skill --events-dir "$_dir9" "$@" 2>&1 >/dev/null)" || _rc=$?
+}
+
+# kinds_event DIR FILTER — a jq filter over the events of append_kinds DIR.
+kinds_event() {
+  jq -cs "$2" "${TMP9}/$1/${DATE}-kinds.jsonl" 2>/dev/null || printf 'NO-EVENT'
+}
+
+# kind_refused NAME ERROR ARG ... — the arguments are refused with a message
+# that has ERROR, and not even the events directory is made.
+kind_refused() {
+  _name9="$1"
+  _want9="$2"
+  shift 2
+  append_kinds refused "$@"
+  assert_eq "$_name9: exit 1" "1" "$_rc"
+  case "$_err9" in
+    *"$_want9"*) pass "$_name9: the error names it" ;;
+    *) fail "$_name9: the error names it"; printf '    want: %s\n     got: %s\n' "$_want9" "$_err9" ;;
+  esac
+  assert_eq "$_name9: nothing written" "no" "$([ -e "${TMP9}/refused" ] && echo yes || echo no)"
+}
+
+DATE="$(date -u '+%Y-%m-%d')"
+FORTY="abcdefghij-abcdefghij-abcdefghij-abcdefg"
+
+append_kinds two --high 1 --low 2 --kind error-handling=2 --kind naming=1
+assert_eq "9a. two kinds: exit 0" "0" "$_rc"
+assert_eq "9b. finding_kinds holds each kind with its count" '{"error-handling":2,"naming":1}' "$(kinds_event two '.[0].finding_kinds')"
+assert_eq "9c. schema stays 1" "1" "$(kinds_event two '.[0].schema')"
+assert_eq "9d. the severity counts are as given" '{"critical":0,"high":1,"medium":0,"low":2}' "$(kinds_event two '.[0].findings')"
+
+append_kinds none
+assert_eq "9e. no --kind: no finding_kinds field" "false" "$(kinds_event none '.[0] | has("finding_kinds")')"
+
+append_kinds long --kind "$FORTY=12"
+assert_eq "9f. a kind of 40 characters" "{\"$FORTY\":12}" "$(kinds_event long '.[0].finding_kinds')"
+
+append_kinds own --kind house-rule=1
+assert_eq "9g. a kind that is not in the README's list" '{"house-rule":1}' "$(kinds_event own '.[0].finding_kinds')"
+
+append_kinds part --kind stale-doc=1 --kind doc=2
+assert_eq "9g2. a kind that is part of another is not a duplicate" '{"stale-doc":1,"doc":2}' "$(kinds_event part '.[0].finding_kinds')"
+
+kind_refused "9h. a kind of 41 characters" "'${FORTY}h'" --kind "${FORTY}h=1"
+for _bad in Naming error_handling 'error handling' -naming naming- error--handling n1 命名 ''; do
+  kind_refused "9i. the kind \"$_bad\"" "Invalid kind for --kind: '$_bad'" --kind "$_bad=1"
+done
+for _bad in 0 -1 1.5 02 many '' '1=2'; do
+  kind_refused "9j. the count \"$_bad\"" "Invalid count for --kind naming: '$_bad'" --kind "naming=$_bad"
+done
+kind_refused "9k. no count" "Invalid value for --kind: 'naming'" --kind naming
+kind_refused "9l. an empty value" "Invalid value for --kind: ''" --kind ''
+kind_refused "9m. two kinds in one value" "Invalid count for --kind naming" --kind 'naming=1
+typo=1'
+kind_refused "9n. a kind given twice" "'typo' is given more than once" --kind typo=1 --kind naming=1 --kind typo=2
+kind_refused "9o. a good kind before a bad one" "Invalid kind for --kind: 'Typo'" --kind naming=1 --kind Typo=1
+
+cd "$OLD_DIR"; rm -rf "$TMP9"; trap - EXIT INT TERM
 
 # ── Summary ───────────────────────────────────────────────────────────────────
 printf '\ninsights-append tests: %d passed, %d failed\n' "$PASS" "$FAIL"
