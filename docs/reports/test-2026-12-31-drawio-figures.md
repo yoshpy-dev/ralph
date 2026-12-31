@@ -87,7 +87,7 @@
 | --- | --- | --- | --- |
 | `test-detect-changed-languages.sh`「no ralph on PATH writes nothing on stderr」(235/236) | stderr に `rm: Claude Code's rm check ran 200 times, …` | Claude Code が PATH の先頭に置く `rm` の確認用スクリプト。テストが `command -v rm` で見つけたそれを `exec` で包み、包みだけの PATH で走らせるので、呼び出しが輪になる | 端末の設定もテストの準備も変えないと orchestrator が決めた。設定のない環境では通る |
 | `test-xreview-helpers.sh`「3f. no ralph on PATH writes nothing on stderr」(52/53) | 同上 | 同上 | 同上 |
-| `test-secret-scan.sh`(5 件 pass のあと中断) | 「range added secret exits 1」の準備の `git commit` が失敗し、`set -e` で終わる | git の個人設定の pre-commit の hook(`hook.dena-secret-scan`、gitleaks)が、偽の token のコミットを止める | 同上 |
+| `test-secret-scan.sh`(5 件 pass のあと中断) | 「range added secret exits 1」の準備の `git commit` が失敗し、`set -e` で終わる | git の個人設定にある secret scan の pre-commit の hook(gitleaks)が、偽の token のコミットを止める | 同上 |
 
 テストの側を直すなら、前の 2 本は `rm` だけ包まずに `ln -s` にする(その写しは通った)。3 本目は、この場合を設定を切り離す節の後ろへ移す(未実行)。
 
