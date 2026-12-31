@@ -7,6 +7,8 @@
 
 - 追記: 下の Findings の LOW 6 件の直し(`git diff b302106d 712ada35`、HEAD `712ada35`)を同じ cycle 1 の中で確かめた。結果は「LOW 6 件の行き先」。今の判定は Recommendation の行
 
+- 追記(直し 2): `/test` の抜けの直し(`git diff 4d91a015 9399c2d6 -- scripts tests/test-drawio-figures.sh .claude`)を同じ cycle 1 の中で見た。HEAD は `97057bb5`(`9399c2d6` の後ろは計画の記録だけ)。結果は「直し 2(D8 から D10)の確認」と Findings の表の 7、8 行目
+
 ## Evidence reviewed
 
 - `scripts/drawio-figures.sh` の全文、`scripts/plan-visual.sh` と `scripts/check-template.sh` の差分
@@ -28,6 +30,8 @@
 | LOW | readability | `/pr` の「`.drawio` がなければページの inline SVG を直す」と、`diagrams.md` の「draw.io が書いた `<svg>` は直さない」がぶつかる場面がある。図は draw.io で描いたのに `.drawio` が残っていない場合(手で消した、別の作業ツリーでページだけ写した)で、どちらに従うかが決まらない | `.claude/skills/pr/SKILL.md:39`、`.claude/skills/plan/diagrams.md:84-85` | `/pr` の文に「`<svg>` が draw.io の出力(`data-cell-id` がある)で `.drawio` がないときは、ページの図を全部 inline SVG で描き直す」を足す |
 | LOW | readability | `/spec` の手順 8 は「`/pr` の 5.a の `gh` の項、5.b、5.c」を借りるが、5.c の末尾は「Then continue with Step 6」で、`/spec` の手順 6 は出力先の選択なので読み違えうる | `.claude/skills/spec/SKILL.md:166-167`、`.claude/skills/pr/SKILL.md:55` | `/spec` 側に「5.c の最後の Step 6 は `/pr` の手順。ここでは push の確認と worktree の cleanup に進む」と 1 文足す |
 | LOW | readability | 「draw.io が動かないとき」の終了コード 1 の分類に、スクリプトが出す 2 つの失敗が入っていない。「the exported SVG has no data-cell-id ... update draw.io」と「draw.io did not write a PNG file」で、`check` は 0 なので 3 番目の項に当たるはずだが、括弧内の例(失敗、60 秒、cell の欠け)には出てこない。前者は打ち直しても直らない | `.claude/skills/drawio-figures/SKILL.md:92-99`、`scripts/drawio-figures.sh:692`、`:804` | 3 番目の項の括弧に 2 つを足す |
+| LOW | readability | (直し 2)D10 の説明が検出の範囲より広い。冒頭のコメントは「what else XML does not allow」、usage は「or other broken XML」と書くが、見るのは閉じ忘れ、開始のない終了タグ、属性の重なり、コメントの `--` だけ。属性の間の空白がない `id="a"vertex="1"`、タグの外の裸の `<` と `&`、`</ mxCell>` は所見なし、終了コード 0 だった。draw.io がこれらをどう扱うかは確かめていない | `scripts/drawio-figures.sh:33-37`、`:82` | 「XML の次の 4 つ」と列挙する形にして、「other broken XML」を外す |
+| LOW | maintainability | (直し 2)ファイルが 800 行の目安を超えて大きくなった。スクリプトは 919 行、テストは 992 行。`scan_figure` の awk は 1 つのプログラムに D1 から D10 とタグの stack が入っている | `scripts/drawio-figures.sh`、`tests/test-drawio-figures.sh` | この PR では分けなくてよい。次に `check` の規則を足すときに、awk を別ファイルに分けるか、テストを `check` と `embed`/`png` に分ける |
 
 ## LOW 6 件の行き先(HEAD `712ada35`)
 
@@ -44,6 +48,20 @@
 
 直しが作った新しい問題は見つからなかった。テストの差分は読んだが、実行していない。
 
+## 直し 2(D8 から D10)の確認(HEAD `97057bb5`)
+
+| 見たところ | 結果 |
+| --- | --- |
+| タグの stack の後始末 | `close_to` が外した段に応じて `CELL`、`CELL_LEVEL`、`LABEL`、`IN_OBJECT` を戻す。自分で閉じる cell と object は stack に積まず、その場で戻す。閉じ忘れの cell の次の cell は、先に `close_to` してから始まる。戻し忘れは見つからなかった |
+| 2 ページ目 | タグを積むだけで cell は読まないので、閉じ忘れは D10 に出る。1 ページ目で開いたままの cell は `</diagram>` で閉じる。属性の所見は出ないが、2 ページ以上は D7 で必ず落ちる |
+| `cells` モード | 出力の式は変わっていない。正しい図では同じ一覧になる。壊れた図では前の cell の扱いが変わるが、`check` が先に止める |
+| D5 があるときに D8 から D10 を出さない | `MISREAD` が立つ 1 ページ目のタグは必ず `check_values` を通るので、D5 なしで所見だけが消えて終了コード 0 になる道はない |
+| 所見の文 | どれも cell の id と直す場所が分かる。`</mxCell` の `>` が抜けた図は「closes no open <mxCell>」と出て、抜けた場所そのものは指さないが、止まる |
+| テストの fixture | 所見ごとに 1 行の fixture で、名前から意図が分かる。順序のテストの期待値(`'d: D9: '"${_no_size#*: D9: }"`)は少し読みにくい。所見には数えていない |
+| スキルの追加の 1 項 | ほかの項と食い違わない |
+
+手元の probe は `check` だけで、draw.io もテストも実行していない。
+
 ## Positive notes
 
 - ページと PNG の置き換えは、出力先と同じディレクトリの一時ディレクトリに書いてから `mv` する形で、書き出し、SVG の照合、PNG の署名の確認がすべて済んでから行う。途中で失敗しても元のファイルに触らない
@@ -57,9 +75,9 @@
 | Debt item | Impact | Why deferred | Trigger to pay down | Related plan/report |
 | --- | --- | --- | --- | --- |
 
-後回しに決めた項目はないので、`docs/tech-debt/` には足していない。上の LOW 6 件は直った。`scripts/drawio-figures.sh` は 850 行(指摘した時点は 830 行)で、800 行の目安を少し超える(awk の共通部分と 3 つのサブコマンドで構成されていて、今は分ける理由は弱いと判断した)。
+後回しに決めた項目はないので、`docs/tech-debt/` には足していない。最初の LOW 6 件は直った。ファイルの大きさは Findings の 8 行目。直さずに進めるなら台帳に 1 行足す。
 
 ## Recommendation
 
-- Merge: 可(HEAD `712ada35`)。CRITICAL 0、HIGH 0、MEDIUM 0、LOW 6。LOW 6 件は `712ada35` で直り、開いている所見はない
-- Follow-ups: なし
+- Merge: 可(HEAD `97057bb5`)。CRITICAL 0、HIGH 0、MEDIUM 0、LOW 8。うち 6 件は `712ada35` で直り、開いているのは直し 2 の 2 件
+- Follow-ups: LOW 7 はコメントと usage の文の直し。LOW 8 は次に `check` を広げるときに分ける
