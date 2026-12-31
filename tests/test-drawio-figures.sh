@@ -1,0 +1,696 @@
+#!/usr/bin/env sh
+set -eu
+
+# test-drawio-figures.sh — scripts/drawio-figures.sh check / embed / png.
+# draw.io is always a stand-in, first on PATH: the real one never starts. The
+# cases without a draw.io, or with a short timeout, run a copy of the script
+# whose DRAWIO_APP or DRAWIO_TIMEOUT line is changed.
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+FIGURES="${PROJECT_ROOT}/scripts/drawio-figures.sh"
+SH="$(command -v sh)"
+
+_pass=0
+_fail=0
+_total=0
+_tmp=""
+
+cleanup() {
+  if [ -n "$_tmp" ]; then
+    chmod -R u+w "$_tmp"
+    rm -rf "$_tmp"
+  fi
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
+pass() {
+  _total=$((_total + 1))
+  _pass=$((_pass + 1))
+  printf '  PASS: %s\n' "$1"
+}
+
+fail() {
+  _total=$((_total + 1))
+  _fail=$((_fail + 1))
+  printf '  FAIL: %s\n' "$1"
+}
+
+assert_eq() {
+  if [ "$2" = "$3" ]; then
+    pass "$1"
+  else
+    fail "$1"
+    printf '    expected: %s\n    actual:   %s\n' "$2" "$3"
+  fi
+}
+
+# assert_contains <desc> <substring> <file>
+assert_contains() {
+  if [ -f "$3" ] && grep -Fq -- "$2" "$3"; then
+    pass "$1"
+  else
+    fail "$1"
+    printf '    missing text: %s\n' "$2"
+    if [ -f "$3" ]; then
+      sed 's/^/    | /' "$3"
+    fi
+  fi
+}
+
+# assert_not_contains <desc> <substring> <file>
+assert_not_contains() {
+  if [ -f "$3" ] && ! grep -Fq -- "$2" "$3"; then
+    pass "$1"
+  else
+    fail "$1"
+    printf '    unexpected text: %s\n' "$2"
+  fi
+}
+
+assert_empty_file() {
+  if [ ! -s "$2" ]; then
+    pass "$1"
+  else
+    fail "$1"
+    sed 's/^/    | /' "$2"
+  fi
+}
+
+# assert_absent <desc> <path>
+assert_absent() {
+  if [ ! -e "$2" ]; then
+    pass "$1"
+  else
+    fail "$1"
+    printf '    exists: %s\n' "$2"
+  fi
+}
+
+# assert_same_bytes <desc> <expected file> <actual file>
+assert_same_bytes() {
+  if cmp -s "$2" "$3"; then
+    pass "$1"
+  else
+    fail "$1"
+    diff "$2" "$3" | cut -c1-300 | sed 's/^/    | /' || true
+  fi
+}
+
+# assert_clean <desc> — no temporary file is left in TMPDIR or beside the
+# outputs.
+assert_clean() {
+  assert_eq "$1" "" "$(find "$TMPDIR" -mindepth 1; find "$_dir" -name '.drawio-figures*')"
+}
+
+# assert_before_hang_ends <desc> <start> — less than 20 of the 30 seconds of
+# the stand-in's hang have passed since <start> (date +%s), so the script
+# stopped it and did not wait for its end.
+assert_before_hang_ends() {
+  _elapsed=$(($(date +%s) - $2))
+  if [ "$_elapsed" -lt 20 ]; then
+    pass "$1"
+  else
+    fail "$1"
+    printf '    took %s seconds\n' "$_elapsed"
+  fi
+}
+
+# processes_of <script> — the command line of every process that runs it.
+processes_of() {
+  ps -A -ww -o args= | awk -v script="$1" 'index($0, script) && !index($0, "awk")'
+}
+
+# assert_dead <desc> <pid...> — none of the processes runs.
+assert_dead() {
+  _desc="$1"
+  shift
+  _alive=""
+  for _pid in "$@"; do
+    if kill -0 "$_pid" 2>/dev/null; then
+      _alive="$_alive $_pid"
+      kill -KILL "$_pid" 2>/dev/null || true
+    fi
+  done
+  assert_eq "$_desc" "" "$_alive"
+}
+
+# run <command...> — run with stdout in $_out, stderr in $_err, exit code in
+# $_rc, and the stand-in's records emptied first.
+run() {
+  rm -rf "$FAKE_STATE"
+  mkdir "$FAKE_STATE"
+  set +e
+  "$@" >"$_out" 2>"$_err"
+  _rc=$?
+  set -e
+}
+
+# run_fake <VAR=value> <command...> — run with one setting of the stand-in.
+run_fake() {
+  run env "$@"
+}
+
+_tmp="$(mktemp -d)"
+_tmp="$(cd "$_tmp" && pwd)"
+_out="$_tmp/stdout"
+_err="$_tmp/stderr"
+_rc=0
+# The figures, pages, and PNG files sit in a directory with a space.
+_dir="$_tmp/dir with space"
+TMPDIR="$_tmp/tmpdir"
+FAKE_STATE="$_tmp/state"
+mkdir "$_tmp/bin" "$_tmp/tools" "$_dir" "$TMPDIR" "$FAKE_STATE"
+export TMPDIR FAKE_STATE
+
+# The stand-in draw.io. It records its arguments in $FAKE_STATE/args.<format>
+# and, for svg, writes an SVG in the shape of a real export (32.6.10 and
+# 33.0.9): one <g data-cell-id> per id in the figure, and the "Text is not
+# SVG" notice at the end. $FAKE_STATE/body holds what is between the <svg>
+# tag and the notice. Settings:
+#   FAKE_MODE   nothing (exit 0, no file), noids (no data-cell-id), exit3
+#               (30 lines of output, exit 3), notpng (a png that is none),
+#               slow (0.4 seconds), hang (30 seconds)
+#   FAKE_DROP   ids left out of the SVG
+#   FAKE_EMPTY  ids whose group is empty
+#   FAKE_EDITS  a file that gets one more line during the run
+cat > "$_tmp/bin/drawio" <<'STUB'
+#!/bin/sh
+_format=""
+_target=""
+_source=""
+_previous=""
+for _arg in "$@"; do
+  case "$_previous" in
+    -f) _format="$_arg" ;;
+    -o) _target="$_arg" ;;
+  esac
+  _previous="$_arg"
+  _source="$_arg"
+done
+printf '%s\n' "$@" > "$FAKE_STATE/args.$_format"
+echo "stand-in output"
+[ -z "${FAKE_EDITS:-}" ] || printf '\nadded during the run\n' >> "$FAKE_EDITS"
+case "${FAKE_MODE:-}" in
+  nothing) exit 0 ;;
+  exit3)
+    _i=0
+    while [ "$_i" -lt 30 ]; do
+      _i=$((_i + 1))
+      echo "failure line $_i." >&2
+    done
+    exit 3
+    ;;
+  hang)
+    # Like a wrapper that starts the app as a child, both deaf to TERM.
+    trap '' TERM
+    sleep 30 &
+    printf '%s\n' "$$" "$!" > "$FAKE_STATE/pids"
+    wait
+    ;;
+  slow) sleep 0.4 ;;
+esac
+if [ "$_format" = png ]; then
+  if [ "${FAKE_MODE:-}" = notpng ]; then
+    echo "not a png" > "$_target"
+  else
+    printf '\211PNG\r\n\032\nrest of the image' > "$_target"
+  fi
+  exit 0
+fi
+{ cat "$_source"; echo; } | tr '\n' ' ' | tr '<' '\n' \
+  | awk -v drop=" ${FAKE_DROP:-} " -v empty=" ${FAKE_EMPTY:-} " -v mode="${FAKE_MODE:-}" '
+    BEGIN { ORS = ""; print "<defs/><g>" }
+    /^(mxCell|object|UserObject) / {
+      if (!match($0, / id=("[^"]*"|\047[^\047]*\047)/)) next
+      id = substr($0, RSTART + 5, RLENGTH - 6)
+      gsub(/"/, "\\&quot;", id)
+      if (index(drop, " " id " ")) next
+      print (mode == "noids") ? "<g>" : "<g data-cell-id=\"" id "\""
+      if (index(empty, " " id " ")) { print "/>"; next }
+      if (mode != "noids") print ">"
+      print "<g><rect width=\"10\" height=\"10\"/></g><switch><foreignObject><div>" id "</div></foreignObject><text>" id "</text></switch></g>"
+    }
+    END { print "</g>" }
+  ' > "$FAKE_STATE/body"
+{
+  printf '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "svg11.dtd">\n'
+  printf '<svg xmlns="http://www.w3.org/2000/svg" style="color-scheme: light;" viewBox="0 0 20 20">'
+  cat "$FAKE_STATE/body"
+  printf '<switch><g requiredFeatures="http://www.w3.org/TR/SVG11/feature#Extensibility"/>'
+  printf '<a transform="translate(0,-5)" xlink:href="https://www.drawio.com/doc/faq/svg-export-text-problems" target="_blank">'
+  printf '<text x="50%%" y="100%%">Text is not SVG - cannot display</text></a></switch></svg>'
+} > "$_target"
+STUB
+# A sleep that records its process id, to find one that is left running.
+_sleep="$(command -v sleep)"
+cat > "$_tmp/bin/sleep" <<STUB
+#!/bin/sh
+echo "\$\$" >> "\$FAKE_STATE/sleeps"
+exec "$_sleep" "\$@"
+STUB
+chmod +x "$_tmp/bin/drawio" "$_tmp/bin/sleep"
+PATH="$_tmp/bin:$PATH"
+export PATH
+
+# What the script runs, for the cases whose PATH holds no drawio.
+for _tool in awk cat cp env grep mktemp mv od ps rm sed sleep tail tr; do
+  ln -s "$(command -v "$_tool")" "$_tmp/tools/$_tool"
+done
+
+# write_fig <file> <xml...> — a figure with the root cells and <xml>.
+write_fig() {
+  _file="$1"
+  shift
+  {
+    printf '%s\n' '<mxGraphModel>' '<root>' '<mxCell id="0"/>' '<mxCell id="1" parent="0"/>'
+    printf '%s\n' "$@"
+    printf '%s\n' '</root>' '</mxGraphModel>'
+  } > "$_file"
+}
+
+_geo='<mxGeometry x="1" y="1" width="9" height="9" as="geometry"/>'
+_edge_geo='<mxGeometry relative="1" as="geometry"/>'
+_box_a="<mxCell id=\"n-a\" value=\"A\" style=\"rounded=1;html=1;\" vertex=\"1\" parent=\"1\">$_geo</mxCell>"
+_box_b="<mxCell id=\"n-b\" value=\"B\" style=\"html=1;\" vertex=\"1\" parent=\"1\">$_geo</mxCell>"
+
+# check_xml <desc> <expected output> <xml...> — check a figure of the box n-a
+# and <xml>; an empty expected output means exit 0, else exit 1.
+check_xml() {
+  _desc="$1"
+  _expected="$2"
+  shift 2
+  write_fig "$_dir/case.drawio" "$_box_a" "$@"
+  run "$FIGURES" check "$_dir/case.drawio"
+  assert_eq "$_desc" "$_expected" "$(cat "$_out")"
+  if [ -n "$_expected" ]; then
+    assert_eq "$_desc: exits 1" 1 "$_rc"
+  else
+    assert_eq "$_desc: exits 0" 0 "$_rc"
+  fi
+}
+
+# label_cell <style> <value> — a box l with that raw label.
+label_cell() {
+  printf '<mxCell id="l" value="%s" style="%s" vertex="1" parent="1">%s</mxCell>\n' "$2" "$1" "$_geo"
+}
+
+printf '==> usage\n'
+run "$FIGURES"
+assert_eq "no args exits 1" 1 "$_rc"
+assert_contains "no args prints usage on stderr" "Usage:" "$_err"
+assert_empty_file "no args prints nothing on stdout" "$_out"
+run "$FIGURES" --help
+assert_eq "--help exits 0" 0 "$_rc"
+assert_contains "--help lists check" "  scripts/drawio-figures.sh check <fig.drawio>" "$_out"
+assert_contains "--help lists embed" "  scripts/drawio-figures.sh embed <page.html> <figure-id> <fig.drawio> [--label <text>]" "$_out"
+assert_contains "--help lists png" "  scripts/drawio-figures.sh png <fig.drawio> <out.drawio.png> [--scale <n>]" "$_out"
+run "$FIGURES" bogus
+assert_eq "unknown subcommand exits 1" 1 "$_rc"
+assert_contains "unknown subcommand prints usage on stderr" "Usage:" "$_err"
+run "$FIGURES" check
+assert_eq "check without a file exits 1" 1 "$_rc"
+run "$FIGURES" check "$_dir/missing.drawio"
+assert_eq "check on a missing file exits 1" 1 "$_rc"
+assert_contains "check names the missing file on stderr" "missing.drawio" "$_err"
+run "$FIGURES" embed "$_dir/page.html" fig-a
+assert_eq "embed without a figure file exits 1" 1 "$_rc"
+run "$FIGURES" png "$_dir/good.drawio"
+assert_eq "png without an output exits 1" 1 "$_rc"
+if grep -Fxq 'DRAWIO_TIMEOUT=60' "$FIGURES"; then
+  pass "draw.io gets 60 seconds"
+else
+  fail "draw.io gets 60 seconds"
+fi
+if grep -Fxq 'DRAWIO_APP="/Applications/draw.io.app/Contents/MacOS/draw.io"' "$FIGURES"; then
+  pass "the macOS app is the second place to look for draw.io"
+else
+  fail "the macOS app is the second place to look for draw.io"
+fi
+
+printf '==> check: a figure with nothing wrong\n'
+# Each line holds something close to a finding that is right.
+_good="$_dir/good.drawio"
+write_fig "$_good" \
+  "$_box_a" "$_box_b" \
+  "<!-- <x> <mxCell id=\"n-a\" parent=\"nowhere\" value=\"a < b & c\" edge=\"1\"/> -->" \
+  "<mxCell id=\"escaped\" value=\"&amp;lt;slug&amp;gt; &lt;br&gt; &lt;BR&gt; 1 &lt; 2 &amp;amp; a > b\" style=\"html=1;\" vertex=\"1\" parent=\"1\">$_geo</mxCell>" \
+  "<mxCell id=\"plain\" value=\"&lt;slug&gt;\" style=\"rounded=1;\" vertex=\"1\" parent=\"1\">$_geo</mxCell>" \
+  "<mxCell id='single' value='&lt;font style=\"color: red\"&gt;x&lt;/font&gt;' style='html=1;' vertex='1' parent='1'>$_geo</mxCell>" \
+  "<object id=\"obj\" label=\"&lt;b&gt;o&lt;/b&gt;\"><mxCell style=\"html=1;\" vertex=\"1\" parent=\"1\">$_geo</mxCell></object>" \
+  "<UserObject id=\"user&amp;obj\" label=\"u\"><mxCell style=\"html=1;\" vertex=\"1\" parent=\"obj\">$_geo</mxCell></UserObject>" \
+  "<mxCell id=\"e-cells\" style=\"html=1;\" edge=\"1\" parent=\"1\" source=\"obj\" target=\"user&#38;obj\">$_edge_geo</mxCell>" \
+  '<mxCell id="e-points" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="1" y="1" as="sourcePoint"/><mxPoint x="9" y="1" as="targetPoint"/></mxGeometry></mxCell>'
+run "$FIGURES" check "$_good"
+assert_eq "a right figure exits 0" 0 "$_rc"
+assert_empty_file "a right figure prints nothing on stdout" "$_out"
+assert_empty_file "a right figure prints nothing on stderr" "$_err"
+assert_absent "check does not start draw.io" "$FAKE_STATE/args.svg"
+{
+  printf '<?xml version="1.0"?>\n<mxfile host="Electron"><diagram id="d" name="Page-1">\n'
+  cat "$_good"
+  printf '</diagram></mxfile>\n'
+} > "$_dir/mxfile.drawio"
+run "$FIGURES" check "$_dir/mxfile.drawio"
+assert_eq "an uncompressed <mxfile> with one page exits 0" 0 "$_rc"
+assert_empty_file "an uncompressed <mxfile> with one page prints nothing" "$_out"
+
+printf '==> check: findings\n'
+check_xml "D1: an id on two cells" "n-a: D1: the id is on 2 cells" "$_box_a"
+check_xml "D1: an object with the id of a cell" "n-a: D1: the id is on 2 cells" \
+  "<object id=\"n-a\" label=\"x\"><mxCell vertex=\"1\" parent=\"1\">$_geo</mxCell></object>"
+check_xml "D2: an unknown parent" "c: D2: parent is no cell: nowhere" \
+  "<mxCell id=\"c\" vertex=\"1\" parent=\"nowhere\">$_geo</mxCell>"
+_no_geometry='e: D3: an edge without <mxGeometry relative="1" as="geometry"/>'
+check_xml "D3: an edge without a geometry" "$_no_geometry" \
+  '<mxCell id="e" edge="1" parent="1" source="n-a" target="n-a"/>'
+check_xml "D3: a geometry without as=\"geometry\"" "$_no_geometry" \
+  '<mxCell id="e" edge="1" parent="1" source="n-a" target="n-a"><mxGeometry relative="1"/></mxCell>'
+check_xml "D4: an unknown target" "e: D4: target is no cell: gone" \
+  "<mxCell id=\"e\" edge=\"1\" parent=\"1\" source=\"n-a\" target=\"gone\">$_edge_geo</mxCell>"
+check_xml "D4: an unknown source, with a point beside it" "e: D4: source is no cell: gone" \
+  '<mxCell id="e" edge="1" parent="1" source="gone" target="n-a"><mxGeometry relative="1" as="geometry"><mxPoint x="1" as="sourcePoint"/></mxGeometry></mxCell>'
+check_xml "D4: no source and no point, a target point only" 'e: D4: no source, and no <mxPoint as="sourcePoint">' \
+  '<mxCell id="e" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="1" as="targetPoint"/></mxGeometry></mxCell>'
+check_xml "D5: a bare < in a value" 'l: D5: value has a bare "<"; write &lt;' "$(label_cell 'html=1;' 'a <b> c')"
+_bare_amp='l: D5: value has a bare "&", or an entity that XML does not define; write &amp;'
+check_xml "D5: a bare & in a value" "$_bare_amp" "$(label_cell 'html=1;' 'R & D')"
+check_xml "D5: an HTML entity that XML lacks" "$_bare_amp" "$(label_cell 'html=1;' 'a&nbsp;b')"
+check_xml "D5: an unescaped quote in a value" \
+  'l: D5: text in <mxCell> that is not name="value": font-size: (an unescaped quote in a value? write &quot;)' \
+  "$(label_cell 'html=1;' '&lt;font style="font-size: 12px"&gt;x&lt;/font&gt;')"
+_slug='l: D6: the label has <slug> as a tag, and draw.io drops it; write &amp;lt;slug&amp;gt; to show it'
+check_xml "D6: a placeholder read as a tag" "$_slug" "$(label_cell 'rounded=1;html=1;' '/plan &lt;slug&gt; and &lt;slug&gt;')"
+check_xml "D6: decimal and hexadecimal references" "$_slug" "$(label_cell 'html=1;' '&#60;slug&#x3E;')"
+check_xml "D6: a tag with no end" 'l: D6: the label has <b as a tag, and draw.io drops it; write &amp;lt;b to show it' \
+  "$(label_cell 'html=1;' 'if a&lt;b then')"
+check_xml "D6: the label of an object" "$_slug" \
+  "<object id=\"l\" label=\"&lt;slug&gt;\"><mxCell style=\"html=1;\" vertex=\"1\" parent=\"1\">$_geo</mxCell></object>"
+check_xml "D6: html=1 turned off by a later html=0" "" "$(label_cell 'html=1;html=0;' '&lt;slug&gt;')"
+
+write_fig "$_dir/case.drawio" \
+  '<mxCell id="layer" parent="0" visible="0"/>' \
+  "<mxCell id=\"in-layer\" vertex=\"1\" parent=\"layer\">$_geo</mxCell>"
+run "$FIGURES" check "$_dir/case.drawio"
+assert_eq "D7: no shape but one in a hidden layer" 'file: D7: no shape to draw (no visible cell with vertex="1")' "$(cat "$_out")"
+assert_eq "D7: no shape exits 1" 1 "$_rc"
+printf '<mxfile><diagram id="d">7VhNc5swEP01HNsB+=</diagram></mxfile>\n' > "$_dir/case.drawio"
+run "$FIGURES" check "$_dir/case.drawio"
+assert_eq "D7: a compressed <diagram>" 'file: D7: no <mxGraphModel> in <diagram>, which looks compressed; save the figure as uncompressed XML: drawio -x -f xml -u -o <out.drawio> <file>' "$(cat "$_out")"
+assert_eq "D7: a compressed <diagram> exits 1" 1 "$_rc"
+printf 'a PNG or so: <x y="a & b">\n' > "$_dir/case.drawio"
+run "$FIGURES" check "$_dir/case.drawio"
+assert_eq "D7: a file that is no figure gets that finding only" 'file: D7: no <mxGraphModel>; save the figure as uncompressed XML: drawio -x -f xml -u -o <out.drawio> <file>' "$(cat "$_out")"
+{
+  printf '<mxfile><diagram id="d1">\n'
+  cat "$_good"
+  printf '</diagram><diagram id="d2">\n'
+  cat "$_good"
+  printf '</diagram></mxfile>\n'
+} > "$_dir/case.drawio"
+run "$FIGURES" check "$_dir/case.drawio"
+assert_eq "D7: two pages, whose equal ids are no finding" "file: D7: 2 <diagram> pages; only the first is exported, so keep one per file" "$(cat "$_out")"
+check_xml "findings come one per line, in rule order" \
+  "$(printf '%s\n' 'c: D2: parent is no cell: nowhere' "$_no_geometry" 'cell#5: D5: value has a bare "<"; write &lt;')" \
+  '<mxCell id="e" edge="1" parent="1" source="n-a" target="n-a"/>' \
+  "<mxCell value=\"<\" vertex=\"1\" parent=\"1\">$_geo</mxCell>" \
+  "<mxCell id=\"c\" vertex=\"1\" parent=\"nowhere\">$_geo</mxCell>"
+
+printf '==> embed\n'
+# The page: parts before, the <svg> of fig-a, and parts after it. The parts
+# hold everything that must not be taken for that <svg>, and the page ends
+# without a newline.
+_page="$_dir/page.html"
+_old_svg='<svg class="old" aria-label="1 &gt; 0, a > b"><g><svg><rect/></svg></g><svg/></svg>'
+_other='<figure id="fig-b"><svg aria-label="other"><path d="M 0 0"/></svg></figure>'
+cat > "$_tmp/before" <<'HTML'
+<!doctype html>
+<style>/* <figure id="fig-a"> <svg> */ .a > .b { color: red }</style>
+<!-- <p>old</p> <figure id="fig-a"><svg aria-label="in a comment"></svg></figure> -->
+<svg aria-label="before the figure"></svg>
+<figure id="fig"><svg aria-label="a shorter id"></svg></figure>
+<figure class="easy" title="a > b" id='fig-a'>
+  <h2>図 A <!-- <svg></svg> --></h2>
+HTML
+printf '\n  <svg aria-label="second in the figure"></svg>\n</figure>\n%s\r\n<p>終わり</p>' "$_other" > "$_tmp/after"
+
+# write_page <svg> — the page with <svg> in fig-a.
+write_page() {
+  { cat "$_tmp/before"; printf '%s' "$1"; cat "$_tmp/after"; } > "$_page"
+}
+
+# expect_page <raw aria-label> — $_tmp/expected is the page with the
+# stand-in's last SVG in fig-a.
+expect_page() {
+  {
+    cat "$_tmp/before"
+    printf '<svg role="img" aria-label="%s" xmlns="http://www.w3.org/2000/svg" style="color-scheme: light;" viewBox="0 0 20 20">' "$1"
+    cat "$FAKE_STATE/body"
+    printf '</svg>'
+    cat "$_tmp/after"
+  } > "$_tmp/expected"
+}
+
+write_page "$_old_svg"
+chmod 640 "$_page"
+run "$FIGURES" embed "$_page" fig-a "$_good"
+assert_eq "embed exits 0" 0 "$_rc"
+assert_eq "embed prints the absolute page path" "$_page" "$(cat "$_out")"
+assert_empty_file "embed prints nothing on stderr" "$_err"
+expect_page '1 &gt; 0, a > b'
+assert_same_bytes "embed replaces the first svg of the figure, keeps its label, and nothing else" "$_tmp/expected" "$_page"
+assert_not_contains "the embedded svg has no notice" "Text is not SVG" "$_page"
+assert_eq "embed keeps the mode of the page" "$_page" "$(find "$_page" -perm 640)"
+assert_clean "embed leaves no temporary file"
+printf '%s\n' -x -f svg --svg-theme light --embed-svg-fonts false -o WORK/figure.svg "$_good" > "$_tmp/expected-args"
+sed "s|^$TMPDIR/drawio-figures\.[^/]*/|WORK/|" "$FAKE_STATE/args.svg" > "$_tmp/args"
+assert_same_bytes "embed runs draw.io for a light svg of the absolute figure path" "$_tmp/expected-args" "$_tmp/args"
+assert_absent "embed exports no png" "$FAKE_STATE/args.png"
+
+run "$FIGURES" embed "$_page" fig-a "$_good"
+assert_eq "a second embed exits 0" 0 "$_rc"
+assert_same_bytes "a second embed changes nothing" "$_tmp/expected" "$_page"
+
+run "$FIGURES" embed "$_page" fig-a "$_good" --label 'R&D <"x"> 図'
+assert_eq "--label exits 0" 0 "$_rc"
+expect_page 'R&amp;D &lt;&quot;x&quot;&gt; 図'
+assert_same_bytes "--label is escaped once and replaces the label" "$_tmp/expected" "$_page"
+
+write_page "<svg aria-label='say \"hi\"'></svg>"
+_saved_pwd="$(pwd)"
+cd "$_dir"
+run "$FIGURES" embed page.html fig-a good.drawio --label ' '
+cd "$_saved_pwd"
+assert_eq "relative paths and a blank --label exit 0" 0 "$_rc"
+assert_eq "relative paths print the absolute page path" "$_page" "$(cat "$_out")"
+expect_page 'say &quot;hi&quot;'
+assert_same_bytes "a blank --label keeps the old one, in single quotes with a double one inside" "$_tmp/expected" "$_page"
+
+run_fake "FAKE_EDITS=$_page" "$FIGURES" embed "$_page" fig-a "$_good"
+assert_eq "a page edited while draw.io runs: exits 0" 0 "$_rc"
+assert_contains "a page edited while draw.io runs keeps the edit" "added during the run" "$_page"
+
+# expect_embed_refused <desc> <text on stderr> <args after the page...> —
+# embed exits 1 before draw.io starts and leaves the page alone.
+expect_embed_refused() {
+  _desc="$1"
+  _text="$2"
+  shift 2
+  cp "$_page" "$_tmp/page-before"
+  run "$FIGURES" embed "$_page" "$@"
+  assert_eq "$_desc: exits 1" 1 "$_rc"
+  assert_contains "$_desc: says so" "$_text" "$_err"
+  assert_same_bytes "$_desc: the page stays" "$_tmp/page-before" "$_page"
+  assert_absent "$_desc: draw.io does not start" "$FAKE_STATE/args.svg"
+}
+
+write_page '<svg aria-label=""></svg>'
+expect_embed_refused "no label anywhere" "pass --label" fig-a "$_good"
+expect_embed_refused "an unknown figure" 'no <figure id="fig-z">' fig-z "$_good" --label x
+expect_embed_refused "an unknown option" "unknown option: --lable" fig-a "$_good" --lable x
+expect_embed_refused "--label without a value" "--label needs a value" fig-a "$_good" --label
+write_fig "$_dir/case.drawio" "$_box_a" "$_box_a"
+expect_embed_refused "a figure with a finding" "n-a: D1: " fig-a "$_dir/case.drawio" --label x
+assert_empty_file "a figure with a finding: stdout stays empty" "$_out"
+printf '%s\n%s\n' "$_other" "$_other" > "$_page"
+expect_embed_refused "a figure id used twice" '2 figures have id="fig-b"' fig-b "$_good"
+printf '<figure id="fig-a"><p>x</p>\n%s\n' "$_other" > "$_page"
+expect_embed_refused "a figure with no svg and no end, before another one" 'no <svg> in <figure id="fig-a">' fig-a "$_good" --label x
+printf '<figure id="fig-a"><svg aria-label="x"><g></figure>\n%s\n' "$_other" > "$_page"
+expect_embed_refused "an svg with no end" 'no </svg> for the <svg> in <figure id="fig-a">' fig-a "$_good"
+if [ "$(id -u)" -ne 0 ]; then
+  write_page "$_old_svg"
+  chmod 444 "$_page"
+  expect_embed_refused "a read-only page" "page is not writable" fig-a "$_good"
+  chmod 644 "$_page"
+fi
+
+printf '==> png\n'
+_png="$_dir/out.drawio.png"
+run "$FIGURES" png "$_good" "$_png"
+assert_eq "png exits 0" 0 "$_rc"
+assert_eq "png prints the absolute png path" "$_png" "$(cat "$_out")"
+printf '\211PNG\r\n\032\nrest of the image' > "$_tmp/expected"
+assert_same_bytes "png writes what draw.io wrote" "$_tmp/expected" "$_png"
+printf '%s\n' -x -f png -e -s 2 -b 20 -o WORK/figure.png "$_good" > "$_tmp/expected-args"
+sed "s|^$TMPDIR/drawio-figures\.[^/]*/|WORK/|" "$FAKE_STATE/args.png" > "$_tmp/args"
+assert_same_bytes "png runs draw.io with the diagram inside, scale 2, and a border" "$_tmp/expected-args" "$_tmp/args"
+assert_clean "png leaves no temporary file"
+run "$FIGURES" png "$_good" "$_dir/OUT.PNG" --scale 3
+assert_eq "--scale and an upper-case extension exit 0" 0 "$_rc"
+assert_eq "--scale reaches draw.io" 3 "$(sed -n 6p "$FAKE_STATE/args.png")"
+
+# expect_png_refused <desc> <text on stderr> <args...>
+expect_png_refused() {
+  _desc="$1"
+  _text="$2"
+  shift 2
+  run "$FIGURES" png "$@"
+  assert_eq "$_desc: exits 1" 1 "$_rc"
+  assert_contains "$_desc: says so" "$_text" "$_err"
+  assert_absent "$_desc: draw.io does not start" "$FAKE_STATE/args.svg"
+}
+expect_png_refused "an output that is no .png" "must end in .png" "$_good" "$_dir/out.svg"
+expect_png_refused "a missing output directory" "output directory not found" "$_good" "$_dir/none/out.png"
+expect_png_refused "scale 0" "--scale must be a positive integer: 0" "$_good" "$_png" --scale 0
+expect_png_refused "scale 1.5" "--scale must be a positive integer: 1.5" "$_good" "$_png" --scale 1.5
+expect_png_refused "a missing figure" "figure not found" "$_dir/missing.drawio" "$_png"
+cp "$_good" "$_dir/figure.png"
+expect_png_refused "the figure itself as the output" "same file as the figure" "$_dir/figure.png" "$_dir/figure.png"
+expect_png_refused "a figure with a finding" "n-a: D1: " "$_dir/case.drawio" "$_png"
+if [ "$(id -u)" -ne 0 ]; then
+  mkdir "$_dir/locked"
+  chmod 555 "$_dir/locked"
+  expect_png_refused "a read-only output directory" "output directory is not writable" "$_good" "$_dir/locked/out.png"
+fi
+
+printf '==> failed and incomplete exports\n'
+# expect_export_failure <setting of the stand-in> <text on stderr> — embed and
+# png both exit 1 and leave the page and the PNG as they were.
+expect_export_failure() {
+  run_fake "$1" "$FIGURES" embed "$_page" fig-a "$_good"
+  assert_eq "$1: embed exits 1" 1 "$_rc"
+  assert_contains "$1: embed says so" "$2" "$_err"
+  assert_same_bytes "$1: the page stays" "$_tmp/page-before" "$_page"
+  run_fake "$1" "$FIGURES" png "$_good" "$_png"
+  assert_eq "$1: png exits 1" 1 "$_rc"
+  assert_contains "$1: png says so" "$2" "$_err"
+  assert_same_bytes "$1: the png stays" "$_tmp/png-before" "$_png"
+  assert_clean "$1: no temporary file is left"
+}
+write_page "$_old_svg"
+cp "$_page" "$_tmp/page-before"
+echo "the png from before" > "$_png"
+cp "$_png" "$_tmp/png-before"
+expect_export_failure FAKE_MODE=nothing "draw.io exited 0 but wrote no file"
+assert_contains "the output of draw.io is shown on failure" "stand-in output" "$_err"
+expect_export_failure FAKE_MODE=exit3 "draw.io failed (exit 3)"
+assert_contains "the last line of draw.io is shown" "failure line 30." "$_err"
+assert_contains "the last 20 lines of draw.io are shown" "failure line 11." "$_err"
+assert_not_contains "earlier lines of draw.io are not shown" "failure line 10." "$_err"
+expect_export_failure FAKE_MODE=noids "the exported SVG has no data-cell-id"
+expect_export_failure 'FAKE_DROP=n-b user&amp;obj' "draw.io left out cells of $_good: n-b"
+assert_contains "every cell that is left out is named" "user&obj" "$_err"
+expect_export_failure FAKE_EMPTY=e-cells "draw.io left out cells of $_good: e-cells"
+run_fake FAKE_EMPTY=n-b "$FIGURES" png "$_good" "$_dir/new.png"
+assert_eq "an empty group of a cell that is no edge is no failure" 0 "$_rc"
+run_fake FAKE_MODE=notpng "$FIGURES" png "$_good" "$_png"
+assert_eq "a png without the PNG signature exits 1" 1 "$_rc"
+assert_contains "a png without the PNG signature: says so" "did not write a PNG file" "$_err"
+assert_same_bytes "a png without the PNG signature: the old one stays" "$_tmp/png-before" "$_png"
+run_fake FAKE_MODE=notpng "$FIGURES" png "$_good" "$_dir/never.png"
+assert_absent "a failed png creates no file" "$_dir/never.png"
+assert_clean "a failed png leaves no temporary file"
+
+# Cells that the file hides are not expected in the SVG; an edge to one is.
+write_fig "$_dir/hidden.drawio" "$_box_a" \
+  "<mxCell id=\"layer\" parent=\"0\" visible=\"0\"/>" \
+  "<mxCell id=\"in-layer\" vertex=\"1\" parent=\"layer\">$_geo</mxCell>" \
+  "<mxCell id=\"folded\" vertex=\"1\" collapsed=\"1\" parent=\"1\">$_geo</mxCell>" \
+  "<mxCell id=\"in-folded\" vertex=\"1\" parent=\"folded\">$_geo</mxCell>"
+run_fake "FAKE_DROP=layer in-layer in-folded" "$FIGURES" png "$_dir/hidden.drawio" "$_dir/new.png"
+assert_eq "hidden cells and cells inside hidden or collapsed ones may be missing" 0 "$_rc"
+run_fake "FAKE_DROP=folded" "$FIGURES" png "$_dir/hidden.drawio" "$_dir/new.png"
+assert_eq "a collapsed cell itself may not be missing" 1 "$_rc"
+
+printf '==> no draw.io\n'
+# copy_script <file> <DRAWIO_TIMEOUT> <DRAWIO_APP>
+copy_script() {
+  sed -e "s|^DRAWIO_TIMEOUT=.*|DRAWIO_TIMEOUT=$2|" -e "s|^DRAWIO_APP=.*|DRAWIO_APP=\"$3\"|" "$FIGURES" > "$1"
+  chmod +x "$1"
+}
+_no_app="$_tmp/no-app.sh"
+copy_script "$_no_app" 60 "$_tmp/no such app"
+run env PATH="$_tmp/tools" "$SH" "$_no_app" embed "$_page" fig-a "$_good"
+assert_eq "embed without draw.io exits 2" 2 "$_rc"
+assert_eq "embed without draw.io says so in one line" 1 "$(grep -c 'no draw.io' "$_err")"
+assert_same_bytes "embed without draw.io: the page stays" "$_tmp/page-before" "$_page"
+run env PATH="$_tmp/tools" "$SH" "$_no_app" png "$_good" "$_png"
+assert_eq "png without draw.io exits 2" 2 "$_rc"
+assert_same_bytes "png without draw.io: the png stays" "$_tmp/png-before" "$_png"
+assert_clean "no draw.io: no temporary file is left"
+run env PATH="$_tmp/tools" "$SH" "$_no_app" check "$_good"
+assert_eq "check needs no draw.io" 0 "$_rc"
+run env PATH="$_tmp/tools" "$SH" "$_no_app" png "$_dir/case.drawio" "$_png"
+assert_eq "a finding comes before a missing draw.io" 1 "$_rc"
+run env PATH="$_tmp/tools" "$SH" "$_no_app" embed "$_page" fig-z "$_good"
+assert_eq "an unknown figure comes before a missing draw.io" 1 "$_rc"
+mkdir "$_tmp/the app"
+cp "$_tmp/bin/drawio" "$_tmp/the app/draw.io"
+copy_script "$_tmp/app.sh" 60 "$_tmp/the app/draw.io"
+run env PATH="$_tmp/tools" "$SH" "$_tmp/app.sh" png "$_good" "$_dir/new.png"
+assert_eq "the app is used when drawio is not on PATH" 0 "$_rc"
+
+printf '==> time limit and processes\n'
+run_fake FAKE_MODE=slow "$FIGURES" embed "$_page" fig-a "$_good"
+assert_eq "a run within the limit exits 0" 0 "$_rc"
+# shellcheck disable=SC2046 # one argument per pid
+assert_dead "no sleep of the watch is left after a normal run" $(cat "$FAKE_STATE/sleeps")
+assert_eq "the watch slept during that run" 2 "$(grep -c . "$FAKE_STATE/sleeps")"
+
+cp "$_tmp/page-before" "$_page"
+_short="$_tmp/short-limit.sh"
+copy_script "$_short" 1 "$_tmp/no such app"
+_start="$(date +%s)"
+run_fake FAKE_MODE=hang "$_short" embed "$_page" fig-a "$_good"
+assert_eq "a run over the limit exits 1" 1 "$_rc"
+assert_before_hang_ends "a run over the limit is stopped, TERM ignored" "$_start"
+assert_contains "a run over the limit says so" "draw.io did not finish within 1 seconds" "$_err"
+assert_same_bytes "a run over the limit: the page stays" "$_tmp/page-before" "$_page"
+# shellcheck disable=SC2046 # one argument per pid
+assert_dead "a run over the limit: draw.io and its child are gone" $(cat "$FAKE_STATE/pids" "$FAKE_STATE/sleeps")
+assert_eq "a run over the limit: no process of the script is left" "" "$(processes_of "$_short")"
+assert_clean "a run over the limit: no temporary file is left"
+
+# TERM while draw.io runs (the 60-second limit is far away).
+rm -rf "$FAKE_STATE"
+mkdir "$FAKE_STATE"
+_long="$_tmp/long-limit.sh"
+copy_script "$_long" 60 "$_tmp/no such app"
+FAKE_MODE=hang "$_long" embed "$_page" fig-a "$_good" >"$_out" 2>"$_err" &
+_script_pid=$!
+_tries=0
+while [ ! -s "$FAKE_STATE/pids" ] && [ "$_tries" -lt 100 ]; do
+  "$_sleep" 0.1
+  _tries=$((_tries + 1))
+done
+if [ -n "$(processes_of "$_long")" ]; then
+  pass "TERM: the script runs before the signal"
+else
+  fail "TERM: the script runs before the signal"
+fi
+_start="$(date +%s)"
+kill -TERM "$_script_pid"
+_rc=0
+wait "$_script_pid" || _rc=$?
+assert_eq "TERM ends the script with 1" 1 "$_rc"
+assert_before_hang_ends "TERM: the script does not wait for draw.io" "$_start"
+assert_same_bytes "TERM: the page stays" "$_tmp/page-before" "$_page"
+# shellcheck disable=SC2046 # one argument per pid
+assert_dead "TERM: draw.io, its child, and the watch are gone" $(cat "$FAKE_STATE/pids" "$FAKE_STATE/sleeps")
+assert_eq "TERM: no process of the script is left" "" "$(processes_of "$_long")"
+assert_clean "TERM: no temporary file is left"
+
+printf '\ndrawio-figures tests: %s passed, %s failed, %s total\n' "$_pass" "$_fail" "$_total"
+[ "$_fail" -eq 0 ]
