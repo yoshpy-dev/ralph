@@ -1,7 +1,8 @@
 #!/usr/bin/env sh
 set -eu
 
-# test-drawio-figures.sh — scripts/drawio-figures.sh check / embed / png.
+# test-drawio-figures.sh — scripts/drawio-figures.sh check / embed / png, and
+# the files of the drawio-figures skill (its copies, samples, and styles).
 # draw.io is always a stand-in, first on PATH: the real one never starts. The
 # cases without a draw.io, or with a short timeout, run a copy of the script
 # whose DRAWIO_APP or DRAWIO_TIMEOUT line is changed.
@@ -691,6 +692,52 @@ assert_same_bytes "TERM: the page stays" "$_tmp/page-before" "$_page"
 assert_dead "TERM: draw.io, its child, and the watch are gone" $(cat "$FAKE_STATE/pids" "$FAKE_STATE/sleeps")
 assert_eq "TERM: no process of the script is left" "" "$(processes_of "$_long")"
 assert_clean "TERM: no temporary file is left"
+
+printf '==> the drawio-figures skill\n'
+# check-skill-sync.sh compares SKILL.md and prompts/ only, not style.md and
+# samples/.
+_skill="$PROJECT_ROOT/.claude/skills/drawio-figures"
+for _copy in .agents/skills templates/base/.claude/skills templates/base/.agents/skills; do
+  assert_eq "$_copy/drawio-figures is the same as the one in .claude/skills" "" \
+    "$(diff -r "$_skill" "$PROJECT_ROOT/$_copy/drawio-figures" 2>&1)"
+done
+
+# The colors of the page template, one per line.
+sed -n '/^  :root {$/,/}/s/.*: \(#[0-9a-f]*\);$/\1/p' "$PROJECT_ROOT/.claude/skills/plan/visual-template.html" > "$_tmp/palette"
+assert_contains "the page template has the colors to compare with" "#1f5fbf" "$_tmp/palette"
+
+# foreign_colors <file> — the colors in it that the page template lacks: every
+# hexadecimal one, and every value of a color setting (fillColor=red).
+foreign_colors() {
+  {
+    grep -Eo '#[0-9A-Fa-f]{3,8}' "$1"
+    grep -Eo "[Cc]olor='?[^;'\`]+" "$1" | sed "s/^[^=]*='*//"
+  } | LC_ALL=C sort -u | grep -Fxv -e none -f "$_tmp/palette" || true
+}
+assert_eq "style.md uses the colors of the page template only" "" "$(foreign_colors "$_skill/style.md")"
+
+_samples=0
+for _sample in "$_skill/samples/"*; do
+  _name="${_sample##*/}"
+  _samples=$((_samples + 1))
+  run "$FIGURES" check "$_sample"
+  assert_eq "$_name: check exits 0" 0 "$_rc"
+  assert_empty_file "$_name: check prints nothing" "$_out"
+  assert_eq "$_name: the frame is 1080 wide" 1080 \
+    "$(tr '\n' ' ' < "$_sample" | sed -n 's/.*<mxCell id="frame"[^>]*> *<mxGeometry width="\([0-9]*\)".*/\1/p')"
+  assert_eq "$_name: the colors of the page template only" "" "$(foreign_colors "$_sample")"
+done
+assert_eq "there are six samples" 6 "$_samples"
+_boxes="$(grep -c '<mxCell id="n-' "$_skill/samples/easy-before-after.drawio")" || true
+if [ "$_boxes" -ge 1 ] && [ "$_boxes" -le 5 ]; then
+  pass "easy-before-after.drawio has 1 to 5 n-* boxes"
+else
+  fail "easy-before-after.drawio has 1 to 5 n-* boxes"
+  printf '    boxes: %s\n' "$_boxes"
+fi
+find "$_skill/samples" -type f | sed 's|.*/||' | LC_ALL=C sort > "$_tmp/expected"
+sed -n 's/^|.*(samples\/\([^)]*\)) |$/\1/p' "$_skill/SKILL.md" | LC_ALL=C sort > "$_tmp/listed"
+assert_same_bytes "the table of SKILL.md lists every sample once" "$_tmp/expected" "$_tmp/listed"
 
 printf '\ndrawio-figures tests: %s passed, %s failed, %s total\n' "$_pass" "$_fail" "$_total"
 [ "$_fail" -eq 0 ]

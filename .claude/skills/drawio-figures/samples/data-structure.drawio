@@ -1,0 +1,55 @@
+<mxGraphModel>
+  <root>
+    <mxCell id="0"/>
+    <mxCell id="1" parent="0"/>
+    <mxCell id="frame" style="rounded=0;fillColor=none;strokeColor=none;" vertex="1" parent="1">
+      <mxGeometry width="1080" height="236" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="user" value="user" style="rounded=1;absoluteArcSize=1;arcSize=16;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#c9c4b8;strokeWidth=1.5;fontColor=#1d2433;fontSize=14;fontStyle=1;align=left;verticalAlign=top;spacingLeft=12;spacingTop=6;" vertex="1" parent="1">
+      <mxGeometry x="20" y="60" width="260" height="110" as="geometry"/>
+    </mxCell>
+    <mxCell id="user-id" value="id: text (key)" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=12;fontSize=13;fontColor=#1d2433;" vertex="1" parent="user">
+      <mxGeometry y="40" width="260" height="28" as="geometry"/>
+    </mxCell>
+    <mxCell id="user-name" value="name: text" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=12;fontSize=13;fontColor=#1d2433;" vertex="1" parent="user">
+      <mxGeometry y="70" width="260" height="28" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="note" value="note" style="rounded=1;absoluteArcSize=1;arcSize=16;whiteSpace=wrap;html=1;fillColor=#fbeee0;strokeColor=#c2630f;strokeWidth=2;fontColor=#1d2433;fontSize=14;fontStyle=1;align=left;verticalAlign=top;spacingLeft=12;spacingTop=6;" vertex="1" parent="1">
+      <mxGeometry x="410" y="30" width="260" height="176" as="geometry"/>
+    </mxCell>
+    <mxCell id="note-id" value="id: text (key)" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=12;fontSize=13;fontColor=#1d2433;" vertex="1" parent="note">
+      <mxGeometry y="40" width="260" height="28" as="geometry"/>
+    </mxCell>
+    <mxCell id="note-owner" value="owner_id: text" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=12;fontSize=13;fontColor=#1d2433;" vertex="1" parent="note">
+      <mxGeometry y="70" width="260" height="28" as="geometry"/>
+    </mxCell>
+    <mxCell id="note-body" value="body: text" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=12;fontSize=13;fontColor=#1d2433;" vertex="1" parent="note">
+      <mxGeometry y="100" width="260" height="28" as="geometry"/>
+    </mxCell>
+    <mxCell id="note-version" value="version: int &lt;font style='font-size: 12px' color='#6b7280'&gt;goes up on each save&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#e6eefb;strokeColor=#1f5fbf;strokeWidth=2;align=left;spacingLeft=4;fontSize=13;fontColor=#1d2433;" vertex="1" parent="note">
+      <mxGeometry x="8" y="132" width="244" height="30" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="share" value="share" style="rounded=1;absoluteArcSize=1;arcSize=16;whiteSpace=wrap;html=1;fillColor=#e6eefb;strokeColor=#1f5fbf;strokeWidth=2;fontColor=#1d2433;fontSize=14;fontStyle=1;align=left;verticalAlign=top;spacingLeft=12;spacingTop=6;" vertex="1" parent="1">
+      <mxGeometry x="800" y="30" width="260" height="140" as="geometry"/>
+    </mxCell>
+    <mxCell id="share-note" value="note_id: text" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=12;fontSize=13;fontColor=#1d2433;" vertex="1" parent="share">
+      <mxGeometry y="40" width="260" height="28" as="geometry"/>
+    </mxCell>
+    <mxCell id="share-link" value="link: text (key)" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=12;fontSize=13;fontColor=#1d2433;" vertex="1" parent="share">
+      <mxGeometry y="70" width="260" height="28" as="geometry"/>
+    </mxCell>
+    <mxCell id="share-until" value="open_until: time" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=12;fontSize=13;fontColor=#1d2433;" vertex="1" parent="share">
+      <mxGeometry y="100" width="260" height="28" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="key-owner" value="many to one" style="endArrow=block;endFill=1;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#1d2433;strokeWidth=1.5;fontSize=12;fontColor=#1d2433;verticalAlign=bottom;labelBackgroundColor=none;exitX=0;exitY=0.5;entryX=1;entryY=0.5;" edge="1" parent="1" source="note-owner" target="user-id">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+    <mxCell id="key-note" value="many to one" style="endArrow=block;endFill=1;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#1f5fbf;strokeWidth=2;fontSize=12;fontColor=#1d2433;verticalAlign=bottom;labelBackgroundColor=none;exitX=0;exitY=0.5;entryX=1;entryY=0.5;" edge="1" parent="1" source="share-note" target="note-id">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+  </root>
+</mxGraphModel>
