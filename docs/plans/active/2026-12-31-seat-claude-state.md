@@ -1,7 +1,7 @@
 # seat-claude-state
 
-- Status: Draft
-- Approved: TBD
+- Status: Approved
+- Approved: 2027-01-01 sha256:677bb51829dd
 - Owner: Claude Code
 - Date: 2026-12-31
 - Related request: issue #386 の段階 1(分割計画 flow-improve の機能 seat-claude-state)
