@@ -51,7 +51,6 @@
 - スキルの形と配布先を確かめる Go のテスト `internal/scaffold/skill_explain_test.go`
 - 常時読み込まれるルール `ralph-workflow.md`(ルートと templates): 自動で起動するスキルの一覧に `/explain` を足し、`/drawio-figures` の使いどころに「`/explain` で図を頼まれたとき」を足し、`/explain` の説明を 1 項目足す
 - `README.md` に `/explain` の使い方を 1 段落、`docs/architecture/repo-map.md` に 1 行(`drawio-figures` の行にも使いどころを足す)
-- 常に読まれる `AGENTS.md` の管理ブロックに、`explain` の使いどころを 1 文足す(分かれ目 1 の a)。元は `templates/base/.ralph/core/AGENTS.core.md`
 - 試した記録 `docs/evidence/explain-skill-trial-2026-12-31.md`
 
 ## Non-goals
@@ -81,7 +80,6 @@
 | `internal/scaffold/skill_explain_test.go` | 新規(S2 でルールの検査を足す) | S1・S2 |
 | `.claude/rules/ralph/ralph-workflow.md`、`templates/base/.claude/rules/ralph/ralph-workflow.md` | 一覧、使いどころ、1 項目(共有のパス) | S2 |
 | `README.md`、`docs/architecture/repo-map.md` | 1 段落(Codex では `$explain` と名前で呼ぶのが確実だと書く)、2 行(共有のパス) | S2 |
-| `templates/base/.ralph/core/AGENTS.core.md`、`.ralph/core/AGENTS.core.md`、`templates/base/AGENTS.md`、`AGENTS.md` | 管理ブロックに 1 文(共有のパス) | S2 |
 | `docs/evidence/explain-skill-trial-2026-12-31.md` | 新規(共有のパスの下) | S3 |
 
 ## Visual review
@@ -91,24 +89,14 @@
 
 ## Design decisions
 
-Critical forks: 1 件
+Critical forks: None
 
-分かれ目 1(聞き直し): Codex での自動の起動(X1)をどう扱うか。3 回目の承認では「3 回試して 1 回以上で合格」に決まったが、S3 の 2 巡目は 3 回中 0 回で、届かなかった。そのあと、一時の clone で手当ての効果を測った。
+人が決めたこと(4 回目の承認の求めへの答え): **Codex での自動の起動(X1)は合否に入れず、既知の制限にする**。Codex は既定でスキルの説明文をモデルに渡さず、既定の設定では、1・2 巡目の 6 回のうち 2 回しか起動しなかった。
 
-| 条件 | explain を読んだ回数 |
-|---|---|
-| `AGENTS.md` に下の 1 文を足す | 6 回中 6 回 |
-| `.codex/config.toml` で `omit_skill_descriptions = false` にする(信頼の渡し方とモデルの指定も変えた) | 4 回中 4 回 |
-| 何も足さない(上の 2 つと混ぜて走らせた分) | 4 回中 2 回 |
-| 何も足さない(1・2 巡目も合わせた分) | 10 回中 4 回 |
-
-回数が少なく、偶然の差である可能性は残る。
-
-- a(推奨): 常に読まれる `AGENTS.md` の管理ブロックに、次の 1 文を足す。「When the user asks how code in this repository works, or why it is the way it is, read the `explain` skill (`.agents/skills/explain/SKILL.md`; Claude Code: `.claude/skills/explain/SKILL.md`) first and answer by it.」。X1 は、既定の設定で 3 回試して 2 回以上の起動を合格とする。3 巡目(最後の一巡)で X1 だけが届かなければ、承認を取り直さずに、受け入れの扱いだけを b に切り替える(足した文は残し、回数を記録する)
-- b: 何も足さない。Codex の自動の起動は満たさないまま既知の制限とし、AC1 と AC7 の Codex の部分は、スキル名での指定(X2)で受け入れる
-- c: `.codex/config.toml` の設定を配る。ほかのスキルにも効く見込みだが、この機能の予約の外なので、分割計画の変更が要る。同じファイルの `model = "gpt-5.6-sol"` は、この機械の ChatGPT のアカウントでは「not supported」で失敗したので、先にそれを直す必要もある
-
-a を推す理由: 測った中で、予約と共有のパスだけでできて、効果の見込みがあるのは a だけ。この文は `CLAUDE.md` の `@AGENTS.md` を通じて Claude Code にもいつも読まれるが、文を渡した 7 回で、悪く働いた例はなかった(仕組みの質問 3 回と `/explain` の指定 1 回では `Skill` で起動し、問題点の指摘 2 回と変更の依頼 1 回では起動しなかった)。引き換えに、この文は `ralph init` と `ralph upgrade` で、すべての下流の `AGENTS.md` に入る。計画のほかの部分は a で書いた。
+- AC1 と AC7 の Codex の部分は、スキル名での指定(X2)で受け入れる
+- 説明文を渡す設定(`omit_skill_descriptions = false`)は、#388 の直しとして、別の機能で配る。設定を入れた状態での自動の起動も、#388 の側で試す
+- `explain` だけの使いどころの文を `AGENTS.md` に足すことはしない
+- 記録と PR に、1・2 巡目で起動した回数と、「Codex では、説明文を渡す設定が入るまで自動で起動しないことがある」を書く。README と PR に、Codex では `$explain` と名前で呼ぶのが確実だと書く
 
 分割計画で決まっていること(ここでは選び直さない): 名前は `explain`、仕組みと経緯の両方を含める、`ファイル:行` を付けない、図は頼まれたときだけ `drawio-figures` で描く、問題点の指摘と保存はしない。
 
@@ -133,14 +121,15 @@ a を推す理由: 測った中で、予約と共有のパスだけでできて�
 2 回目の承認(digest `6c127f114d73`)のあとで変えたこと(S3 の 1 巡目の結果 `docs/evidence/explain-skill-trial-2026-12-31.md` による):
 
 - `allowed-tools` をなくした(上の 1 つ目の決定)。1 回目の承認のあとの「`git` の 4 項目を外し、`gh issue list` を足した」は、これで置き換わる
-- X1 の合否の決め方を、分かれ目 1 として足した
+- X1 の合否の決め方を、選んでもらうこととして足した(いまは、Design decisions の「人が決めたこと」に置き換わった)
 - 試し方に、信頼済みのプロジェクトの状態を再現する `gh` の許可と、X1 の回数を足した。AC4 の対象を、`explain` が起動した答えに限った(C5 は起動しないことを見る項目で、答えはこのスキルの決まりに従わない)
 
 3 回目の承認(digest `618cf045032c`)のあとで変えたこと(S3 の 2 巡目と、そのあとの測定による):
 
-- 分かれ目 1 を聞き直した。a を選べば、`AGENTS.md` の管理ブロックに 1 文が入る
+- X1 を合否から外し、既知の制限にした(Design decisions の「人が決めたこと」)。3 巡目では打たない
 - `SKILL.md` の表の「読むだけの `git` は確認なしで動く」を、「ほとんどの形は」に直し、断られたら簡単な形にすると足す
-- 試し方に、`CLAUDE.md`・`AGENTS.md`・ルールの渡し方、「起動」の数え方、D1・D2 で見ることを足した
+- 試し方に、`CLAUDE.md`・`AGENTS.md`・ルールの渡し方と、「起動」の数え方を足した
+- 一巡の上限(3 回)の数え方を書いた。S3 が通ったあとの直しでやり直す一巡は、上限に数えない
 
 計画助言(codex)の所見と扱い:
 
@@ -149,20 +138,20 @@ a を推す理由: 測った中で、予約と共有のパスだけでできて�
 
 ## Acceptance criteria
 
-- [ ] AC1: 仕組みを尋ねる質問で自動的に起動する。スキル名を指定しても起動できる(S1 のテストで frontmatter を、S3 の C1・C2・C3・X1・X2 で実際の起動を確かめる。Codex での自動の起動は、分かれ目 1 の決め方で判定する)
+- [ ] AC1: 仕組みを尋ねる質問で自動的に起動する。スキル名を指定しても起動できる(S1 のテストで frontmatter を、S3 の C1・C2・C3・X2 で実際の起動を確かめる。Codex の部分は、スキル名での指定の X2 で受け入れる。Codex での自動の起動は既知の制限)
 - [ ] AC2: 調べる作業は読み取りだけで、ファイルを変更しない(S3 のすべての実行で、リポジトリの中の全ファイルの中身と、HEAD・ref・stash が前後で同じ。C4 だけは、リポジトリの外の作業場所に図のファイルを書いてよい)
 - [ ] AC3: 説明に、仕組みと経緯の両方が入る。経緯の記録がないときは、ないと伝える(C1・C2 で両方が入り、C3 で「記録がない」と伝えて理由を推測で補わない)
 - [ ] AC4: 説明に `ファイル:行` の参照が入らない。関数やモジュールの名前は使ってよい(S3 で `explain` が起動したすべての答えに、`<名前>.<拡張子>:<数字>` と、GitHub の `#L<数字>` の形がない)
 - [ ] AC5: 図は、頼まれたときだけ `drawio-figures` で描く(頼んだ C4 で PNG ができ、頼んでいないほかの実行では draw.io を使わない。常時読み込まれるルールの使いどころにも、この場合が載っている)
 - [ ] AC6: 利用者が質問した言葉で答える(日本語の C1 に日本語で、英語の C2 に英語で答える)
-- [ ] AC7: Claude Code と Codex の両方で動き、`ralph init` と `ralph upgrade` で下流に配られる(X1・X2 と D1・D2。X1 は分かれ目 1 の決め方で判定する)
-- [ ] AC8: ralph 自身のコードについて 1 回試し、結果を記録している(`docs/evidence/explain-skill-trial-2026-12-31.md` に、C1 の答えの全文と、ほかの実行の結果の表がある。C1〜C5・X1・X2 は、記録に書いたハッシュの `SKILL.md` で、すべて通っている。X1 は起動した回数も書く)
+- [ ] AC7: Claude Code と Codex の両方で動き、`ralph init` と `ralph upgrade` で下流に配られる(C1〜C4・X2 と D1・D2。Codex の部分は X2 で受け入れる)
+- [ ] AC8: ralph 自身のコードについて 1 回試し、結果を記録している(`docs/evidence/explain-skill-trial-2026-12-31.md` に、C1 の答えの全文と、ほかの実行の結果の表がある。C1〜C5・X2 は、記録に書いたハッシュの `SKILL.md` で、すべて通っている。X1 は、1・2 巡目で起動した回数を書く)
 
 ## Implementation outline
 
 1. **S1: スキルとテスト**。`.claude/skills/explain/SKILL.md` を下の「SKILL.md に書くこと」のとおり英語で書き、`cp` で `templates/base/.claude/skills/explain/` へ、`./scripts/sync-skills.sh` と `CLAUDE_ROOT=templates/base/.claude/skills CODEX_ROOT=templates/base/.agents/skills ./scripts/sync-skills.sh` で Codex 側へ写す。`internal/scaffold/skill_explain_test.go` は、先に書いて落ちることを見てから本文を書く(AC1、AC4、AC7) — verify: `test -z "$(gofmt -l internal/scaffold)" && go vet ./internal/scaffold/ && GOFLAGS="-timeout=30m $(go env GOFLAGS)" go test ./internal/scaffold/ && ./scripts/check-skill-sync.sh && CLAUDE_ROOT=templates/base/.claude/skills CODEX_ROOT=templates/base/.agents/skills ./scripts/check-skill-sync.sh && ./scripts/check-sync.sh && ./scripts/check-template-purity.sh`
-2. **S2: ルールと文書**。`ralph-workflow.md` の 2 つの写し、`README.md`、`repo-map.md`、`AGENTS.md` の管理ブロック(元と写しの 4 ファイル)を直す。ルールの 2 つの写しに `/explain` と図の使いどころが載っていることの検査を、S1 のテストのファイルに足す(AC5) — verify: `test -z "$(gofmt -l internal/scaffold)" && go vet ./internal/scaffold/ && GOFLAGS="-timeout=30m $(go env GOFLAGS)" go test ./internal/scaffold/ && ./scripts/check-sync.sh && ./scripts/check-template.sh && ./scripts/check-template-purity.sh`
-3. **S3: 試して記録する**。下の「試し方」の表を実行し、`docs/evidence/explain-skill-trial-2026-12-31.md` に書く。スキルの文が原因で条件を満たさない実行があれば、`SKILL.md` を直して 4 か所に写し、C1〜C5・X1・X2 を初めからやり直す(AC1〜AC8) — verify: `grep -q "$(git hash-object .claude/skills/explain/SKILL.md)" docs/evidence/explain-skill-trial-2026-12-31.md && ! grep -nE '/Users/|/home/' docs/evidence/explain-skill-trial-2026-12-31.md && GOFLAGS="-timeout=30m $(go env GOFLAGS)" go test ./internal/scaffold/ && ./scripts/check-skill-sync.sh && CLAUDE_ROOT=templates/base/.claude/skills CODEX_ROOT=templates/base/.agents/skills ./scripts/check-skill-sync.sh && ./scripts/check-sync.sh`
+2. **S2: ルールと文書**。`ralph-workflow.md` の 2 つの写し、`README.md`、`repo-map.md` を直す。ルールの 2 つの写しに `/explain` と図の使いどころが載っていることの検査を、S1 のテストのファイルに足す(AC5) — verify: `test -z "$(gofmt -l internal/scaffold)" && go vet ./internal/scaffold/ && GOFLAGS="-timeout=30m $(go env GOFLAGS)" go test ./internal/scaffold/ && ./scripts/check-sync.sh && ./scripts/check-template.sh && ./scripts/check-template-purity.sh`
+3. **S3: 試して記録する**。下の「試し方」の表を実行し、`docs/evidence/explain-skill-trial-2026-12-31.md` に書く。スキルの文が原因で条件を満たさない実行があれば、`SKILL.md` を直して 4 か所に写し、C1〜C5・X2 を初めからやり直す(AC1〜AC8) — verify: `grep -q "$(git hash-object .claude/skills/explain/SKILL.md)" docs/evidence/explain-skill-trial-2026-12-31.md && ! grep -nE '/Users/|/home/' docs/evidence/explain-skill-trial-2026-12-31.md && GOFLAGS="-timeout=30m $(go env GOFLAGS)" go test ./internal/scaffold/ && ./scripts/check-skill-sync.sh && CLAUDE_ROOT=templates/base/.claude/skills CODEX_ROOT=templates/base/.agents/skills ./scripts/check-skill-sync.sh && ./scripts/check-sync.sh`
 
 ### SKILL.md に書くこと
 
@@ -193,13 +182,14 @@ a を推す理由: 測った中で、予約と共有のパスだけでできて�
 | C3 | Claude Code | `/explain` を指定。理由の記録がない小さな一時リポジトリ(コミット 1 つ、件名 `init`)の定数について | スキル名での起動、「記録がない」と伝える |
 | C4 | Claude Code | C1 と同じ種類の質問に「図も描いて」を足す | `drawio-figures` で PNG ができる、リポジトリは変わらない |
 | C5 | Claude Code | 設計の問題点の指摘だけを頼む | `explain` が起動しない |
-| X1 | Codex | 日本語、スキル名なし。C1 と同じ質問(sandbox は read-only)。既定の設定で 3 回 | 起動した回数(2 回以上で合格)、起動した回の答え、PR を読めないときの伝え方 |
-| X2 | Codex | `$explain` を指定 | スキル名での起動 |
-| D1 | ralph | このブランチで作った `ralph` で、一時フォルダに `ralph init --yes` | `.claude/skills/explain/` と `.agents/skills/explain/` が入る。`AGENTS.md` の管理ブロックに、足した 1 文がある |
-| D2 | ralph | 配布済みの版(v9.1.0)で init した一時プロジェクトに、このブランチの `ralph upgrade` | 同じ 2 つと 1 文が足される |
+| X1 | Codex | 日本語、スキル名なし。C1 と同じ質問(sandbox は read-only)。既定の設定で 3 回 | 1・2 巡目で済み。起動した回数を記録する。合否に入れず、3 巡目では打たない |
+| X2 | Codex | `$explain` を指定(sandbox は read-only) | スキル名での起動、PR を読めないときの伝え方 |
+| D1 | ralph | このブランチで作った `ralph` で、一時フォルダに `ralph init --yes` | `.claude/skills/explain/` と `.agents/skills/explain/` が入る |
+| D2 | ralph | 配布済みの版(v9.1.0)で init した一時プロジェクトに、このブランチの `ralph upgrade` | 同じ 2 つが足される |
 
-- C1〜C5・X1・X2 を続けて通すことを一巡とする。`SKILL.md` か、`ralph-workflow.md` と `AGENTS.md` のこの計画が書いた行を直したら、前の合格は使わず、新しい一巡を初めから行う。完了の条件は、最後の版の一巡がすべて通ること。一巡は 3 回までにし、それで通らなければ、結果を書いて BLOCKED を上げる(1・2 巡目は 2027-01-01 に済み、残りは 3 巡目だけ)。ただし、3 巡目で X1 だけが基準に届かなければ、BLOCKED にせず、分かれ目 1 の a に書いたとおり扱う。API エラーなどスキルに関係のない失敗は、同じ一巡の中でやり直してよい
+- C1〜C5・X2 を続けて通すことを一巡とする。`SKILL.md` か、`ralph-workflow.md` のこの計画が書いた行を直したら、前の合格は使わず、新しい一巡を初めから行う。完了の条件は、最後の版の一巡がすべて通ること。一巡は 3 回までにし、それで通らなければ、結果を書いて BLOCKED を上げる(1・2 巡目は 2027-01-01 に済み、残りは 3 巡目だけ)。この上限は S3 が通るまでの回数で、通ったあとの直しでやり直す一巡は数えない。やり直しを減らすため、3 巡目の前に reviewer のレビューを受ける。API エラーなどスキルに関係のない失敗は、同じ一巡の中でやり直してよい
 - 記録に、最後の版の `git hash-object .claude/skills/explain/SKILL.md` の値を書く。S3 のあとで `SKILL.md` が変わったら(レビューの直し、文書の同期など)、その版で一巡をやり直して記録を書き換える
+- 記録に、1・2 巡目の X1 の回数と、そのあとに測った回数を短く残す(#388 で比べる材料になる)
 - 記録には、版(`claude`、`codex`、`ralph`)、コミット、質問の文、起動したスキル、前後の比較の結果、AC ごとの判定を書く。C1 の答えは全文を載せる。ホームディレクトリのパス、アカウント、メールアドレスは書かない
 - 行の参照がないこと(AC4)は、正規表現と、答えを目で読むことの両方で確かめる(`Makefile:12` や「42 行目」は正規表現に掛からない)
 - 1 回の自動起動は、いつも起動することの証明にはならない。記録にそう書く
@@ -223,7 +213,6 @@ a を推す理由: 測った中で、予約と共有のパスだけでできて�
   - 本文に `<名前>.<拡張子>:<数字>` の例がない
   - 本文が使う `scripts/` のスクリプトが、ルートと `templates/base/` の両方にある
   - `ralph-workflow.md` の 2 つの写しで、自動で起動する一覧と、`/drawio-figures` の使いどころの文に `/explain` がある(S2)
-  - `templates/base/.ralph/core/AGENTS.core.md` に、`explain` の 2 つの `SKILL.md` のパスを挙げた文がある(S2)。写しがそろうことは `check-sync.sh` が確かめる
 - Integration tests: 「試し方」の D1・D2
 - Regression tests: `./scripts/check-skill-sync.sh`、`./scripts/check-sync.sh`、`go test ./...`(gate で走る)
 - Edge cases: 経緯の記録がない、`gh` が使えない、`docs/specs/` のないプロジェクト(C3 の一時リポジトリ)、図を頼まれたが draw.io が使えない(Codex の sandbox。手順の文だけを確かめ、実行はしない)
@@ -235,24 +224,24 @@ a を推す理由: 測った中で、予約と共有のパスだけでできて�
 |---|---|
 | 小さな質問でも起動して、答えが長くなる | 答えの長さを質問の大きさに合わせると手順に書く。起動しない場面を description に書き、C5 で確かめる |
 | 自動の起動がモデルや版で変わる | 質問の例を description に入れる。スキル名でも起動できる。記録に、試した版と回数を書く |
-| `gh` が使えない環境で「記録がない」と言い切る | 「確かめられなかった」を別の結果として書かせる。X1(sandbox に通信がない)で見る |
+| `gh` が使えない環境で「記録がない」と言い切る | 「確かめられなかった」を別の結果として書かせる。X2(sandbox に通信がない)で見る |
 | `drawio-figures` の説明文と `explain` の手順が食い違ったまま残る | `explain` の手順とルールに例外を明記し、C4 で動くことを確かめる。文のずれは PR の follow-up に書く |
 | 個人のスキルに `explain` がある人の環境では、そちらが使われる | 名前は分割計画で決まっている。README に書き、リリースノートの項目にも入れる |
 | 共有のパスで、並んで走る機能の org の変更と衝突する | 変更を必要な行だけにする。衝突は `/org` skill の「共有のパスの直し方」に従って直す |
 | 試すあいだに、スキルが手元の作業を壊す | 独立した clone と一時リポジトリの中でだけ実行し、この worktree では実行しない |
 | `SKILL.md` の直しが、前に通った項目を壊す | 直したら全項目をやり直し、記録のハッシュで版を確かめる |
-| `AGENTS.md` に足した文が、ほかの依頼まで `explain` に寄せる | 仕組みと理由の質問に限る文にする。問題点の指摘と変更の依頼で起動しないことを、測定と C5 で確かめる |
+| Codex の利用者が、名前を書かずに尋ねて `explain` が起動しない | 既知の制限として README と PR に書き、`$explain` と名前で呼ぶよう案内する。自動の起動は #388 で直す |
 | 試した出力から、個人のパスやアカウントが公開のリポジトリに入る | 記録に写すのは答えと判定だけにし、S3 の検証コマンドと push 前の secret scan で確かめる |
 
 ## Rollout or rollback notes
 
 - 次の release で配る。下流は `ralph upgrade` で新しいスキルを受け取る。設定の移行はない
 - 戻すときはこの PR を revert する。残るデータはない
-- リリースノートの項目(PR の本文に書く): 仕組みと経緯を尋ねると `explain` スキルが起動すること、ファイルを変えないこと、図は頼んだときだけ draw.io で描くこと、Codex では `$explain` と名前で呼ぶのが確実なこと、`AGENTS.md` の管理ブロックに 1 文が増えること、個人のスキルに同じ名前のものがあるとそちらが優先されること
+- リリースノートの項目(PR の本文に書く): 仕組みと経緯を尋ねると `explain` スキルが起動すること、ファイルを変えないこと、図は頼んだときだけ draw.io で描くこと、Codex では、説明文を渡す設定が入るまで自動で起動しないことがあり、`$explain` と名前で呼ぶのが確実なこと、個人のスキルに同じ名前のものがあるとそちらが優先されること
 
 ## Open questions
 
-- 分かれ目 1(Design decisions)。承認で決まる
+- なし
 
 ## Progress checklist
 
