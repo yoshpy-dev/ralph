@@ -66,6 +66,7 @@ var requiredTemplateScripts = []string{
 	"run-verify.sh",
 	"run-static-verify.sh",
 	"run-test.sh",
+	"run-checks.sh",
 	"detect-changed-languages.sh",
 	"detect-languages.sh",
 	"archive-plan.sh",

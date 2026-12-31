@@ -43,6 +43,7 @@ CLAUDE.md
 scripts/run-verify.sh
 scripts/run-static-verify.sh
 scripts/run-test.sh
+scripts/run-checks.sh
 scripts/detect-changed-languages.sh
 scripts/detect-languages.sh
 scripts/archive-plan.sh
