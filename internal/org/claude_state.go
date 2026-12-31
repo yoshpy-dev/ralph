@@ -38,7 +38,9 @@ const (
 
 // claudeAgentsCallTimeout bounds one `claude agents --json`, when
 // driverCallTimeout is not shorter still. It took 0.2 s in the probe, and a
-// send reads the state twice or more within its --timeout-ms.
+// send reads the state twice or more within its --timeout-ms. It is also the
+// limit of a whole read, herdr's calls included, that no other deadline
+// bounds (readClaudeStateNow, sendWaiter.readStateForError).
 const claudeAgentsCallTimeout = 3 * time.Second
 
 // claudeState is what readClaudeState found for one seat. reason is why the
@@ -153,6 +155,15 @@ func (o *Org) readClaudeState(ctx context.Context, seat claudeSeat) claudeState 
 		whyNotPID = fmt.Sprintf("%d rows have the pid %d of the seat's pane", n, pid)
 	}
 	return claudeUnreadable("claude agents --json: " + whyNotSession + "; " + whyNotPID)
+}
+
+// readClaudeStateNow is readClaudeState with claudeAgentsCallTimeout for all
+// its calls together, for a caller with no deadline of its own: Resume and
+// LiveSeatStates.
+func (o *Org) readClaudeStateNow(seat claudeSeat) claudeState {
+	ctx, cancel := context.WithTimeout(context.Background(), claudeAgentsCallTimeout)
+	defer cancel()
+	return o.readClaudeState(ctx, seat)
 }
 
 // matchClaudeAgent returns how many of agents match, and the last one that

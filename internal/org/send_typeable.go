@@ -235,29 +235,39 @@ type sendANSIPaneReader interface {
 }
 
 // sendReadTypeableScreen reads the pane of seat, a claude seat, and judges it
-// with sendTypeableScreen. Text in its input box is looked at in a second
-// read, with its styles, and does not count when it is a suggestion
-// (sendWithoutSuggestion); this is done on every call, since taking a
-// suggestion over as input changes its style and not its text. It returns the
-// screen as the first read gave it when it is typeable, and otherwise the
-// verdict, for an error: what the screen was, or that it could not be read.
+// with sendTypeableVerdict. It returns the screen as it was read when it is
+// typeable, and otherwise the verdict, for an error: what the screen was, or
+// that it could not be read.
 func (o *Org) sendReadTypeableScreen(ctx context.Context, seat SeatStatus) (screen, verdict string) {
 	screen, verdict = o.sendReadScreen(ctx, seat)
+	if verdict == "" {
+		verdict = o.sendTypeableVerdict(ctx, seat, screen)
+	}
 	if verdict != "" {
 		return "", verdict
 	}
+	return screen, ""
+}
+
+// sendTypeableVerdict judges screen, the text just read from the pane of
+// seat, a claude seat, with sendTypeableScreen, and returns "" when it is
+// typeable and otherwise what it was. Text in its input box is looked at in a
+// second read, with its styles, and does not count when it is a suggestion
+// (sendWithoutSuggestion); this is done on every call, since taking a
+// suggestion over as input changes its style and not its text.
+func (o *Org) sendTypeableVerdict(ctx context.Context, seat SeatStatus, screen string) string {
 	s, typeable := sendTypeableScreen(screen)
 	if s.Reason == sendScreenReasonInputHasText {
 		without, reason := o.sendReadWithoutSuggestion(ctx, seat, screen)
 		if reason != "" {
-			return "", "the screen was " + sendScreenText(s) + ", " + reason
+			return "the screen was " + sendScreenText(s) + ", " + reason
 		}
 		s, typeable = sendTypeableScreen(without)
 	}
 	if !typeable {
-		return "", "the screen was " + sendScreenText(s)
+		return "the screen was " + sendScreenText(s)
 	}
-	return screen, ""
+	return ""
 }
 
 // sendReadWithoutSuggestion is sendWithoutSuggestion of screen, the text just
