@@ -57,8 +57,9 @@ omit_skill_descriptions = false
 [skills]
 # The most tokens the list of skills may take, not an amount it always takes.
 # Codex shortens the descriptions to fit it. 10000 is the highest value Codex
-# applies (a larger one counts as 10000); its default is 2% of the model's
-# context window, which leaves little of each description with many skills.
+# applies (codex-cli 0.179.0; a larger one counts as 10000). The default is 2%
+# of the model's context window, which cuts the descriptions short only with
+# many skills on a model whose context window is not large.
 max_context_tokens = 10000
 
 [tui]

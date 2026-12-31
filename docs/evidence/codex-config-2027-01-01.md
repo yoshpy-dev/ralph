@@ -104,6 +104,8 @@ v9.1.0 の `ralph init --yes` のあと、このブランチのバイナリ(試�
 | `config.toml` に `[profiles.review]` | なし | `--profile review cannot be used while ... contains legacy ...` のエラーで終わる |
 | なし | あり(`[profiles.review]` を含む) | エラーにならず、`danger-full-access` のまま |
 
+B の `codex exec` では、17 回とも `Ignored unsupported project-local config keys in <プロジェクト>/.codex/config.toml: profiles.` の警告が出た。
+
 ### 計画の Rollout と違ったところ
 
 - 「0.154.0 と 0.174.0 は、上限を上げた分だけ長くなります」は、スキルが多い環境でだけ起きる。0.174.0 では、モデルの文脈が大きいと変わらない
