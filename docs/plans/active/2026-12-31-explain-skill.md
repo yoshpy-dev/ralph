@@ -1,7 +1,7 @@
 # explain-skill
 
-- Status: Draft
-- Approved: TBD
+- Status: Approved
+- Approved: 2027-01-01 sha256:618cf045032c
 - Owner: org runtime(org_id: explain-skill、leader 座席)
 - Date: 2026-12-31
 - Related request: 分割計画 flow-improve の機能 explain-skill
