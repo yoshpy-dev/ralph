@@ -5,6 +5,8 @@
 - Reviewer: reviewer サブエージェント(`/self-review`)。パイプライン 1 回目(cycle 1)
 - Scope: `git diff origin/main...HEAD`(base `dfef00a4`、HEAD `a1cfdba2`)の diff の質。仕様の適合、テストの網羅、文書のずれは見ていない。`.agents/` と `templates/base/` の写しは元と同じとして読んでいない(同期は check-sync の範囲)
 
+- 追記: 下の Findings の LOW 6 件の直し(`git diff b302106d 712ada35`、HEAD `712ada35`)を同じ cycle 1 の中で確かめた。結果は「LOW 6 件の行き先」。今の判定は Recommendation の行
+
 ## Evidence reviewed
 
 - `scripts/drawio-figures.sh` の全文、`scripts/plan-visual.sh` と `scripts/check-template.sh` の差分
@@ -27,6 +29,21 @@
 | LOW | readability | `/spec` の手順 8 は「`/pr` の 5.a の `gh` の項、5.b、5.c」を借りるが、5.c の末尾は「Then continue with Step 6」で、`/spec` の手順 6 は出力先の選択なので読み違えうる | `.claude/skills/spec/SKILL.md:166-167`、`.claude/skills/pr/SKILL.md:55` | `/spec` 側に「5.c の最後の Step 6 は `/pr` の手順。ここでは push の確認と worktree の cleanup に進む」と 1 文足す |
 | LOW | readability | 「draw.io が動かないとき」の終了コード 1 の分類に、スクリプトが出す 2 つの失敗が入っていない。「the exported SVG has no data-cell-id ... update draw.io」と「draw.io did not write a PNG file」で、`check` は 0 なので 3 番目の項に当たるはずだが、括弧内の例(失敗、60 秒、cell の欠け)には出てこない。前者は打ち直しても直らない | `.claude/skills/drawio-figures/SKILL.md:92-99`、`scripts/drawio-figures.sh:692`、`:804` | 3 番目の項の括弧に 2 つを足す |
 
+## LOW 6 件の行き先(HEAD `712ada35`)
+
+番号は Findings の表の行の順。6 件とも直った。Findings の表は指摘した時点のまま残す。
+
+| # | 内容 | 結果 | 確かめたこと |
+| --- | --- | --- | --- |
+| 1 | 時間切れの後始末中のシグナル | 直った(`712ada35`) | `watch_drawio` が `stop_tree` の前に `trap '' HUP INT TERM` を置く。`cleanup` の `kill` は無視され、`wait` が KILL の完了(約 1 秒)まで待ってから watch が 0 で終わる。`: > timeout` と `trap` の間にシグナルが来た場合は、draw.io にまだ TERM を送っていないので `_drawio_pid` が残り、`cleanup` の `stop_tree` が止める |
+| 2 | 並行の `embed` で図が消える | 直った(`712ada35`) | スキルに「1 つずつ打つ」を追加。スクリプトはページの写し(`old`)から新しいページを作り、`cmp` で今のページと同じときだけ `mv` する。違えば終了コード 1 でページに触らない。`cmp` と `mv` の間は守らないことがコメントに書いてある。`new` は `cp -p` で作るのでモードは保たれる |
+| 3 | `grep` と awk の失敗を通す | 直った(`712ada35`) | `grep` の終了コードを 0(欠けあり)、1(欠けなし)、それ以外(失敗)に分けた。`check_figure` の `die` はサブシェルでない場所から呼ばれるので、そのままスクリプトが終わり、「fix the findings above」は出ない。`cmd_check` の終了コードは 0 と 1 のまま |
+| 4 | `.drawio` がないときの `/pr` | 直った(`712ada35`) | `<svg>` に `data-cell-id` があって `.drawio` がなければ、ページの図を全部 inline SVG で描き直す。`diagrams.md` の「draw.io の `<svg>` は直さない」とぶつからない |
+| 5 | `/spec` が借りる 5.c の Step 6 | 直った(`712ada35`) | 「番号は `/pr` のもの。Step 6 に進むところは、ここの項 3 に進む」が入った |
+| 6 | 終了コード 1 の分類の抜け | 直った(`712ada35`) | 箇条書きが表になった。スクリプトの失敗の文言を順に当てると、`data-cell-id` なしは専用の行、PNG でない出力と比較の失敗は「anything else」の行、2 つの「page changed」は打ち直しの行に入る。行どうしの食い違いはない |
+
+直しが作った新しい問題は見つからなかった。テストの差分は読んだが、実行していない。
+
 ## Positive notes
 
 - ページと PNG の置き換えは、出力先と同じディレクトリの一時ディレクトリに書いてから `mv` する形で、書き出し、SVG の照合、PNG の署名の確認がすべて済んでから行う。途中で失敗しても元のファイルに触らない
@@ -40,9 +57,9 @@
 | Debt item | Impact | Why deferred | Trigger to pay down | Related plan/report |
 | --- | --- | --- | --- | --- |
 
-後回しに決めた項目はないので、`docs/tech-debt/` には足していない。上の LOW を直さずに進める場合は、行き先を台帳に書く。`scripts/drawio-figures.sh` は 830 行で、800 行の目安を少し超える(awk の共通部分と 3 つのサブコマンドで構成されていて、今は分ける理由は弱いと判断した)。
+後回しに決めた項目はないので、`docs/tech-debt/` には足していない。上の LOW 6 件は直った。`scripts/drawio-figures.sh` は 850 行(指摘した時点は 830 行)で、800 行の目安を少し超える(awk の共通部分と 3 つのサブコマンドで構成されていて、今は分ける理由は弱いと判断した)。
 
 ## Recommendation
 
-- Merge: 可。CRITICAL 0、HIGH 0、MEDIUM 0、LOW 6
-- Follow-ups: LOW 1、2、3 はスクリプトの小さい直し(または 1 文)、LOW 4、5、6 はスキルの 1 文ずつ
+- Merge: 可(HEAD `712ada35`)。CRITICAL 0、HIGH 0、MEDIUM 0、LOW 6。LOW 6 件は `712ada35` で直り、開いている所見はない
+- Follow-ups: なし
