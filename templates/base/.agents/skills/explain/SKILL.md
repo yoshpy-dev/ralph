@@ -70,7 +70,7 @@ message.
 | Specs, `docs/specs/` | search for the names, then read the sections on the decision and its alternatives |
 | Plans, `docs/plans/` (`active/` and `archive/`) | the same; "Design decisions" and "Non-goals" hold the reasons |
 | Commits | `git log -S '<text>'` for the commits that added or removed a text; for one file, `git log --follow -S '<text>' -- <file>`, which goes on through a rename; `git blame <file>` for the last commit of each line; `git show <commit>` for a message. When a commit only moved or reformatted the code, go on to the one before it |
-| PRs and issues | the number is often in the subject of a commit or of a merge: `gh pr view <number>` or `gh issue view <number>` for the text, then the same with `--comments`, which prints the discussion only. Without a number, `gh pr list --state all --search '<words>'` and `gh issue list --state all --search '<words>'`; for a PR, a commit hash works as a word |
+| PRs and issues | the number is often in the subject of a commit or of a merge: `gh pr view <number>` or `gh issue view <number>` for the text, then the same with `--comments`, which prints the discussion only; the comments on lines of a PR's diff are not in it: `gh api 'repos/{owner}/{repo}/pulls/<number>/comments'`. Without a number, `gh pr list --state all --search '<words>'` and `gh issue list --state all --search '<words>'`; for a PR, a commit hash works as a word |
 | Other records | decision records such as `docs/adr/`, the changelog, comments next to the code |
 
 A record of the reason says why. A commit that says only what changed is a
@@ -121,9 +121,10 @@ draw none, and do not offer one.
    ("Easy figures" in [diagrams.md](../plan/diagrams.md)) when plain words are
    enough, and a detail figure when it needs the names of functions or modules.
    Those rules are for the page of a plan, so two things differ here:
-   - The code is already there. Draw every part as existing (`n-old`, or `keep`
-     in a detail figure; what happens on failure stays `n-fail`), in one flow or
-     a sequence. Before and after is only for how it came to be.
+   - The code is already there. Draw every part as existing (`n-old`, with
+     `n-fail` for what happens on failure; `keep` in a detail figure), in the
+     form that fits the question: a flow, a sequence, states, or records. Before
+     and after is only for how it came to be.
    - A PNG has no page around it. Leave out the heading, the caption, the
      legend, and the slice badges, and write the conclusion of the figure, and
      the meaning of a term in it, in your answer.
