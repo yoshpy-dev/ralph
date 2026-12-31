@@ -115,6 +115,28 @@ API のエラーで手番が終わった画面は、Claude Code 2.1.357 では�
 API のエラーで止まった座席に何も打たない見込み(判定の関数に通しただけで、
 `resume` は実行していない)。
 
+## 待っている実際の座席の画面
+
+2026-12-31 23:32〜23:40 に、動いている org の座席 4 つの pane を読んだ(打っては
+いない)。「判定」は、読んだ画面の末尾 60 行を今の `ClassifySendScreen` に通した
+結果。herdr はどれも `done` だった。
+
+| 座席 | 公式の状態 | 判定 | 画面の終わり |
+|---|---|---|---|
+| leader(Monitor あり。知らせに短い手番で答えた) | `busy` | unknown(no turn-end line) | 返事の文で終わり、手番の終わりの行がない |
+| leader(Monitor あり。しばらく待っている) | `busy` | unknown(no turn-end line) | 手番の終わりの行の下に `※ recap: …` |
+| leader(Monitor あり) | `busy` | unknown(input box has text) | 入力欄に、薄い字の入力の候補 |
+| implementer(Monitor なし) | `idle` | unknown(no turn-end line) | 返事の文で終わる |
+
+- 2〜4 行目の pane を 3 秒あけて 3 回読むと、`--format text` も `--format ansi` も
+  3 回とも同じ中身だった。1 行目の状態は `ralph org status --live` で 1 回見た。
+- 入力の候補は、`--format ansi` では `❯` のあとに `ESC[2m`(薄い字)で出る。
+  `--format text` では、人の下書きと見分けられない。人の下書きが薄い字に
+  ならないことは、この場では確かめていない(計画の S5 で確かめる)。
+- 手番の途中の leader の pane を、約 3 秒ごとに 30 回読んだ。30 枚とも判定は
+  busy(a busy line is on the screen)で、herdr は `working`、公式は `busy`
+  だった。
+
 ## 確かめていないこと
 
 - 利用上限で止まった座席、上限のリセットを待つ座席、Enter を求める画面の状態
