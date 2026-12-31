@@ -121,7 +121,8 @@ L1 と L2 は直っている。新しい所見は LOW 1 件(R1)で、直さず�
 
 ### R1(LOW): 文脈の大きいモデルでも、スキルが多いと説明文は短くなる
 
-- 場所: `.codex/config.toml:60-62`(`templates/base/` も同じ)
+- 状態: `11dcc65f` で直った。新しい文は、下の表とも evidence の版ごとの表とも合い、2 つの写しは同じ中身(TASK review-3。`./scripts/run-static-verify.sh` は HEAD `11dcc65f` で終了コード 0、log は `docs/evidence/verify-2026-12-31-182018.log`)
+- 場所: `.codex/config.toml:60-62`(`templates/base/` も同じ。コメントの引用は直す前のもの)
 - コメントは、既定の 2% で説明文が短くなるのは「スキルが多く、文脈が大きくないモデルのときだけ」(`only`)と書く。文脈の大きいモデルでも、スキルが多ければ短くなる
 - 0.179.0 で、`max_context_tokens` を書かずに `codex debug prompt-input x` を打ち、ralph の 14 件の説明文が元の長さで渡るかを数えた
 
