@@ -303,7 +303,13 @@ func watchdogJoinCalls(a *fakeWatchAgmsg) []watchJoinCall {
 	return out
 }
 
-func (f *fakeWatchAgmsg) History(_ context.Context, team, _ string, _ int) (string, error) {
+// History answers a read of the whole team (no agentID, the deadman's) with
+// the next entry of HistorySeq. A read of one agent's history finds none
+// (resultMissingAgmsg has one) and takes no entry of HistorySeq.
+func (f *fakeWatchAgmsg) History(_ context.Context, team, agentID string, _ int) (string, error) {
+	if agentID != "" {
+		return "", nil
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if outs := f.HistorySeq[team]; len(outs) > 0 {
@@ -1544,8 +1550,8 @@ func TestWatch_Escalation_WithoutTheInboxALineThatCannotBeWrittenStillNamesTheNo
 
 // Self-review F4: a pending ALERT whose values in the watch-status file are
 // not ones the watch writes (a subject with a line break, an alert_id whose
-// condition holds one, an alert_id of another shape, a ts with a line
-// break) records no item: a line break in a header value would add a
+// condition holds one, an alert_id of another shape, a ts or a cause with a
+// line break) records no item: a line break in a header value would add a
 // header to the body the director reads. The escalation takes the path
 // without the inbox instead: one stderr line, the banner with the values
 // escaped and the cause, the notification, and the escalations.jsonl line
@@ -1576,6 +1582,10 @@ func TestWatch_Escalation_AnAlertWithValuesTheWatchDoesNotWriteRecordsNoItem(t *
 			id := fmt.Sprintf("%s@%d", conditionKey("org-a", LeaderIdentity, condLiveness), clk.Now().UnixNano())
 			return id, &watchPendingAlert{AlertID: id, TS: clk.Now().UTC().Format(time.RFC3339) + inject, Subject: LeaderIdentity, HistoryLeaderLines: -1}
 		}, wantReason: "leader_is_anomaly_subject", wantCause: "the ALERT's ts in the watch-status file holds a control character"},
+		{name: "a cause with a line break", alert: func(clk *fakeClock) (string, *watchPendingAlert) {
+			id := fmt.Sprintf("%s@%d", conditionKey("org-a", LeaderIdentity, condStall), clk.Now().UnixNano())
+			return id, &watchPendingAlert{AlertID: id, TS: clk.Now().UTC().Format(time.RFC3339), Subject: LeaderIdentity, HistoryLeaderLines: -1, Cause: leaderStallIdle + inject}
+		}, wantReason: "leader_is_anomaly_subject", wantCause: "the ALERT's cause in the watch-status file is not one the watch writes"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -3109,7 +3119,9 @@ func recurredEvents(item InboxItem) []InboxEvent {
 // the herdr agent get of org-a's seat answering out, then advances f's
 // clock by a minute. Once the seat's last manifest event is older than
 // stall_minutes, the same answer as the cycle before is a stall and a new
-// answer clears it, however many times the cycle asks herdr.
+// answer clears it, however many times the cycle asks herdr; the leader's
+// stall also needs stall_minutes since its answer last changed
+// (watch_leader_stall.go).
 func (f *watchInboxFixture) stallCycle(t *testing.T, run *watchRun, status *watchStatusFile, seat string) func(out string) {
 	t.Helper()
 	target := herdrAgentName("org-a", seat)
@@ -3130,8 +3142,9 @@ func (f *watchInboxFixture) stallCycle(t *testing.T, run *watchRun, status *watc
 // leader, fires the on-demand watcher, and escalates it at once (its
 // subject is the leader); each of the four later edges, with the item open
 // and then acked, adds one recurred event (count 1, no note, a new alert_id
-// of the key) and one stderr line, and sends nothing. Once the item is
-// resolved, the next edge is a new ALERT and a new item.
+// of the key) and one stderr line, and sends nothing. Once 30 minutes have
+// passed since the item was resolved, the next edge is a new ALERT and a new
+// item.
 func TestWatch_Recurrence_AFlappingLeaderStallIsOneAlertItemUntilItIsResolved(t *testing.T) {
 	f := newWatchInboxFixture(t)
 	f.o.Config.Watchdog.StallMinutes = 5
@@ -3152,7 +3165,8 @@ func TestWatch_Recurrence_AFlappingLeaderStallIsOneAlertItemUntilItIsResolved(t 
 	var lastEdge string
 	for i := 1; i <= 5; i++ {
 		out := fmt.Sprintf("v%d", i)
-		cycle(out) // a new answer: the baseline, then a recovery
+		cycle(out)                     // a new answer: the baseline, then a recovery
+		f.clk.Advance(5 * time.Minute) // past stall_minutes since the leader's answer changed
 		lastEdge = f.clk.Now().UTC().Format(time.RFC3339)
 		cycle(out) // the same answer: a rising edge of the stall
 		if i == 2 {
@@ -3203,11 +3217,15 @@ func TestWatch_Recurrence_AFlappingLeaderStallIsOneAlertItemUntilItIsResolved(t 
 		}
 	}
 
-	// AC2: once e1 is resolved, the next edge is a new ALERT and a new item.
+	// AC2: once e1 is resolved, the next edge is a new ALERT and a new item,
+	// 30 minutes later as the leader is in the state e1 was closed in (plan
+	// 2027-01-01-watch-stall, Scope 4).
 	if err := f.o.Inbox.Resolve("e1", "docs/reports/x.md"); err != nil {
 		t.Fatal(err)
 	}
+	f.clk.Advance(watchRepeatAfter)
 	cycle("v6")
+	f.clk.Advance(5 * time.Minute)
 	cycle("v6")
 	inbox := mustReadInbox(t, f.o.Inbox)
 	if ids := inboxItemIDs(inbox); !slices.Equal(ids, []string{"e1", "e2"}) {

@@ -206,30 +206,19 @@ func updateIdleSince(snap *watchSeatSnapshot, out string, now time.Time) {
 //   - the seat has been waiting for input since snap.IdleSince
 //     (updateIdleSince), and [org.watchdog].stall_minutes have passed since
 //     the later of IdleSince and the start of the clock;
-//   - the seat's agmsg history, read back to resultMissingSentLag before the
-//     TASK's time (seatLinesToLeader), holds no RESULT or REVIEW with that
-//     TASK_ID among the lines the seat sent the leader from then on, to the
-//     second: the TASK's `sent` event is timed after the Enter that delivered
-//     it, so the seat's reply may be timed before it. One that does is
-//     recorded in snap.ResultSeen.
+//   - the seat's agmsg history says the result is still to come (seatTaskDue
+//     of lastTaskReply), and with it when the clock started: at the TASK's
+//     time, or at the leader's answer to a QUESTION or BLOCKED. A RESULT or
+//     REVIEW it holds is recorded in snap.ResultSeen.
 //
-// The clock starts at the TASK's time, unless the last of those lines is a
-// QUESTION (with any TASK_ID or none) or a BLOCKED of that TASK_ID: the seat
-// then waits for the leader, and the clock starts at the first `sent` to the
-// seat timed more than resultMissingSentLag after that line's second
-// (firstSentAfter), since one timed closer to it may have been typed before
-// the line came; with none, the condition does not hold. A reply the leader
-// sends after a RESULT does not start it again, as the RESULT ends the TASK.
 // The ALERT says where the clock started (resultMissingAlertMessage).
 //
 // The history is read only once the time has passed since the TASK's time,
 // the earliest the clock can start, so a seat that cannot be raised costs no
-// agmsg call. A history that cannot be read, that does not reach back to
-// resultMissingSentLag before the TASK's time, or that has a line it cannot
-// parse does not raise the condition; one that does not reach back with the
-// last limit is recorded in snap.ResultOutOfReach, so it is not read for that
-// TASK again.
-func (w *watchRun) resultMissing(orgID, seatID string, snap *watchSeatSnapshot, now time.Time, events []ManifestEvent) resultMissingFinding {
+// agmsg call. A history that says nothing of the TASK does not raise the
+// condition; one that does not reach back with the last limit is recorded in
+// snap.ResultOutOfReach, so it is not read for that TASK again.
+func (w *watchRun) resultMissing(cycle *watchOrgCycle, orgID, seatID string, snap *watchSeatSnapshot, now time.Time, events []ManifestEvent) resultMissingFinding {
 	stall := time.Duration(w.cfg.Watchdog.StallMinutes) * time.Minute
 	if stall <= 0 || snap.IdleSince == "" {
 		return resultMissingFinding{}
@@ -249,13 +238,91 @@ func (w *watchRun) resultMissing(orgID, seatID string, snap *watchSeatSnapshot, 
 	if !waitedFor(now, stall, task.At, idleSince) {
 		return resultMissingFinding{Verdict: resultMissingClockRuns}
 	}
+	reply := w.lastTaskReply(cycle, orgID, seatID, task, events)
+	switch reply.State {
+	case seatTaskOutOfReach:
+		snap.ResultOutOfReach = taskKey
+	case seatTaskDone:
+		snap.ResultSeen = taskKey
+	}
+	if reply.State != seatTaskDue || !waitedFor(now, stall, reply.DueSince, idleSince) {
+		return resultMissingFinding{}
+	}
+	return resultMissingFinding{
+		Verdict: resultMissingHolds,
+		Task:    task,
+		Message: resultMissingAlertMessage(orgID, seatID, task, reply.AnsweredType, reply.DueSince, w.cfg.Watchdog.StallMinutes),
+	}
+}
+
+// seatTaskState is what a seat's agmsg history says about the seat's last
+// TASK (lastTaskReply).
+type seatTaskState int
+
+const (
+	// seatTaskUnknown: the history cannot be read in this cycle, or has a line
+	// that does not parse.
+	seatTaskUnknown seatTaskState = iota
+	// seatTaskOutOfReach: the history does not reach back to the TASK with the
+	// last limit, which a later read cannot change.
+	seatTaskOutOfReach
+	// seatTaskDone: the seat sent the leader a RESULT or REVIEW of the TASK.
+	seatTaskDone
+	// seatTaskAsks: the seat's last line is a QUESTION or a BLOCKED of the TASK
+	// that the leader has not answered, so the seat waits for the leader.
+	seatTaskAsks
+	// seatTaskDue: none of these. The result is still to come.
+	seatTaskDue
+)
+
+// seatTaskReply is what the agmsg history of a seat said in a cycle about the
+// seat's last TASK. DueSince and AnsweredType are set with seatTaskDue only:
+// the time from which the leader waits for the result, and, when that is the
+// leader's answer to a QUESTION or BLOCKED of the seat, the TYPE of that line,
+// "" when it is the TASK's own time.
+type seatTaskReply struct {
+	State        seatTaskState
+	DueSince     time.Time
+	AnsweredType string
+}
+
+// lastTaskReply returns what seatID of orgID sent the leader about task, its
+// last TASK (seatLastTask), from the seat's agmsg history, read back to
+// resultMissingSentLag before the TASK's time (seatLinesToLeader). Both the
+// result_missing of the seat (resultMissing) and the stall of the leader
+// (leaderAwaitsResult) decide by it, and the answer is kept in cycle, so the
+// history of a seat is read for it at most once in a cycle.
+//
+// The seat's lines count from resultMissingSentLag before the TASK's time on,
+// to the second: the TASK's `sent` event is timed after the Enter that
+// delivered it, so the seat's reply may be timed before it. One of them that
+// is a RESULT or REVIEW with the TASK's TASK_ID ends the TASK, and a reply the
+// leader sends after it does not start it again. Otherwise, when the last of
+// them is a QUESTION (with any TASK_ID or none) or a BLOCKED of that TASK_ID,
+// the seat waits for the leader, until the first `sent` to the seat timed more
+// than resultMissingSentLag after that line's second (firstSentAfter): one
+// timed closer to it may have been typed before the line came.
+func (w *watchRun) lastTaskReply(cycle *watchOrgCycle, orgID, seatID string, task resultMissingTask, events []ManifestEvent) seatTaskReply {
+	if reply, ok := cycle.taskReplies[seatID]; ok {
+		return reply
+	}
+	reply := w.readLastTaskReply(orgID, seatID, task, events)
+	if cycle.taskReplies == nil {
+		cycle.taskReplies = map[string]seatTaskReply{}
+	}
+	cycle.taskReplies[seatID] = reply
+	return reply
+}
+
+// readLastTaskReply is lastTaskReply's read of the history.
+func (w *watchRun) readLastTaskReply(orgID, seatID string, task resultMissingTask, events []ManifestEvent) seatTaskReply {
 	repliesFrom := task.At.Add(-resultMissingSentLag)
 	lines, ok, outOfReach := w.seatLinesToLeader(orgID, seatID, repliesFrom)
 	if outOfReach {
-		snap.ResultOutOfReach = taskKey
+		return seatTaskReply{State: seatTaskOutOfReach}
 	}
 	if !ok {
-		return resultMissingFinding{}
+		return seatTaskReply{State: seatTaskUnknown}
 	}
 	var last *resultMissingLine
 	for i, l := range lines {
@@ -263,27 +330,18 @@ func (w *watchRun) resultMissing(orgID, seatID string, snap *watchSeatSnapshot, 
 			continue
 		}
 		if (l.Type == protocol.TypeResult || l.Type == protocol.TypeReview) && l.TaskID == task.TaskID {
-			snap.ResultSeen = taskKey
-			return resultMissingFinding{}
+			return seatTaskReply{State: seatTaskDone}
 		}
 		last = &lines[i]
 	}
-	start, waitedOn := task.At, ""
 	if last != nil && (last.Type == protocol.TypeQuestion || (last.Type == protocol.TypeBlocked && last.TaskID == task.TaskID)) {
 		answered, ok := firstSentAfter(events, orgID, seatID, task.Index, last.At.Add(resultMissingSentLag))
 		if !ok {
-			return resultMissingFinding{}
+			return seatTaskReply{State: seatTaskAsks}
 		}
-		start, waitedOn = answered, last.Type
+		return seatTaskReply{State: seatTaskDue, DueSince: answered, AnsweredType: last.Type}
 	}
-	if !waitedFor(now, stall, start, idleSince) {
-		return resultMissingFinding{}
-	}
-	return resultMissingFinding{
-		Verdict: resultMissingHolds,
-		Task:    task,
-		Message: resultMissingAlertMessage(orgID, seatID, task, waitedOn, start, w.cfg.Watchdog.StallMinutes),
-	}
+	return seatTaskReply{State: seatTaskDue, DueSince: task.At}
 }
 
 // resultMissingAlertMessage is the ALERT result_missing sends the leader
@@ -332,7 +390,9 @@ func isResultMissingAlert(alertID string) bool {
 //   - a cycle in which the condition does not hold clears the key's record,
 //     as raiseOrClear does;
 //   - while the key is Active for the TASK of the last ALERT
-//     (snap.ResultMissingTask), nothing is sent: dedupe;
+//     (snap.ResultMissingTask), nothing is sent: dedupe, until 30 minutes
+//     after that ALERT has ended (repeatDue; plan 2027-01-01-watch-stall,
+//     Scope 4), when it rises again as below;
 //   - a rise for that TASK (the key was cleared since, say by a cycle in
 //     which the seat worked) is a recurrence of that ALERT's episode when
 //     there is one (recordResultMissingRecurrence), as raiseOrClear's
@@ -372,13 +432,25 @@ func (w *watchRun) raiseResultMissing(status *watchStatusFile, orgID, seatID str
 	}
 	sameTask := snap.ResultMissingTask == taskKey
 	if rec != nil && rec.Active && sameTask {
-		return // already alerted for this TASK and still holds: dedupe
+		itemOfAlert := func(items []InboxItem) (InboxItem, bool) {
+			i := slices.IndexFunc(items, func(item InboxItem) bool { return item.AlertID == snap.ResultMissingAlert })
+			if i < 0 {
+				return InboxItem{}, false
+			}
+			return items[i], true
+		}
+		if !w.repeatDue(rec, status.PendingAlerts[snap.ResultMissingAlert], itemOfAlert, now) {
+			return // already alerted for this TASK and still holds: dedupe
+		}
+		rec = nil // raised again: the wait for the next time counts from now
 	}
-	status.Conditions[key] = &watchConditionRecord{Active: true, FirstTS: now.UTC().Format(time.RFC3339)}
+	rec = risenCondition(rec, now)
+	status.Conditions[key] = rec
 	if sameTask && w.recordResultMissingRecurrence(status, orgID, seatID, snap.ResultMissingAlert, now) {
 		return
 	}
 	pending := w.sendAlert(status, orgID, seatID, condResultMissing, found.Message, now)
+	rec.AlertTS = pending.TS
 	snap.ResultMissingTask, snap.ResultMissingAlert = taskKey, pending.AlertID
 	if w.hooks.OnSemanticTrigger != nil {
 		w.hooks.OnSemanticTrigger(orgID, seatID, condResultMissing, found.Message)
@@ -503,22 +575,57 @@ func waitedFor(now time.Time, wait time.Duration, a, b time.Time) bool {
 	return now.Sub(since) >= wait
 }
 
+// seatTaskIsOver reports whether the watch knows that the leader waits for
+// nothing from seatID of orgID: the seat got no TASK in its current life, a
+// STOP followed its last TASK (lastSentTask), or the result of that TASK came
+// (snap.ResultSeen, or seatTaskDone of lastTaskReply). It is false when the
+// watch cannot tell: a TASK it cannot name or time, and a history it cannot
+// read or that does not reach back to the TASK.
+//
+// A result found here is not recorded in snap.ResultSeen, as leaderAwaitsResult
+// records none: once the seat waits for input, that would end the clock that
+// holds its stall (resultMissingClockRuns) before its time.
+func (w *watchRun) seatTaskIsOver(cycle *watchOrgCycle, orgID, seatID string, snap *watchSeatSnapshot, events []ManifestEvent) bool {
+	task, open, known := lastSentTask(events, orgID, seatID)
+	if !open {
+		return true
+	}
+	if !known {
+		return false
+	}
+	switch resultMissingTaskKey(task) {
+	case snap.ResultSeen:
+		return true
+	case snap.ResultOutOfReach:
+		return false
+	}
+	return w.lastTaskReply(cycle, orgID, seatID, task, events).State == seatTaskDone
+}
+
 // seatLastTask returns the last TASK the leader sent to seatID of orgID in
+// the seat's current life (lastSentTask). ok is false when there is none, when
+// a STOP was sent to the seat after it, and when it is not known: what
+// result_missing cannot name or time is not raised.
+func seatLastTask(events []ManifestEvent, orgID, seatID string) (task resultMissingTask, ok bool) {
+	task, open, known := lastSentTask(events, orgID, seatID)
+	return task, open && known
+}
+
+// lastSentTask returns the last TASK the leader sent to seatID of orgID in
 // the seat's current life: the real `sent` events to the seat after its
 // latest real spawn_started or spawned, so a TASK of an earlier life (before
 // a reseat or a disband) does not count. The TASK is read with
-// reseatProgressSentTask. ok is false when there is none, when a STOP was
-// sent to the seat after it, and when its TASK_ID is unknown (the ledger's
-// text was cut there), empty, or holds a control character, or its time
-// does not parse: what result_missing cannot name or time is not raised.
-func seatLastTask(events []ManifestEvent, orgID, seatID string) (task resultMissingTask, ok bool) {
+// reseatProgressSentTask. open is false when there is none, and when a STOP
+// was sent to the seat after it. known is false when its TASK_ID is unknown
+// (the ledger's text was cut there), empty, or holds a control character, or
+// its time does not parse.
+func lastSentTask(events []ManifestEvent, orgID, seatID string) (task resultMissingTask, open, known bool) {
 	start := 0
 	for i, ev := range events {
 		if !ev.DryRun && ev.OrgID == orgID && ev.SeatID == seatID && (ev.Event == EventSpawnStarted || ev.Event == EventSpawned) {
 			start = i + 1
 		}
 	}
-	found := false
 	for i := start; i < len(events); i++ {
 		ev := events[i]
 		if ev.DryRun || ev.OrgID != orgID || ev.SeatID != seatID || ev.Event != EventSent {
@@ -526,21 +633,21 @@ func seatLastTask(events []ManifestEvent, orgID, seatID string) (task resultMiss
 		}
 		if taskID, isTask, unknown := reseatProgressSentTask(ev.Details); isTask {
 			at, err := time.Parse(time.RFC3339, ev.TS)
-			found = true
-			ok = !unknown && taskID != "" && !strings.ContainsFunc(taskID, unicode.IsControl) && err == nil
+			open = true
+			known = !unknown && taskID != "" && !strings.ContainsFunc(taskID, unicode.IsControl) && err == nil
 			task = resultMissingTask{TaskID: taskID, TS: ev.TS, At: at.UTC().Truncate(time.Second), Index: i}
 			continue
 		}
-		if m, err := protocol.Parse(sentDetailsText(ev.Details)); found && err == nil && m.Type == protocol.TypeStop {
-			ok = false
+		if m, err := protocol.Parse(sentDetailsText(ev.Details)); err == nil && m.Type == protocol.TypeStop {
+			open = false
 		}
 	}
-	return task, found && ok
+	return task, open, known
 }
 
 // firstSentAfter returns the time of the first real `sent` event to seatID of
 // orgID after events[taskIndex] whose time, to the second, is after at.
-// resultMissing passes the time of the seat's QUESTION or BLOCKED plus
+// readLastTaskReply passes the time of the seat's QUESTION or BLOCKED plus
 // resultMissingSentLag, so the event is the leader's answer to that line,
 // typed after it. An event whose time does not parse is passed over. ok is
 // false when there is none.
@@ -560,34 +667,40 @@ func firstSentAfter(events []ManifestEvent, orgID, seatID string, taskIndex int,
 	return time.Time{}, false
 }
 
-// seatLinesToLeader reads seatID's agmsg history in orgID's team
-// (`history.sh <team> <seat> <limit>`, which returns the latest lines the
-// seat sent or received, in time order) back to since, and returns the lines
-// the seat sent the leader, in that order. Each read runs under its own
-// callWithTimeout deadline. A read that does not reach back to since
-// (historyReachesBack) is made again with the next limit of
-// resultMissingHistoryLimits. ok is false, and the condition is not raised,
-// when the agmsg client has no history read, a read fails, a line does not
-// parse (parseAgmsgHistory), or the last limit does not reach back either;
-// outOfReach is true only in that last case, which a later read cannot
-// change (resultMissingHistoryLimits), while the others may pass in a later
-// cycle.
-func (w *watchRun) seatLinesToLeader(orgID, seatID string, since time.Time) (lines []resultMissingLine, ok, outOfReach bool) {
+// agmsgHistory reads the agmsg history of agentID in orgID's team once
+// (`history.sh <team> <agent> <limit>`): the latest limit lines the agent sent
+// or received, in time order, under a callWithTimeout deadline of its own. ok
+// is false when the agmsg client has no history read, the read fails, or a
+// line does not parse (parseAgmsgHistory).
+func (w *watchRun) agmsgHistory(orgID, agentID string, limit int) (records []agmsgHistoryRecord, ok bool) {
 	probe, isProbe := w.org.Agmsg.(watchAgmsgHistory)
 	if !isProbe {
-		return nil, false, false
+		return nil, false
 	}
+	var out string
+	if err := w.org.callWithTimeout(func(ctx context.Context) error {
+		var err error
+		out, err = probe.History(ctx, agmsgTeam(orgID), agentID, limit)
+		return err
+	}); err != nil {
+		return nil, false
+	}
+	return parseAgmsgHistory(out)
+}
+
+// seatLinesToLeader reads seatID's agmsg history in orgID's team
+// (agmsgHistory) back to since, and returns the lines the seat sent the
+// leader, in time order. A read that does not reach back to since
+// (historyReachesBack) is made again with the next limit of
+// resultMissingHistoryLimits. ok is false, and the condition is not raised,
+// when a read gives no answer (agmsgHistory's ok) or the last limit does not
+// reach back either; outOfReach is true only in that last case, which a later
+// read cannot change (resultMissingHistoryLimits), while the others may pass
+// in a later cycle.
+func (w *watchRun) seatLinesToLeader(orgID, seatID string, since time.Time) (lines []resultMissingLine, ok, outOfReach bool) {
 	for _, limit := range resultMissingHistoryLimits {
-		var out string
-		if err := w.org.callWithTimeout(func(ctx context.Context) error {
-			var err error
-			out, err = probe.History(ctx, agmsgTeam(orgID), seatID, limit)
-			return err
-		}); err != nil {
-			return nil, false, false
-		}
-		records, parsed := parseAgmsgHistory(out)
-		if !parsed {
+		records, read := w.agmsgHistory(orgID, seatID, limit)
+		if !read {
 			return nil, false, false
 		}
 		if !historyReachesBack(records, limit, since) {

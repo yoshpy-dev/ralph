@@ -737,8 +737,8 @@ max_orgs = 2
 }
 
 // TestDefault_OrgWatchdog verifies the [org.watchdog] envelope defaults:
-// interval_seconds, stall_minutes, watcher_enabled, watcher_model,
-// alert_notify.
+// interval_seconds, stall_minutes, leader_turn_minutes, watcher_enabled,
+// watcher_model, alert_notify.
 func TestDefault_OrgWatchdog(t *testing.T) {
 	w := Default().Org.Watchdog
 	if w.IntervalSeconds != 30 {
@@ -746,6 +746,9 @@ func TestDefault_OrgWatchdog(t *testing.T) {
 	}
 	if w.StallMinutes != 15 {
 		t.Errorf("watchdog.stall_minutes = %d, want 15", w.StallMinutes)
+	}
+	if w.LeaderTurnMinutes != 30 {
+		t.Errorf("watchdog.leader_turn_minutes = %d, want 30", w.LeaderTurnMinutes)
 	}
 	if !w.WatcherEnabled {
 		t.Error("watchdog.watcher_enabled = false, want true")
@@ -790,6 +793,7 @@ func TestLoad_OrgWatchdogRoundTrip(t *testing.T) {
 	content := `[org.watchdog]
 interval_seconds = 45
 stall_minutes = 20
+leader_turn_minutes = 50
 watcher_enabled = false
 watcher_model = "sonnet"
 alert_notify = "off"
@@ -807,6 +811,9 @@ alert_notify = "off"
 	if cfg.Org.Watchdog.StallMinutes != 20 {
 		t.Errorf("watchdog.stall_minutes = %d, want 20", cfg.Org.Watchdog.StallMinutes)
 	}
+	if cfg.Org.Watchdog.LeaderTurnMinutes != 50 {
+		t.Errorf("watchdog.leader_turn_minutes = %d, want 50", cfg.Org.Watchdog.LeaderTurnMinutes)
+	}
 	if cfg.Org.Watchdog.WatcherEnabled {
 		t.Error("watchdog.watcher_enabled = true, want false (explicit override)")
 	}
@@ -818,9 +825,37 @@ alert_notify = "off"
 	}
 }
 
+// TestLoad_OrgWatchdogLeaderTurnMinutes covers the two ways
+// [org.watchdog].leader_turn_minutes is set: a section without the key keeps
+// the default, as an older ralph.toml has it, and 1, the least value, loads.
+func TestLoad_OrgWatchdogLeaderTurnMinutes(t *testing.T) {
+	for _, tt := range []struct {
+		name, content string
+		want          int
+	}{
+		{"section without the key", "[org.watchdog]\nstall_minutes = 20\n", 30},
+		{"the least value", "[org.watchdog]\nleader_turn_minutes = 1\n", 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "ralph.toml")
+			if err := os.WriteFile(path, []byte(tt.content), 0644); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := Load(path)
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if got := cfg.Org.Watchdog.LeaderTurnMinutes; got != tt.want {
+				t.Errorf("watchdog.leader_turn_minutes = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
 // TestLoad_OrgWatchdogRejects is a table-driven check of every
-// [org.watchdog] validation rejection: interval_seconds/stall_minutes below
-// 1, and an empty watcher_model while watcher_enabled is true.
+// [org.watchdog] validation rejection: interval_seconds, stall_minutes, or
+// leader_turn_minutes below 1, and an empty watcher_model while
+// watcher_enabled is true.
 func TestLoad_OrgWatchdogRejects(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -840,6 +875,20 @@ interval_seconds = 0
 stall_minutes = 0
 `,
 			wantSub: "stall_minutes",
+		},
+		{
+			name: "leader_turn_minutes of 0",
+			body: `[org.watchdog]
+leader_turn_minutes = 0
+`,
+			wantSub: "[org.watchdog].leader_turn_minutes must be >= 1, got 0",
+		},
+		{
+			name: "leader_turn_minutes below 0",
+			body: `[org.watchdog]
+leader_turn_minutes = -5
+`,
+			wantSub: "[org.watchdog].leader_turn_minutes must be >= 1, got -5",
 		},
 		{
 			name: "watcher_model empty while watcher_enabled true",

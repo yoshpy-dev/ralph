@@ -1940,10 +1940,10 @@ func TestOrgWatch_HelpDescribesTheAlertNotifyBatch(t *testing.T) {
 
 // The help of watch says that a re-firing while the same org, seat, and
 // condition has an ALERT waiting for the leader or an open or acked ALERT
-// item is a recurrence of it, not a new ALERT or item; that the leader's
-// stall is not raised while its org has an unresolved QUESTION, BLOCKED, or
-// RESULT item or another seat is working; and that in an org with a
-// reservation scope_change fires only for paths outside it (plan
+// item is a recurrence of it, not a new ALERT or item; that the stall of a
+// leader whose turn ended is not raised while its org has an unresolved
+// QUESTION, BLOCKED, or RESULT item or another seat is working; and that in an
+// org with a reservation scope_change fires only for paths outside it (plan
 // 2026-11-12-watch-alert-dedupe, D1 to D5 and AC13).
 func TestOrgWatch_HelpDescribesAlertRecurrencesLeaderStallAndReservedScope(t *testing.T) {
 	stdout, _, err := runOrgCmdStreams(t, "watch", "--help")
@@ -1955,13 +1955,52 @@ func TestOrgWatch_HelpDescribesAlertRecurrencesLeaderStallAndReservedScope(t *te
 		"While an ALERT for the same org, seat, and condition still waits for the leader to respond, or its inbox item is open or acked, " +
 			"a re-firing is recorded as a recurrence of it (a recurred event and count on the item, shown by ralph org inbox show), " +
 			"not as a new ALERT or item, and the leader is not sent the ALERT again",
-		"The leader's heartbeat-stall is not raised while its org has an unresolved QUESTION, BLOCKED, or RESULT item, " +
-			"or while another seat of the org is working",
+		"none while its org has an unresolved QUESTION, BLOCKED, or RESULT item, while another seat of the org is working",
 		"In an org with a reservation, worktree-scope-change fires only for paths outside the reservation, " +
 			"the org's own new plan and report files aside",
 	} {
 		if !strings.Contains(help, want) {
 			t.Errorf("watch --help does not say %q:\n%s", want, stdout)
 		}
+	}
+}
+
+// The help of watch says how the leader's stall is decided, the three causes
+// of its CAUSE header in the order the watch looks for them, with
+// leader_turn_minutes for a turn and the codex leader's exception, and that a
+// seat stopped on a usage limit is not waited for; that the state its resolved
+// item was closed in brings no new item for 30 minutes and one after that;
+// that another seat's stall or result_missing that stays up is sent to the
+// leader again after 30 minutes, unless the leader waits for nothing from the
+// seat; and that a line the leader sends to watchdog answers an ALERT (plan
+// 2027-01-01-watch-stall, AC13, D3, and D5).
+func TestOrgWatch_HelpDescribesTheLeaderStallCausesAndTheRepeat(t *testing.T) {
+	stdout, _, err := runOrgCmdStreams(t, "watch", "--help")
+	if err != nil {
+		t.Fatal(err)
+	}
+	help, at := strings.Join(strings.Fields(stdout), " "), 0
+	for _, want := range []string{
+		"The leader's heartbeat-stall is decided by what the leader is doing, and its ALERT and item name the cause in a CAUSE header",
+		"stopped_on_error, its screen shows that it stopped on an API error: on the time condition of every other seat, whatever it waits for",
+		"long_turn, it is in a turn: once that one turn has run for more than [org.watchdog].leader_turn_minutes (default 30)",
+		"A codex leader gets no long_turn while the result of a TASK is still to come; after that its minutes count from " +
+			"the later of the start of the turn and the last line a seat sent it",
+		"idle, its turn ended: once nothing has moved for [org.watchdog].stall_minutes, and none while",
+		"or while the result of a TASK is still to come. " +
+			"Neither the long_turn of a codex leader nor the idle of any leader is held back for the result of a seat stopped on a usage limit",
+		"Once the item of the leader's stall is resolved, the same state brings no new one for 30 minutes, " +
+			"and a new one after that even if the stall never cleared",
+		"A heartbeat-stall or a result_missing of another seat that stays up is sent to the leader again " +
+			"30 minutes after its last ALERT or after the item of that ALERT was resolved, whichever is later",
+		"A seat the leader waits for nothing from gets its first ALERT only: one with no TASK since it started, " +
+			"with a STOP after its last TASK, or whose last TASK's RESULT or REVIEW came",
+		"A line the leader sends to watchdog over agmsg after the ALERT of a seat counts as its response",
+	} {
+		i := strings.Index(help[at:], want)
+		if i < 0 {
+			t.Fatalf("watch --help does not say %q after the sentences before it:\n%s", want, stdout)
+		}
+		at += i + len(want)
 	}
 }
