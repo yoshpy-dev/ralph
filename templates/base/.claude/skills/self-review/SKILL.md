@@ -7,10 +7,10 @@ Review the current change against its plan and write a report to `docs/reports/`
 
 ## Review scope — the diff and the acceptance criteria
 
-Judge two things: the quality of the diff, and whether the change meets each
-acceptance criterion of the plan. `./scripts/run-checks.sh` has already run the
-static checks and the tests: read its report, and do not run them again.
-Do NOT run tests, static analysis, formatters, linters, type checks,
+Judge two things: the quality of the diff, its tests included, and whether the
+change meets each acceptance criterion of the plan. `./scripts/run-checks.sh`
+has already run the static checks and the tests: read its report, and do not run
+them again. Do NOT run tests, static analysis, formatters, linters, type checks,
 documentation drift checks, or broad unrelated repo audits. Judge from
 `git diff`, searches, and targeted file reads only. Leave stale docs to
 `/sync-docs`, but report one if you happen to see it in the diff.
@@ -51,6 +51,13 @@ They are numbered `AC1`, `AC2`, ... from the top, nested ones and those under a
   `## Rollout or rollback notes`, has the plan approved again (`/plan` steps 10
   and 12), and runs this review again.
 
+### The tests
+
+Compare the plan's `## Test plan` with the tests in the diff. A test that the
+plan names and the change does not have, and a new behavior that no test checks,
+are findings with the kind `test-gap`. A test that was there before and already
+covers it counts. Read the tests, do not run them.
+
 ## Review method
 
 1. Run `./scripts/run-checks.sh --status`, which runs no check. Unless it exits
@@ -66,7 +73,7 @@ They are numbered `AC1`, `AC2`, ... from the top, nested ones and those under a
    `docs/plans/active/`), the checks report
    (`docs/reports/checks-<date>-<slug>.md`), and the change
    (`git diff <base branch>...HEAD`).
-4. Judge the diff, then each criterion. Prefer evidence from the diff and
+4. Judge the diff, the tests, then each criterion. Prefer evidence from the diff and
    repository contracts over intuition.
 5. Write the report from [template.md](template.md), in the form below. Separate
    blocking issues from follow-up suggestions.

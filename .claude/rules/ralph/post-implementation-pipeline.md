@@ -5,10 +5,12 @@ Single source of truth for the post-implementation pipeline (standard flow, `/im
 ## Canonical order
 
 ```
-/self-review → /verify → /test → /sync-docs → /cross-review → /pr
+./scripts/run-checks.sh → /self-review → /sync-docs → /cross-review → /pr
 ```
 
-No step may be skipped. If any step triggers a fix-and-revalidate cycle (e.g., cross-review ACTION_REQUIRED), the **full pipeline** re-runs from `/self-review` onwards, except for the record-only fixes below.
+No step may be skipped. If any step triggers a fix-and-revalidate cycle (e.g., cross-review ACTION_REQUIRED), the **full pipeline** re-runs from `./scripts/run-checks.sh` onwards, except for the record-only fixes below. One more case is shorter: when `/self-review` stopped the pipeline and the fix changed only docs or records, so that `./scripts/run-checks.sh --status` still exits 0, it re-runs from `/self-review`.
+
+`./scripts/run-checks.sh` runs the static checks and the tests, and records the commit they ran on. `./scripts/run-checks.sh --status` tells whether that result still holds: a record (a report, an insight event, a plan) or a doc may change after it, and any other change makes it stale. `./scripts/run-checks.sh --pr-gate` tells whether the PR may be made. The header of the script has the details.
 
 `/cross-review` always runs, but it calls the other CLI's reviewer only when `[standard].cross_review` in `ralph.toml` is on (default off; read with `ralph config get`) and that CLI is available. Otherwise it writes a triage report that records the skip (`Reviewer status: skipped (<reason>)`) and hands off to `/pr`, which carries the outcome into the PR body's Verification.
 
@@ -21,26 +23,30 @@ A fix skips the full re-run only when all three of these hold:
    plan.
 2. The fix commit changes only this task's records: report files directly
    under `docs/reports/` named after the plan slug (`<kind>-<date>-<slug>.md`,
-   such as the self-review, verify, test, and sync-docs reports), and
+   such as the self-review and sync-docs reports), and
    `docs/insights/events/<date>-<slug>.jsonl`. It does not touch
    `docs/reports/cross-review-triage-<slug>.md`, which holds the cross-review
-   classifications and receives the check result below.
+   classifications and receives the check result below, nor
+   `docs/reports/checks-<date>-<slug>.md`, which only `./scripts/run-checks.sh`
+   writes: never edit that one by hand, a full re-run writes it anew.
    `docs/reports/templates/` is an input that skills read, so it is never
    covered.
-3. The fix changes no verdict line in this task's self-review, verify, or test
-   report: the finding severities and the `Merge:` line of the self-review
-   report, and the `## Verdict` lines of the verify and test reports. `/pr`'s
-   pre-checks read those verdicts.
+3. The fix changes no verdict and nothing else that `/pr`'s pre-checks read:
+   the severities, the verdicts of the acceptance criteria, and the lines
+   `- Reviewed commit:`, `- Plan digest:`, and `Merge:` of the self-review
+   report, and the line `- Reviewed commit:` and the list under
+   `## Changed docs` of the sync-docs report.
 
 To check, commit the triage report first if it is not committed yet, make the
 fix a single commit `<commit>`, then:
 
 - `git diff --name-only <commit>^ <commit>` lists only the paths in condition 2.
 - `git show --stat <commit>` shows the same files.
-- `git diff <commit>^ <commit> -- <report>` for the self-review, verify, and
-  test reports touches no verdict line.
+- `git diff <commit>^ <commit> -- <report>` for the self-review and sync-docs
+  reports changes nothing of condition 3. In a table row, compare the cells: a
+  changed evidence cell shows the whole row.
 
-Record the result (the `git show --stat` output and the verdict-line result)
+Record the result (the `git show --stat` output and the result for condition 3)
 in a separate commit `<record>` that only appends to the triage report
 `<triage>` (`docs/reports/cross-review-triage-<slug>.md`):
 `git diff --name-only <record>^ <record>` lists only `<triage>`, and the old
@@ -67,8 +73,8 @@ is not an append at the end, re-run the full pipeline (see "Re-run after
 cross-review ACTION_REQUIRED fix" below).
 
 Only `/cross-review` offers this exception (steps 8 and 9 of
-`.claude/skills/cross-review/SKILL.md`). `/self-review`, `/verify`, and
-`/test` write their own report for the current run, so they need none.
+`.claude/skills/cross-review/SKILL.md`). `./scripts/run-checks.sh` and
+`/self-review` write their own report for the current run, so they need none.
 
 ### CLI execution mode
 
@@ -77,9 +83,8 @@ model differs:
 
 | Step | Claude Code (`/implement`) | Codex |
 |------|------------------------|-------|
+| `./scripts/run-checks.sh` | the main session runs it, in the background | the main session runs it |
 | `/self-review` | `Task(subagent_type="reviewer")` | `.codex/agents/reviewer.toml` custom agent |
-| `/verify` | `Task(subagent_type="verifier")` | `.codex/agents/verifier.toml` custom agent |
-| `/test` | `Task(subagent_type="tester")` | `.codex/agents/tester.toml` custom agent |
 | `/sync-docs` | `Task(subagent_type="doc-maintainer")` | `.codex/agents/doc-maintainer.toml` custom agent |
 | `/cross-review` | inline; calls `codex exec review` | inline; calls `claude -p` reviewer prompt |
 | `/pr` | inline | inline |
@@ -92,22 +97,27 @@ and PR pre-checks behave identically. The driver detection used by
 
 | Step | Agent | Purpose | Stop condition |
 |------|-------|---------|----------------|
-| `/self-review` | `reviewer` | Diff quality only; no tests/static/spec/doc-drift/broad audit | CRITICAL findings |
-| `/verify` | `verifier` | Spec compliance + static analysis via `./scripts/run-static-verify.sh`; changed-language scope by default; no tests | Fail verdict |
-| `/test` | `tester` | Behavioral tests via `./scripts/run-test.sh`; changed-language scope by default; no static analysis | Fail verdict |
-| `/sync-docs` | `doc-maintainer` | Documentation sync | — |
+| `./scripts/run-checks.sh` | none (a script) | Static checks and tests; changed-language scope by default | `--status` does not exit 0 |
+| `/self-review` | `reviewer` | Diff quality + each acceptance criterion, with evidence; no tests/static/doc-drift/broad audit | CRITICAL finding, or a criterion that is `not met` |
+| `/sync-docs` | `doc-maintainer` | Find the docs the change left stale and fix them | — |
 | `/cross-review` | inline | Cross-model second opinion using pinned plan/worktree state | ACTION_REQUIRED triggers re-run |
-| `/pr` | inline | PR creation + plan archival + task worktree/local branch cleanup | — |
+| `/pr` | inline | PR creation + plan archival + task worktree/local branch cleanup | `./scripts/run-checks.sh --pr-gate` does not exit 0 |
+
+### Only the static checks, or only the tests
+
+To run only the static checks, run `./scripts/run-static-verify.sh`; to run
+only the tests, run `./scripts/run-test.sh`. That is for work in progress:
+neither leaves a result, so the pipeline still needs `./scripts/run-checks.sh`.
 
 ## Re-run after cross-review ACTION_REQUIRED fix
 
 When fixing cross-review findings, the re-run includes **all** steps:
 
 ```
-fix → /self-review → /verify → /test → /sync-docs → /cross-review
+fix → ./scripts/run-checks.sh → /self-review → /sync-docs → /cross-review
 ```
 
-Not just `/self-review → /verify → /test → /cross-review`. The `/sync-docs` step must be included because fixes may change behavior that requires documentation updates.
+That holds for a fix in docs too, skills and rules included, although the result of the checks would still count: the PR gate cannot tell such a fix from an edit of `/sync-docs`, so nothing else has it checked and reviewed. The `/sync-docs` step must be included because fixes may change behavior that requires documentation updates.
 
 ### Pipeline cycle cap (default 2 total runs)
 

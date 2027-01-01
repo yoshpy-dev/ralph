@@ -26,18 +26,12 @@
 
 ## Verification
 
-<!-- /self-review と /verify の結果サマリ。レポートへのリンクを含む。計画助言と cross-review は、走ったかどうかと、飛ばしたときの理由を 1 行ずつ書く。 -->
+<!-- 検査(run-checks.sh の静的検査とテスト)と /self-review の結果サマリ。レポートへのリンクを含む。計画助言と cross-review は、走ったかどうかと、飛ばしたときの理由を 1 行ずつ書く。 -->
 
+- Checks: `docs/reports/checks-<date>-<slug>.md`
 - Self-review: `docs/reports/self-review-<date>-<slug>.md`
-- Verify: `docs/reports/verify-<date>-<slug>.md`
 - Plan advisory: <ran (<reviewer>) | incomplete (<reason>) | skipped (<reason>) | not recorded>
 - Cross-review: <ran (<reviewer>) | incomplete (<reason>) | skipped (<reason>) | not recorded> (`docs/reports/cross-review-triage-<slug>.md`)
-
-## Test results
-
-<!-- /test の結果サマリ。レポートへのリンクを含む。 -->
-
-- Test: `docs/reports/test-<date>-<slug>.md`
 
 ## Risks
 

@@ -247,6 +247,14 @@ for file in $self_review_skill_files; do
   assert_joined_contains_exact "$file has such a criterion moved to Rollout and the plan approved again" \
     "the caller moves it to the plan's \`## Rollout or rollback notes\`, has the plan approved again (\`/plan\` steps 10 and 12), and runs this review again" "$file"
 
+  # The tests in the diff against the plan's test plan.
+  assert_joined_contains_exact "$file compares the tests with the test plan" \
+    "Compare the plan's \`## Test plan\` with the tests in the diff." "$file"
+  assert_joined_contains_exact "$file reports a missing test as a test-gap" \
+    "A test that the plan names and the change does not have, and a new behavior that no test checks, are findings with the kind \`test-gap\`." "$file"
+  assert_joined_contains_exact "$file judges the tests by reading them" \
+    "Read the tests, do not run them." "$file"
+
   # The form of the report that run-checks.sh --pr-gate reads.
   assert_joined_contains_exact "$file has four severities with nothing added" \
     "\`Severity\` is \`CRITICAL\`, \`HIGH\`, \`MEDIUM\`, or \`LOW\`, with nothing added. A number such as \`F-1\` goes into \`Finding\`." "$file"

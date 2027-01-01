@@ -4,7 +4,9 @@
 # agents verifier and tester, the skills /verify and /test, and the templates of
 # their reports are gone from every face (.claude, .codex or .agents, and their
 # templates/base copies), the agents that remain are still there, and neither
-# they nor the two rules on delegation hand work to the removed ones.
+# they, the rules on delegation and on the order, nor the skills and templates
+# that follow the order hand work to the removed ones. The rule on the order
+# says which two scripts run only the static checks or only the tests.
 #
 # What the reviewer and the doc-maintainer may do is in
 # tests/test-self-review-scope.sh and tests/test-sync-docs-scope.sh.
@@ -119,6 +121,25 @@ for side in "" templates/base/; do
   # shellcheck disable=SC2016 # the backticks are Markdown
   assert_contains "$routing says that a script runs the checks" \
     'No model runs the static checks or the tests: `./scripts/run-checks.sh` does.' "$routing"
+done
+
+printf '\n== The order, and the skills that follow it ==\n'
+for side in "" templates/base/; do
+  pipeline="${side}.claude/rules/ralph/post-implementation-pipeline.md"
+  assert_hands_no_work "$pipeline"
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  assert_contains "$pipeline says how to run only the static checks" \
+    'To run only the static checks, run `./scripts/run-static-verify.sh`' "$pipeline"
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  assert_contains "$pipeline says how to run only the tests" \
+    'to run only the tests, run `./scripts/run-test.sh`' "$pipeline"
+  for face in .claude .agents; do
+    for file in implement/SKILL.md cross-review/SKILL.md pr/SKILL.md pr/template.md plan/template.md; do
+      assert_hands_no_work "${side}$face/skills/$file"
+    done
+  done
+  assert_hands_no_work "${side}docs/plans/templates/feature-plan.md"
+  assert_hands_no_work "${side}docs/reports/templates/cross-review-triage-report.md"
 done
 
 printf '\n-- Summary --\n'

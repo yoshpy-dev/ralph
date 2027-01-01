@@ -1,6 +1,6 @@
 ---
 name: pr
-description: Create a pull request after self-review, verify, and test pass. Handles branch push, PR creation, plan archiving, and hand-off. Invoke automatically after /cross-review completes (or is skipped), when self-review, verify, and test reports all exist with passing verdicts.
+description: Create a pull request once the checks and the reviews have passed. Handles branch push, PR creation, plan archiving, and hand-off. Invoke automatically after /cross-review completes (or is skipped), when ./scripts/run-checks.sh --pr-gate exits 0.
 ---
 Create a PR to hand off completed work for human review and merge.
 
@@ -8,14 +8,22 @@ Create a PR to hand off completed work for human review and merge.
 
 Before creating a PR, confirm ALL of the following:
 
-1. A self-review report exists in `docs/reports/` with no CRITICAL findings.
-2. A verify report exists in `docs/reports/` with pass or partial-pass verdict.
-3. A test report exists in `docs/reports/` with pass verdict. **If tests failed, do NOT create the PR.**
-4. Raw evidence is saved in `docs/evidence/`.
-5. Branch name passes `./scripts/branch-name.sh validate "$(git branch --show-current)"`.
-6. You are NOT on main or master.
-7. `gh` CLI is available (if not, provide manual commands instead).
-8. If `.harness/state/standard-pipeline/active-plan.json` exists, it includes `worktree_path`, `branch`, and `worktree_state_id` for post-PR cleanup.
+1. `./scripts/run-checks.sh --pr-gate` exits 0. It asks that the checks passed for the current content, that the self-review report has no CRITICAL finding and every acceptance criterion `met`, and that neither the plan nor the code changed after that review. Run it while the plan is still in `docs/plans/active/` (Step 8 moves it). **Otherwise do NOT create the PR; there is no exception.** It prints every reason. Fix them, and start again from `./scripts/run-checks.sh` (`/implement` step 13.a), or from `/self-review` (13.b) when `./scripts/run-checks.sh --status` exits 0.
+2. No doc changed after the review but by `/sync-docs`. The gate lets docs pass and only lists them, 20 at most, because it cannot tell who changed them. Fill in the commit on the `- Reviewed commit:` line of the self-review report and the path of the sync-docs report (`docs/reports/sync-docs-<date>-<slug>.md`), and run this from the repository root:
+   ```
+   set -- ':(exclude,glob)docs/reports/[a-z]*.md' ':(exclude)docs/evidence' ':(exclude)docs/insights/events' \
+     ':(exclude)docs/plans/active' ':(exclude)docs/plans/archive' ':(exclude)docs/tech-debt'
+   { git diff --name-only --no-renames <reviewed commit> -- "$@"
+     git ls-files --others --exclude-standard -- "$@"
+     git diff --numstat --no-renames <reviewed commit> -- docs/tech-debt | awk -F '\t' '$2 != 0 { print $3 }'
+   } | grep -vxF -f <sync-docs report>
+   ```
+   It prints each doc that changed and is not under `## Changed docs` in that report, and it has to print nothing. Lines added to `docs/tech-debt/` pass, also in the middle of a table, since `/self-review` and `/implement` write them after the review; a changed or removed line does not. The sync-docs report has to be about the same review, too: its `- Reviewed commit:` is the one in the self-review report. Otherwise there is a change that nobody reviewed: start again from `./scripts/run-checks.sh`.
+3. Raw evidence is saved in `docs/evidence/`.
+4. Branch name passes `./scripts/branch-name.sh validate "$(git branch --show-current)"`.
+5. You are NOT on main or master.
+6. `gh` CLI is available (if not, provide manual commands instead).
+7. If `.harness/state/standard-pipeline/active-plan.json` exists, it includes `worktree_path`, `branch`, and `worktree_state_id` for post-PR cleanup.
 
 If any pre-check fails, stop and explain what is missing.
 
@@ -26,7 +34,7 @@ If any pre-check fails, stop and explain what is missing.
 2. Check for uncommitted changes with `git status --porcelain`.
    - **If uncommitted changes exist**: Stage with `git add` (prefer specific files over `-A`) and create a conventional commit: `<type>: <description>`. If a GitHub issue is linked, append `Refs #<number>` to the commit body.
    - **If working tree is clean** (intermediate commits already exist): Skip staging and committing — proceed directly to push.
-3. **Scan the branch history for secrets, right before pushing**: run `./scripts/secret-scan-branch.sh --strict`. It scans the same range CI scans (merge-base with the base branch to `HEAD`) using the `.gitallowed` committed at `HEAD`, so run it after the last commit. Exit 0 means the range was actually scanned and is clean (the script prints `scanned <a>..<b> against <ref>: clean`): continue. Exit 1 (findings): do NOT push. History is scanned, so deleting the line in a new commit does not clear it: either rewrite the unpushed commits, or add a narrow `.gitallowed` regex (written so that the line itself does not match a scanner pattern), commit it, and re-run. Exit 3 covers three different problems: "could not scan" (no base ref, no merge-base, scanner missing, a rule in `.git/info/attributes`, which CI does not read, or the base changed `.gitattributes` and the merge's attributes cannot be computed the way CI's are: a local merge driver, an old git, or merge-tree failing), "nothing to scan" (HEAD is the base branch, or there are no commits between the base and HEAD), and the scanner itself failing to read the range (printed as `scanner failed with exit 3`; for example a git error) — in a `/pr` flow "nothing to scan" means something is off (wrong base, a base ref that moved), not that the branch is clean. In every case: do NOT push; fix the cause (for example `git fetch origin <base>`, confirm the base is actually what this branch merges into, move `.git/info/attributes` rules into `.gitattributes`, or merge or rebase the base into the branch so HEAD carries its `.gitattributes`) and re-run.
+3. **Scan the branch history for secrets, right before pushing**: run `./scripts/secret-scan-branch.sh --strict`. It scans the same range CI scans (merge-base with the base branch to `HEAD`) using the `.gitallowed` committed at `HEAD`, so run it after the last commit. Exit 0 means the range was actually scanned and is clean (the script prints `scanned <a>..<b> against <ref>: clean`): continue. Exit 1 (findings): do NOT push. History is scanned, so deleting the line in a new commit does not clear it: either rewrite the unpushed commits, or add a narrow `.gitallowed` regex (written so that the line itself does not match a scanner pattern), commit it, and re-run. Exit 3 covers three different problems: "could not scan" (no base ref, no merge-base, scanner missing, a rule in `.git/info/attributes`, which CI does not read, or the base changed `.gitattributes` and the merge's attributes cannot be computed the way CI's are: a local merge driver, an old git, or merge-tree failing), "nothing to scan" (HEAD is the base branch, or there are no commits between the base and HEAD), and the scanner itself failing to read the range (printed as `scanner failed with exit 3`; for example a git error) — in a `/pr` flow "nothing to scan" means something is off (wrong base, a base ref that moved), not that the branch is clean. In every case: do NOT push; fix the cause (for example `git fetch origin <base>`, confirm the base is actually what this branch merges into, move `.git/info/attributes` rules into `.gitattributes`, or merge or rebase the base into the branch so HEAD carries its `.gitattributes`) and re-run. When you rewrote commits or brought in the base here, run `./scripts/run-checks.sh --pr-gate` again before the push.
 4. Push the branch: `git push -u origin HEAD`.
 5. Create a ready-for-review PR with `gh pr create` using [template.md](template.md) for the body structure. **PR title and body must be written in Japanese.** The PR title must start with the current branch type prefix from `./scripts/branch-name.sh title-prefix "$(git branch --show-current)"` (for example, `feat/...` -> `feat: ...`). Do not pass `--draft` unless the operator explicitly requests a draft.
    - Do not identify an assistant tool as PR provenance in the title or body. Avoid markers like `[codex] ...`, `[claude] ...`, `[cursor] ...`, `chore(codex): ...`, `chore(claude): ...`, `chore(cursor): ...`, `Generated by Codex`, `Generated by Claude`, `Generated by Cursor`, `Created by ...`, `Co-authored-by: ...`, or similar labels. Mention Codex, Claude, Cursor, or another tool only when the change itself is about that tool's behavior or configuration, not as the PR author or creator.
@@ -57,7 +65,7 @@ If any pre-check fails, stop and explain what is missing.
 7. For large diffs (>500 changed lines), create a walkthrough in `docs/reports/walkthrough-<date>-<slug>.md`.
 8. Archive the plan using the path resolved in Step 1: `./scripts/archive-plan.sh <absolute-plan-path>`. This moves the plan file, so it needs its own commit and push: `git add` the move (when the script also prints `Updated N reference(s) in docs/tech-debt/README.md`, it has rewritten that file's `docs/plans/active/` links to the plan, so `git add docs/tech-debt/README.md` too and keep the rewrite in the same commit), create a conventional commit, run `./scripts/secret-scan-branch.sh --strict` again against this new `HEAD` (same rules as Step 3), and `git push origin HEAD` before treating the archive as durable.
 9. **Clear standard-pipeline state** (on successful PR creation):
-   `rm -f .harness/state/standard-pipeline/active-plan.json .harness/state/standard-pipeline/cycle-count.json`.
+   `rm -f .harness/state/standard-pipeline/active-plan.json .harness/state/standard-pipeline/cycle-count.json .harness/state/standard-pipeline/checks-result`.
    If PR creation fails, leave the state files in place so the user can resume.
 10. **Cleanup task worktree and local branch** (standard flow only):
     - Only run cleanup after the PR URL exists, title/ready checks pass, and the branch has been pushed to `origin`.
@@ -70,6 +78,7 @@ If any pre-check fails, stop and explain what is missing.
 
 Do NOT present the PR as complete unless ALL of the following are true:
 
+- [ ] `./scripts/run-checks.sh --pr-gate` exited 0 before the PR was created, and no doc changed after the review but by `/sync-docs` (Pre-checks 1 and 2)
 - [ ] `./scripts/secret-scan-branch.sh --strict` exited 0 before every push (the PR push and any later push, such as the plan-archive commit)
 - [ ] PR created and URL displayed to the user
 - [ ] The PR body's `## 全体図` section shows the overview image, or a one-line reason why it does not

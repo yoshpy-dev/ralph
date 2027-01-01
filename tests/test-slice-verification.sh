@@ -217,9 +217,12 @@ for file in $implement_skill_files; do
   assert_block_contains_exact "$file Completion gate checks each slice's command" \
     "$file" "## Completion gate" "## " \
     "- [ ] Every slice's verification command passed"
-  assert_block_contains_exact "$file Completion gate checks /verify and /test" \
+  assert_block_contains_exact "$file step 12 leaves the full checks to run-checks.sh" \
+    "$file" "12. Before presenting completion" "13. " \
+    "step 13 runs the static checks and the tests right after, with \`./scripts/run-checks.sh\`"
+  assert_block_contains_exact "$file Completion gate asks run-checks.sh for the full checks" \
     "$file" "## Completion gate" "## " \
-    "- [ ] \`/verify\` and \`/test\` (step 13) passed"
+    "- [ ] \`./scripts/run-checks.sh --status\` exited 0 (step 13)"
   assert_block_contains_exact "$file Completion gate names both kinds of checks" \
     "$file" "## Completion gate" "## " \
     "If a slice's verification or the pipeline's checks have not run, say so explicitly instead of claiming done."

@@ -2,23 +2,36 @@
 set -eu
 
 # Pipeline order sync checker
-# Canonical: /self-review -> /verify -> /test -> /sync-docs -> /cross-review -> /pr
+# Canonical: ./scripts/run-checks.sh -> /self-review -> /sync-docs -> /cross-review -> /pr
 # Source of truth: .claude/rules/ralph/post-implementation-pipeline.md
 
 CANONICAL=".claude/rules/ralph/post-implementation-pipeline.md"
+ORDER="./scripts/run-checks.sh → /self-review → /sync-docs → /cross-review → /pr"
+# An arrow from self-review to verify, with or without slashes and backticks.
+OLD_ORDER_PATTERN='self-review[^[:alnum:]]*(→|->)[^[:alnum:]]*verify'
 status=0
 
 fail() { echo "FAIL: $1"; status=1; }
 ok()   { echo "[ok] $1"; }
 
-# 1. Verify canonical source exists and contains the expected order
+# canonical_section: what is under "## Canonical order".
+canonical_section() {
+  awk '/^## / { inside = ($0 == "## Canonical order"); next } inside' "$CANONICAL"
+}
+
+# 1. Verify canonical source exists, has the expected order under its heading
+# (other sections have lines like it), and has the old order nowhere
 if [ ! -f "$CANONICAL" ]; then
   fail "Canonical source missing: $CANONICAL"
   exit 1
 fi
 
-if ! grep -q 'self-review.*verify.*test.*sync-docs.*cross-review' "$CANONICAL"; then
-  fail "Canonical order not found in $CANONICAL"
+if ! canonical_section | grep -Fxq -- "$ORDER"; then
+  fail "Canonical order not found in $CANONICAL: under \"## Canonical order\", want the line $ORDER"
+  exit 1
+fi
+if grep -En -- "$OLD_ORDER_PATTERN" "$CANONICAL"; then
+  fail "The old order, /self-review → /verify, is still in $CANONICAL (the lines above)"
   exit 1
 fi
 ok "Canonical source valid"
@@ -38,9 +51,9 @@ AGENTS.md
 for ref in $REFS; do
   [ -f "$ref" ] || { fail "Referenced file missing: $ref"; continue; }
 
-  # Check that the file mentions all 5 pipeline steps
+  # Check that the file mentions these pipeline steps
   missing=""
-  for step in self-review verify test sync-docs cross-review; do
+  for step in self-review sync-docs cross-review; do
     if ! grep -qi "$step" "$ref" 2>/dev/null; then
       missing="${missing:+${missing}, }${step}"
     fi

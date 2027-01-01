@@ -1,0 +1,404 @@
+#!/usr/bin/env sh
+# tests/test-check-pipeline-sync.sh — the order of the post-implementation
+# pipeline: scripts/run-checks.sh, /self-review, /sync-docs, /cross-review, /pr.
+#
+#   A. scripts/check-pipeline-sync.sh passes for that order and fails when the
+#      rule, post-implementation-pipeline.md, goes back to the old one. It runs
+#      on throwaway copies of the files it reads.
+#   B. The skills /implement, /cross-review, and /pr follow the order on every
+#      face: they start with the script, start again from it after a fix, and
+#      ask its PR gate before the pull request is made.
+#   C. The commands /pr gives for the docs that changed after the review, taken
+#      out of its SKILL.md, find a doc that nobody reviewed.
+set -eu
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+cd "$PROJECT_ROOT"
+
+CHECK="$PROJECT_ROOT/scripts/check-pipeline-sync.sh"
+RULE=.claude/rules/ralph/post-implementation-pipeline.md
+OLD_ORDER='/self-review → /verify → /test → /sync-docs → /cross-review → /pr'
+
+_pass=0
+_fail=0
+_total=0
+_tmp="$(mktemp -d "${TMPDIR:-/tmp}/check-pipeline-sync.XXXXXX")"
+trap 'rm -rf "$_tmp"' EXIT HUP INT TERM
+
+pass() {
+  _total=$((_total + 1))
+  _pass=$((_pass + 1))
+  printf '  PASS: %s\n' "$1"
+}
+
+fail() {
+  _total=$((_total + 1))
+  _fail=$((_fail + 1))
+  printf '  FAIL: %s\n' "$1"
+}
+
+# --- A. scripts/check-pipeline-sync.sh ------------------------------------------
+
+# new_copy NAME — a directory with the files the check reads. Sets copy.
+new_copy() {
+  copy="$_tmp/$1"
+  for _file in "$RULE" .claude/rules/ralph/subagent-policy.md \
+    .claude/skills/implement/SKILL.md .claude/skills/cross-review/SKILL.md \
+    docs/quality/definition-of-done.md README.md AGENTS.md; do
+    mkdir -p "$copy/$(dirname "$_file")"
+    cp "$_file" "$copy/$_file"
+  done
+}
+
+# edit FILE SED_SCRIPT — change FILE of the copy. The edit has to change
+# something: a case whose sed matches nothing would test the unchanged file.
+edit() {
+  sed "$2" "$copy/$1" > "$_tmp/edited"
+  if cmp -s "$_tmp/edited" "$copy/$1"; then
+    fail "the edit of $1 for the next case changed nothing: $2"
+  fi
+  cat "$_tmp/edited" > "$copy/$1"
+}
+
+# expect DESC EXIT TEXT — the check in the copy exits EXIT and prints TEXT.
+expect() {
+  _rc=0
+  _output="$(cd "$copy" && sh "$CHECK" 2>&1)" || _rc=$?
+  if [ "$_rc" -eq "$2" ] && printf '%s\n' "$_output" | grep -Fq -- "$3"; then
+    pass "$1"
+  else
+    fail "$1 (exit $_rc, wanted $2 and: $3)"
+    printf '%s\n' "$_output" | sed 's/^/    /'
+  fi
+}
+
+printf '==> A. scripts/check-pipeline-sync.sh\n'
+
+new_copy new-order
+expect "the new order passes" 0 "[ok] Canonical source valid"
+
+new_copy old-order
+edit "$RULE" "s#^\./scripts/run-checks\.sh → /self-review → /sync-docs → /cross-review → /pr\$#$OLD_ORDER#"
+expect "the old order under \"## Canonical order\" fails" 1 "FAIL: Canonical order not found in $RULE"
+
+new_copy old-order-again
+edit "$RULE" "s#^fix → \./scripts/run-checks\.sh → /self-review → /sync-docs → /cross-review\$#fix → $OLD_ORDER#"
+expect "one line of the old order further down fails" 1 "FAIL: The old order, /self-review → /verify, is still in $RULE"
+
+new_copy old-order-quoted
+# shellcheck disable=SC2016 # the backticks are Markdown
+printf '\nRun (`/self-review` → `/verify` → `/test`).\n' >> "$copy/$RULE"
+expect "the old order in backticks fails" 1 "FAIL: The old order, /self-review → /verify, is still in $RULE"
+
+new_copy no-script
+edit "$RULE" '/^## Canonical order$/,/^## /s#^\./scripts/run-checks\.sh → ##'
+expect "the order without the script fails" 1 "FAIL: Canonical order not found in $RULE"
+
+new_copy swapped
+edit "$RULE" '/^## Canonical order$/,/^## /s#/self-review → /sync-docs#/sync-docs → /self-review#'
+expect "two steps in the other order fail" 1 "FAIL: Canonical order not found in $RULE"
+
+new_copy elsewhere
+edit "$RULE" 's/^## Canonical order$/## Another heading/'
+expect "the order outside \"## Canonical order\" does not count" 1 "FAIL: Canonical order not found in $RULE"
+
+new_copy no-rule
+rm "$copy/$RULE"
+expect "a missing rule fails" 1 "FAIL: Canonical source missing: $RULE"
+
+new_copy no-reference
+rm "$copy/docs/quality/definition-of-done.md"
+expect "a missing file that refers to the order fails" 1 "FAIL: Referenced file missing: docs/quality/definition-of-done.md"
+
+for step in self-review sync-docs cross-review; do
+  new_copy "without-$step"
+  edit .claude/skills/implement/SKILL.md "s/$step/another-step/g"
+  expect "a file that does not name $step fails" 1 \
+    "FAIL: .claude/skills/implement/SKILL.md: missing pipeline step reference(s): $step"
+done
+
+if cmp -s scripts/check-pipeline-sync.sh templates/base/scripts/check-pipeline-sync.sh; then
+  pass "templates/base has the same check"
+else
+  fail "templates/base/scripts/check-pipeline-sync.sh differs"
+fi
+
+# --- B. the skills follow the order ----------------------------------------------
+
+# join_lines — stdin on one line, line breaks and runs of spaces as one space.
+join_lines() {
+  tr '\n' ' ' | tr -s ' '
+}
+
+# block FILE START STOP — the lines from the first one that starts with START up
+# to, not including, the next one that starts with STOP (fixed strings).
+block() {
+  awk -v start="$2" -v stop="$3" '
+    !inside && index($0, start) == 1 { inside = 1; print; next }
+    inside && index($0, stop) == 1 { exit }
+    inside { print }
+  ' "$1"
+}
+
+# has DESC FILE START STOP TEXT — TEXT is in that block of FILE, whatever its
+# line breaks.
+has() {
+  if [ -f "$2" ] && block "$2" "$3" "$4" | join_lines | grep -Fq -- "$5"; then
+    pass "$2: $1"
+  else
+    fail "$2: $1 (missing in the block from \"$3\": $5)"
+  fi
+}
+
+# lacks DESC FILE TEXT — TEXT is nowhere in FILE.
+lacks() {
+  if [ -f "$2" ] && ! join_lines < "$2" | grep -Fq -- "$3"; then
+    pass "$2: $1"
+  else
+    fail "$2: $1 (still there, or no such file: $3)"
+  fi
+}
+
+printf '\n==> B. the skills follow the order\n'
+# shellcheck disable=SC2016 # the backticks in the texts are Markdown
+for face in .claude .agents templates/base/.claude templates/base/.agents; do
+  implement="$face/skills/implement/SKILL.md"
+  s13="13. After criteria met"
+  has "step 13 starts with the script" "$implement" "$s13" "    b. " \
+    'a. **`./scripts/run-checks.sh`**: run it yourself, not through a subagent'
+  has "step 13 commits before the checks" "$implement" "$s13" "    b. " \
+    'commit everything first'
+  has "step 13 runs the checks in the background under Claude Code" "$implement" "$s13" "    b. " \
+    'In Claude Code, run it in the background (Bash `run_in_background`) and wait for the notification that it ended'
+  has "step 13 decides by --status, not by the exit code" "$implement" "$s13" "    b. " \
+    'Then run `./scripts/run-checks.sh --status`, and go on only when it exits 0.'
+  has "step 13 fixes, commits, and starts again" "$implement" "$s13" "    b. " \
+    'fix what failed, commit the fix, and start again from a'
+  has "step 13 stops for a finding or a criterion" "$implement" "    b. " "    c. " \
+    'stop for a CRITICAL finding or a criterion that is `not met`'
+  has "step 13 asks after a review fix whether the checks still hold" "$implement" "    b. " "    c. " \
+    'When `./scripts/run-checks.sh --status` still exits 0, which it does after a fix in docs or records only, start again from the first step of b, else from a.'
+  has "step 13 decides each row of stale code" "$implement" "    c. " "    d. " \
+    'For each row under `## Stale, but not a doc` in its report, either fix it now, commit, and start again from a, or write it into `docs/tech-debt/` for later.'
+  has "step 13 commits what sync-docs left" "$implement" "    c. " "    d. " \
+    'commit the edited docs, the reports, and the insight events as one commit: `/cross-review` reads only commits'
+  has "step 13 asks after the docs are committed whether the checks still hold" "$implement" "    c. " "    d. " \
+    'Then run `./scripts/run-checks.sh --status` once more, and start again from a unless it exits 0'
+  has "step 13 goes on to /cross-review" "$implement" "    d. " "    e. " '**Invoke `/cross-review`'
+  has "step 13 ends with /pr, which removes the result of the checks" "$implement" "    e. " "## " \
+    '`active-plan.json`, `cycle-count.json`, and `checks-result`'
+
+  review="$face/skills/cross-review/SKILL.md"
+  has "the triage reads the report of the checks" "$review" "5. **Triage findings**" "6. " \
+    'Read the checks report, `docs/reports/checks-<date>-<slug>.md`'
+  has "the report gives a finding its kind" "$review" "6. **Write triage report**" "7. " \
+    'A `Kind` for each ACTION_REQUIRED and WORTH_CONSIDERING finding, from the list "Finding kinds" in `docs/insights/README.md` first'
+  has "a fix starts again from the script" "$review" "8. **User decision**" "9. " \
+    'then re-run the full post-implementation pipeline: ./scripts/run-checks.sh → /self-review → /sync-docs → /cross-review'
+  has "a re-run goes back to the script" "$review" "   - **Non-cap re-run**" "   - **Cap-reached" \
+    'guide the user back to `./scripts/run-checks.sh` (`/implement` step 13.a), also when the fix changed only docs'
+  has "a re-run with a raised cap goes back to the script" "$review" "   - **Cap-reached" "   - **Fix records only**" \
+    'Then guide the user back to `./scripts/run-checks.sh` (`/implement` step 13.a)'
+  has "the event gets the kinds" "$review" "## Insight event" "## " '--kind <kind>=<N>'
+  has "the event counts the kinds of what is not dismissed" "$review" "## Insight event" "## " \
+    'one `--kind` for each kind in the ACTION_REQUIRED and WORTH_CONSIDERING tables'
+  has "the event does not count what is dismissed" "$review" "## Insight event" "## " \
+    'A DISMISSED finding is not counted.'
+  lacks "no re-run starts at /self-review" "$review" 'guide the user back to `/self-review`'
+
+  pr="$face/skills/pr/SKILL.md"
+  has "the first pre-check is the PR gate" "$pr" "1. " "2. " '`./scripts/run-checks.sh --pr-gate` exits 0.'
+  has "the gate runs before the plan is archived" "$pr" "1. " "2. " \
+    'Run it while the plan is still in `docs/plans/active/`'
+  has "the gate comes before the plan is archived, which edits the tech debt" "$pr" "8. " "9. " \
+    'Archive the plan using the path resolved in Step 1: `./scripts/archive-plan.sh <absolute-plan-path>`'
+  has "the gate has no exception" "$pr" "1. " "2. " 'do NOT create the PR; there is no exception'
+  has "a doc that nobody reviewed starts the pipeline again" "$pr" "2. " "3. " \
+    'start again from `./scripts/run-checks.sh`'
+  has "both reports are about the same commit" "$pr" "2. " "3. " \
+    'its `- Reviewed commit:` is the one in the self-review report'
+  has "a changed history asks the gate again" "$pr" "3. **Scan the branch history" "4. " \
+    'run `./scripts/run-checks.sh --pr-gate` again before the push'
+  has "the result of the checks is removed with the other state" "$pr" "9. **Clear" "10. " \
+    '.harness/state/standard-pipeline/checks-result'
+  has "the completion gate names the PR gate" "$pr" "## Completion gate" "## CLI" \
+    '- [ ] `./scripts/run-checks.sh --pr-gate` exited 0 before the PR was created'
+
+  body="$face/skills/pr/template.md"
+  has "the body points at the one report of the checks" "$body" "## Verification" "## " \
+    '- Checks: `docs/reports/checks-<date>-<slug>.md`'
+  lacks "the body has no report of its own for the tests" "$body" '## Test results'
+done
+
+# shellcheck disable=SC2016 # the backticks in the texts are Markdown
+for side in "" templates/base/; do
+  rule="$side$RULE"
+  has "a finding after the checks starts again from the script" "$rule" "## Re-run after cross-review" "## " \
+    'fix → ./scripts/run-checks.sh → /self-review → /sync-docs → /cross-review'
+  exception="### Exception: fixes confined"
+  has "the report of the checks is never edited by hand" "$rule" "$exception" "### CLI" \
+    'nor `docs/reports/checks-<date>-<slug>.md`, which only `./scripts/run-checks.sh` writes'
+  has "a records-only fix leaves what the PR gate reads" "$rule" "$exception" "### CLI" \
+    'the severities, the verdicts of the acceptance criteria, and the lines `- Reviewed commit:`, `- Plan digest:`, and `Merge:` of the self-review report'
+  has "a records-only fix leaves what /pr compares" "$rule" "$exception" "### CLI" \
+    'the line `- Reviewed commit:` and the list under `## Changed docs` of the sync-docs report'
+
+  triage="${side}docs/reports/templates/cross-review-triage-report.md"
+  for category in ACTION_REQUIRED WORTH_CONSIDERING; do
+    has "the $category table has the kind" "$triage" "## $category" "## " \
+      '| # | Kind | Reviewer finding | Triage rationale | Affected file(s) |'
+  done
+  has "the context names the report of the checks" "$triage" "## Triage context" "## " '- Checks report:'
+  lacks "the context has no verify report" "$triage" 'Verify report'
+done
+
+# shellcheck disable=SC2016 # the backticks in the texts are Markdown
+for plan in docs/plans/templates/feature-plan.md templates/base/docs/plans/templates/feature-plan.md \
+  .claude/skills/plan/template.md .agents/skills/plan/template.md \
+  templates/base/.claude/skills/plan/template.md templates/base/.agents/skills/plan/template.md; do
+  has "the criteria can be confirmed before the pull request" "$plan" "## Acceptance criteria" "## " \
+    'Write only what can be confirmed before the pull request exists.'
+  has "what the pull request shows goes under Rollout" "$plan" "## Rollout or rollback notes" "## " \
+    'What only the pull request can show'
+  has "the checklist has the checks" "$plan" "## Progress checklist" "## " '- [ ] Checks passed'
+  lacks "the checklist has no artifact of a removed step" "$plan" 'Verification artifact created'
+  lacks "the full checks are not those of a removed skill" "$plan" 'in /verify and /test'
+done
+
+# --- C. the docs that changed after the review -------------------------------------
+
+# The first code fence under pre-check 2 of /pr: two commands, with
+# <reviewed commit> and <sync-docs report> to fill in.
+commands="$(block .claude/skills/pr/SKILL.md "2. " "3. " |
+  awk '/^ *```/ { if (inside) exit; inside = 1; next } inside { sub(/^   /, ""); print }')"
+
+# put PATH TEXT — write a file in the repository of the next case.
+put() {
+  mkdir -p "$repo/$(dirname "$1")"
+  printf '%s\n' "$2" > "$repo/$1"
+}
+
+in_repo() {
+  git -C "$repo" -c user.name=test -c user.email=test@example.com \
+    -c commit.gpgsign=false "$@"
+}
+
+# commit_all MESSAGE — commit everything. A hook of the machine may print, so
+# its output shows only when the commit fails.
+commit_all() {
+  in_repo add -A
+  in_repo commit -q -m "$1" > "$_tmp/commit.log" 2>&1 || {
+    cat "$_tmp/commit.log"
+    return 1
+  }
+}
+
+# new_repo NAME — a repository with one reviewed commit, and the report of a
+# /sync-docs run that changed README.md and a doc with a name in Japanese.
+new_repo() {
+  repo="$_tmp/$1"
+  mkdir -p "$repo"
+  in_repo init -q
+  put README.md "old"
+  put docs/guide.md "old"
+  put "docs/使い方.md" "old"
+  put docs/tech-debt/README.md "$(printf '| first |\n| last |')"
+  put docs/reports/README.md "about reports"
+  put main.go "package main"
+  commit_all 'feat: the reviewed commit'
+  reviewed="$(in_repo rev-parse HEAD)"
+  put README.md "new"
+  put "docs/使い方.md" "new"
+  put docs/reports/self-review-2027-01-01-demo.md "report"
+  put docs/insights/events/2027-01-01-demo.jsonl "{}"
+  put docs/plans/active/2027-01-01-demo.md "plan"
+  {
+    # shellcheck disable=SC2016 # the code fence is Markdown
+    printf '# Sync-docs report\n\n- Reviewed commit: %s\n\n## Changed docs\n\n```text\n' "$reviewed"
+    in_repo diff --name-only
+    printf '```\n\n## Left as they are\n\ndocs/guide.md is still right\n'
+  } > "$repo/docs/reports/sync-docs-2027-01-01-demo.md"
+  commit_all 'docs: sync the docs'
+}
+
+# compare — run the commands of /pr in the repository. Sets unlisted.
+compare() {
+  _script="$(printf '%s\n' "$commands" |
+    sed "s#<reviewed commit>#$reviewed#g; s#<sync-docs report>#docs/reports/sync-docs-2027-01-01-demo.md#g")"
+  unlisted="$(cd "$repo" && sh -c "$_script" 2>&1)" || true
+}
+
+# found DESC WANTED — the commands print exactly WANTED.
+found() {
+  compare
+  if [ "$unlisted" = "$2" ]; then
+    pass "$1"
+  else
+    fail "$1"
+    printf '    wanted: %s\n    got:    %s\n' "$2" "$unlisted"
+  fi
+}
+
+printf '\n==> C. the commands of /pr find a doc that nobody reviewed\n'
+if [ -z "$commands" ]; then
+  fail "no code fence with the commands under pre-check 2 of .claude/skills/pr/SKILL.md"
+else
+  new_repo listed
+  found "nothing is left when /sync-docs listed every doc it changed" ""
+
+  new_repo unlisted
+  put docs/guide.md "changed by someone else"
+  commit_all 'docs: change the guide'
+  found "a committed doc that the report does not list, though its text names it" "docs/guide.md"
+
+  new_repo uncommitted
+  put docs/guide.md "changed by someone else"
+  put docs/new.md "nobody saw this"
+  found "an uncommitted and an untracked doc" "$(printf 'docs/guide.md\ndocs/new.md')"
+
+  new_repo reports-readme
+  put docs/reports/README.md "changed"
+  found "the README of the reports is a doc, not a report" "docs/reports/README.md"
+
+  new_repo renamed
+  in_repo mv docs/guide.md docs/manual.md
+  commit_all 'docs: rename the guide'
+  found "both names of a doc that was renamed" "$(printf 'docs/guide.md\ndocs/manual.md')"
+
+  new_repo debt-added
+  printf '| second |\n' >> "$repo/docs/tech-debt/README.md"
+  put docs/tech-debt/new.md "another entry"
+  found "lines added to the tech debt are allowed" ""
+
+  new_repo debt-inserted
+  put docs/tech-debt/README.md "$(printf '| first |\n| second |\n| last |')"
+  commit_all 'docs: note a debt'
+  found "a line added in the middle of the tech debt table is allowed" ""
+
+  new_repo debt-rewritten
+  put docs/tech-debt/README.md "$(printf '| rewritten |\n| last |')"
+  commit_all 'docs: rewrite a debt'
+  found "a tech debt line that was rewritten" "docs/tech-debt/README.md"
+
+  new_repo debt-removed
+  put docs/tech-debt/README.md "| first |"
+  found "a tech debt line that was removed" "docs/tech-debt/README.md"
+
+  new_repo many
+  _n=0
+  while [ "$_n" -lt 25 ]; do
+    _n=$((_n + 1))
+    put "docs/many/$_n.md" "nobody saw this"
+  done
+  commit_all 'docs: add many'
+  compare
+  if [ "$(printf '%s\n' "$unlisted" | grep -c '^docs/many/')" -eq 25 ]; then
+    pass "all of 25 docs, more than the gate lists"
+  else
+    fail "all of 25 docs, more than the gate lists (got: $unlisted)"
+  fi
+fi
+
+printf '\ncheck-pipeline-sync tests: %s passed, %s failed, %s total\n' "$_pass" "$_fail" "$_total"
+[ "$_fail" -eq 0 ]
