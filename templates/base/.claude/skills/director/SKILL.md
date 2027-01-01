@@ -1314,8 +1314,9 @@ open の件が何件かあるときは、QUESTION・BLOCKED → RESULT → ALERT
      送る座席が利用上限で止まっているときは、待っていてもこの理由になる)、
      画面の最後の文を読み、leader に知らせるか人に送る。利用上限で止まった
      座席があれば `usage_limited` の件も並んで出るので、2 つを合わせて 1 つの
-     問題として読む。`stopped_on_error` は、画面が API エラーで止まっていることで、下の
-     API エラーで止まった座席と同じに扱う。
+     問題として読む(人がリセットを待つと決めたあとの扱いは、下の
+     `usage_limited` の件の項)。`stopped_on_error` は、画面が API エラーで
+     止まっていることで、下の API エラーで止まった座席と同じに扱う。
      `ralph status`、`ralph org read --org-id <org> --seat leader`、
      `ralph org report --org-id <org> --out .harness/state/org-reports` で
      org の様子を読み、leader に知らせるか、`ralph org inbox notify <id>` で
@@ -1384,6 +1385,14 @@ open の件が何件かあるときは、QUESTION・BLOCKED → RESULT → ALERT
      立て直すかのどちらか。別のアカウントや driver で立て直すと人が決めたら、
      下の「座席を立て直す」に従って `ralph org reseat` を打つ(人が頼んだ
      ときだけ)。立て直したあと、この `usage_limited` の件を resolve する。
+     リセットまで待つと人が決めたら、この件と、並んで出た leader の stall の件
+     (`CAUSE` は `idle`。手番の中で待つ codex の leader では `long_turn`)の
+     両方を resolve し、`--note` に人の決定とリセットの時刻を書く。leader の
+     件は、止まったままなら 30 分たつとまた出る。次の件が来たら、前の件の
+     note と止まった座席の画面を読み、座席とリセットの時刻が同じで、その時刻が
+     まだ先なら、人に聞き直さずに同じ note で resolve する。待つという決定が
+     note にないとき、座席か時刻が変わったとき、時刻を過ぎても止まったままの
+     ときは、人に聞く。
      `CONDITION` が `result_missing` の件は、`SEAT` の座席が TASK を受けた
      のに、入力待ちのまま `[org.watchdog].stall_minutes` を過ぎてもその
      TASK の RESULT を leader に送っておらず、leader もその ALERT に

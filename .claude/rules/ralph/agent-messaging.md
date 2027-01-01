@@ -299,17 +299,17 @@ its first `ALERT` only: one with no `TASK` in its current life, with a `STOP`
 after its last `TASK`, or whose last `TASK` has its `RESULT` or `REVIEW` in the
 seat's agmsg history. When the watch cannot tell (the history cannot be read or
 does not reach back, or the ledger's text of the `TASK` was cut before its
-TASK_ID), it raises it again. For the leader's stall those 30 minutes also hold when the stall
-clears and rises again in the state its item was closed in: the same `CAUSE`,
-and since the resolve no event of the leader in the ledger, no message sent in
-the org, no line from a seat to the leader, and, for `stopped_on_error`, no
-change in the leader's `herdr agent get` reply. A rise in any other state is a
-new item at once, and so is a stall of an item without a `CAUSE` (an earlier
-ralph's). A stall that stays up with the same `CAUSE` waits for the 30 minutes
-even when a message was sent meanwhile. Another seat's stall or
-`result_missing` that clears and rises again is a new `ALERT` at once. When
-the leader's stall rises for another cause while its item is open or acked,
-the note of the `recurred` event names it (`CAUSE: <cause>`). Liveness,
+TASK_ID), it raises it again. For the leader's stall those 30 minutes also hold
+when the stall clears and rises again in the state its item was closed in: the
+same `CAUSE`, and since the resolve no event of the leader in the ledger, no
+message sent in the org, no line from a seat to the leader, and, for
+`stopped_on_error`, no change in the leader's `herdr agent get` reply. A rise
+in any other state is a new item at once, and so is a stall of an item without
+a `CAUSE` (an earlier ralph's). A stall that stays up with the same `CAUSE`
+waits for the 30 minutes even when a message was sent meanwhile. Another seat's
+stall or `result_missing` that clears and rises again is a new `ALERT` at once.
+When the leader's stall rises for another cause while its item is open or
+acked, the note of the `recurred` event names it (`CAUSE: <cause>`). Liveness,
 `scope_change`, and `usage_limited` are not raised again this way.
 
 With `[org].deadman_minutes` below 1 a seat's `ALERT` never becomes an item,

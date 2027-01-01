@@ -1685,10 +1685,8 @@ Claude Code 自身が報告する状態(`claude agents --json`)も読みます�
   結果を待っている座席が止まったままなら、30 分後にまた届きます。そのときも
   画面を読み直し、まだ待つなら、もう 1 度返します。TASK を送っていない座席、
   STOP を送った座席、結果が届いた座席の ALERT と、ほかの条件の ALERT は、
-  続いていても届き直しません。
-  `SEAT` が
-  `leader` の ALERT はあなた自身のことで、見張りが受信箱の件にして director に
-  知らせるので、返事は要りません。
+  続いていても届き直しません。`SEAT` が `leader` の ALERT はあなた自身の
+  ことで、見張りが受信箱の件にして director に知らせるので、返事は要りません。
 - 見張りの ALERT のうち `CONDITION: result_missing` のもの(ヘッダに `SEAT` と
   `TASK_ID` が付きます)は、TASK を受けた座席が、入力待ちのまま
   `[org.watchdog].stall_minutes` を超えても、その TASK の RESULT(か REVIEW)
@@ -1707,8 +1705,9 @@ Claude Code 自身が報告する状態(`claude agents --json`)も読みます�
   BLOCKED を上げます(agmsg の保存先に座席から書けないと、何度送っても
   失敗します)。座席がまだ作業しているか、`run_in_background` で走らせた
   コマンド(gate など。「機能ごとの org」の節の手順 12)の終わりを待って
-  いれば、待ちます(上の項のとおり見張りに 1 行返します)。どれとも分からなければ BLOCKED を上げます。BLOCKED は、
-  座席の名前、TASK_ID、読んだ画面のポインタを本文に書き(TASK_ID のヘッダは
+  いれば、待ちます(上の項のとおり見張りに 1 行返します)。
+  どれとも分からなければ BLOCKED を上げます。BLOCKED は、座席の名前、
+  TASK_ID、読んだ画面のポインタを本文に書き(TASK_ID のヘッダは
   その TASK_ID)、「件を上げる」の節の手順で `ralph org escalate` で上げて、
   返事を待ちます。ほかの理由で座席の画面を読んだとき(立て直したあとの座席の
   確認も含みます)に `SEND FAILED:` の行が見えたときも、その TASK の RESULT
