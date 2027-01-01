@@ -1,7 +1,7 @@
 # 繰り返したミスを検査に移し、効果のない文章を減らす仕組みを試す
 
-- Status: Draft
-- Approved: TBD
+- Status: Approved
+- Approved: 2027-01-01 sha256:16e293564406
 - Owner: outer-loop の leader(org runtime)
 - Date: 2027-01-01
 - Related request: 分割計画 flow-improve-2 の機能 outer-loop
@@ -323,8 +323,8 @@ codex の所見は 3 件(HIGH 1、MEDIUM 2)。どれも計画に入れた。
 
 ## Progress checklist
 
-- [ ] Plan reviewed
-- [ ] Plan approved
+- [x] Plan reviewed
+- [x] Plan approved
 - [x] Branch created
 - [ ] Implementation started
 - [ ] Checks passed (ralph org gate)
