@@ -1,7 +1,7 @@
 # 静的検査とテストをスクリプトで走らせ、モデルの確認を2つのレビューに絞る
 
-- Status: Draft
-- Approved: TBD
+- Status: Approved
+- Approved: 2027-01-01 sha256:2fbb74f22672
 - Owner: scripted-checks の leader(org runtime)
 - Date: 2026-12-31
 - Related request: 分割計画 flow-improve の機能 scripted-checks
