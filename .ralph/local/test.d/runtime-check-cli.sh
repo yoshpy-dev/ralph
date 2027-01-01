@@ -47,6 +47,7 @@ if ! tmp="$(mktemp -d "${TMPDIR:-/tmp}/runtime-check.XXXXXX")"; then
 fi
 mkdir "$tmp/evidence" "$tmp/home" "$tmp/work"
 feature=""  # the one that is being checked; empty while the app starts
+step_log="" # what the step that runs now, or ran last, prints
 children="" # what background started and may still run
 result=0
 
@@ -125,11 +126,16 @@ finish() {
 }
 
 # last_said -- the last line the step printed: the reason, when it failed.
-last_said() { tail -n 1 "$tmp/evidence/step.log" | LC_ALL=C grep . || echo "no reason was given"; }
+last_said() { tail -n 1 "$step_log" | LC_ALL=C grep . || echo "no reason was given"; }
 
-# show_logs -- the end of what the step and the app said.
+# show_logs -- the end of what the step and the app said. The logs of the other
+# steps are only kept.
 show_logs() {
   for log in "$tmp/evidence"/*.log; do
+    case "$log" in
+      "$step_log") ;;
+      */start-*.log | */step-*.log) continue ;;
+    esac
     if [ -s "$log" ]; then tail -n 20 "$log" | LC_ALL=C sed "s/^/  ${log##*/} | /"; fi
   done
 }
@@ -185,13 +191,14 @@ missing() {
   exit 1
 }
 
-# run <function> [<argument>...] -- runs a step, and waits. Sets rc. The step is
+# run <function> [<argument>...] -- runs a step, and waits. What it prints goes to
+# $step_log, a file of its own, so no later step covers it. Sets rc. The step is
 # in the background, because a shell heeds a signal such as the time limit while
 # it waits, and not while it runs a command. Do not write "if run" or "run ||":
 # bash then goes on in the step after a command that failed.
 run() {
   rc=0
-  background "$tmp/evidence/step.log" "$@"
+  background "$step_log" "$@"
   wait "$pid" || rc=$?
   # Another process may get its number, unless something still runs in its group.
   if ! kill -s 0 -- "-$pid" 2> /dev/null; then children="${children% "$pid"}"; fi
@@ -200,6 +207,7 @@ run() {
 
 # start <function> [<argument>...] -- a step without which there is no app.
 start() {
+  step_log="$tmp/evidence/start-$1.log"
   run "$@"
   if [ "$rc" -ne 0 ]; then did_not_start "$(last_said)"; fi
 }
@@ -212,6 +220,7 @@ check() {
   shift
   work="$tmp/work/$feature"
   mkdir -p "$work"
+  step_log="$tmp/evidence/step-$feature.log"
   run "$@"
   if [ "$rc" -eq 0 ]; then say "ok: $feature"; else broken "$(last_said)"; fi
 }
@@ -299,8 +308,9 @@ type -one
 wait > project-one
 key enter
 wait ┃ Language packs
-key down
+type /golang
 wait > • golang
+key enter
 key space
 wait > ✓ golang
 key enter

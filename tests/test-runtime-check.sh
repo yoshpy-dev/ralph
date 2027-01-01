@@ -1365,6 +1365,12 @@ sample_ends() {
   leaves_nothing "$1"
 }
 
+# logs_shown -- the names of the logs that the run showed the end of.
+logs_shown() { printf '%s\n' "$out" | LC_ALL=C sed -n 's/^  \([^ ]*\.log\) | .*/\1/p' | LC_ALL=C sort -u | tr '\n' ' '; }
+
+# kept <file> -- what the check in use kept of its last failure.
+kept() { cat "$repo/.harness/state/runtime-check/$(basename "$used" .sh)/$1" 2>&1; }
+
 # in_time <name> <seconds>
 in_time() {
   if [ "$took" -le "$2" ]; then pass "$section. $1"; else fail "$section. $1: took ${took}s"; fi
@@ -1413,6 +1419,8 @@ class App(http.server.BaseHTTPRequestHandler):
             self.answer(500, "no database")
         elif self.path == "/items":
             self.answer(200, "".join(item + "\n" for item in items))
+        elif mode == "renamed":
+            self.answer(200, "<h1>Things</h1>\n")
         else:
             self.answer(200, "<h1>Items</h1>\n")
 
@@ -1448,8 +1456,13 @@ broken: add-item: expected \"name=tea\" in the list of items, got \"\""
 sample_ends "a feature gives an error" refuses 1 "ok: home
 broken: add-item: expected the status of POST /items to be \"201\", got \"500\""
 assert_has "P. the end of the app's log is shown" "app.log | " "$out"
-assert_has "P. the app's log is kept" "POST /items" \
-  "$(cat "$repo/.harness/state/runtime-check/runtime-check-web/app.log" 2>&1)"
+assert_has "P. the app's log is kept" "POST /items" "$(kept app.log)"
+# The features after the broken one still run, and must not cover its output.
+sample_ends "only the first feature is broken" renamed 1 \
+  "broken: home: expected \"<h1>Items</h1>\" in the home page, got \"<h1>Things</h1> \"
+ok: add-item"
+assert_eq "P. the logs of the broken feature and of the app are shown" "app.log step-home.log " "$(logs_shown)"
+assert_has "P. the output of the broken feature is kept" "got \"<h1>Things</h1>" "$(kept step-home.log)"
 sample_ends "the app ends at once" ends 3 "app did not start: it ended before it answered: no database"
 in_time "an app that ends at once is not waited for" 20
 rc_run prove "$CHECK" add-item
@@ -1688,6 +1701,9 @@ passed"
 assert_eq "R. the program does not get the user's home" 1 "$(grep -c "^$area/tmp/" "$repo/home")"
 sample_ends "a feature writes the wrong thing" wrong 1 "broken: convert: expected \"\"tea\"\" in items.json, got \"[] \"
 ok: setup"
+# The features after the broken one still run, and must not cover its output.
+assert_eq "R. only the log of the broken feature is shown" "step-convert.log " "$(logs_shown)"
+assert_has "R. the output of the broken feature is kept" "in items.json, got \"[] \"" "$(kept step-convert.log)"
 sample_ends "a feature fails with the exit code 4" fails4 1 "broken: convert: cannot read items.csv
 ok: setup"
 sample_ends "a feature fails" fails 1 "broken: convert: cannot read items.csv
@@ -1695,7 +1711,9 @@ ok: setup"
 sample_ends "the answers are not used" forgets 1 "ok: convert
 broken: setup: expected \"license = \"2\"\" in demo.toml, got \"name = \"demo\" license = \"1\" \""
 sample_ends "the build fails" no-build 3 "app did not start: main.go:3: syntax error"
+assert_has "R. the output of the build is kept" "main.go:3: syntax error" "$(kept start-build.log)"
 sample_ends "the program does not run" no-version 3 "app did not start: cannot read the settings"
+assert_eq "R. only the log of the step that failed is shown" "start-runs.log " "$(logs_shown)"
 
 # A shim, such as that of mise, finds the python3 behind it through HOME, and a
 # step gives the program another one.
