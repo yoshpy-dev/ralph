@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # tests/test-runtime-check.sh -- scripts/runtime-check.sh: what it reads as the
 # stack, where an answer is kept and who sees it, and when it says a check was
-# built, proved, or planned (plan 2027-01-01-runtime-check, slice S1).
+# built, proved, or planned; and the SessionStart hook that tells the model of a
+# stack for which nothing was proposed (plan 2027-01-01-runtime-check, slices S1
+# and S2).
 #
 # Every case works in a small repository of its own below one temporary
 # directory, so nothing is written to this repository or its git directory.
 # Each section is a function with a directory of its own, and the sections run
-# in six lanes at a time (the end of this file), because starting processes is
+# in eight lanes at a time (the end of this file), because starting processes is
 # what takes the time.
 # The checks that `prove` runs are stand-ins (write_check): they say what the
 # file `app` in their repository tells them to.
@@ -22,6 +24,7 @@ fi
 
 # Nothing comes from the caller's environment.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX XDG_CONFIG_HOME
+unset CLAUDE_CODE_SESSION_ATTENDED RALPH_WIP_CHECKPOINT RALPH_PRIMARY_CLI
 
 # The end of this file counts these lines.
 pass() { printf '  PASS: %s\n' "$1"; }
@@ -1018,6 +1021,173 @@ else
 fi
 }
 
+# --- M. the SessionStart hook: when it speaks --------------------------------
+
+NOTICE=.claude/hooks/runtime_check_notice.sh
+ENTRY=.claude/hooks/SessionStart.d/20-runtime-check-notice.sh
+
+# new_hooked_repo -- a Next.js app with the hooks of this repository that run at
+# the start of a session, and the script.
+new_hooked_repo() {
+  new_web_repo
+  mkdir -p "$repo/.claude/hooks/SessionStart.d" "$repo/.codex" "$repo/scripts"
+  cp "$REPO_ROOT/.claude/settings.json" "$repo/.claude/"
+  cp "$REPO_ROOT/.claude/hooks/ralph-dispatch.sh" \
+    "$REPO_ROOT/.claude/hooks/session_start_context.sh" "$REPO_ROOT/$NOTICE" "$repo/.claude/hooks/"
+  cp "$REPO_ROOT"/.claude/hooks/SessionStart.d/*.sh "$repo/.claude/hooks/SessionStart.d/"
+  cp "$REPO_ROOT/.codex/hooks.json" "$repo/.codex/"
+  cp "$SCRIPT" "$REPO_ROOT/scripts/ralph-common.sh" "$repo/scripts/"
+}
+
+# run_hook [<variable>=<value>]... -- runs the entry as the dispatcher does.
+# Sets out, err, and rc.
+run_hook() {
+  out="$(cd "$repo" && env "$@" "./$ENTRY" < /dev/null 2> "$area/err")"
+  rc=$?
+  err="$(< "$area/err")"
+}
+silent() { # <name> -- the last run said nothing and exited 0
+  assert_eq "$section. $1: silent, exit 0" "0||" "$rc|$out|$err"
+}
+speaks_of() { # <name> <names> -- the last run said one line about <names>
+  assert_eq "$section. $1: one line, exit 0" "0|1|" "$rc|$(printf '%s\n' "$out" | grep -c .)|$err"
+  assert_has "$section. $1: it names the stack" "($2)" "$out"
+  assert_has "$section. $1: it names the command" "./scripts/runtime-check.sh proposed $2" "$out"
+}
+
+section_M() {
+echo "M. the SessionStart hook: when it speaks"
+section=M
+
+new_hooked_repo
+run_hook
+speaks_of "a stack that was never proposed" web:next
+assert_has "M. the line names the skill" "runtime-check skill" "$out"
+assert_has "M. the line leaves the user's request first" "First finish what the user asks for" "$out"
+assert_has "M. the line says what to do without a user" "do nothing and do not run proposed" "$out"
+case "$out" in
+  [A-Z]*) pass "M. the line is plain text" ;;
+  *) fail "M. the line is plain text" ;;
+esac
+run_hook
+speaks_of "the hook notes nothing itself, so it speaks again" web:next
+
+# Without a user to talk to.
+run_hook CLAUDE_CODE_SESSION_ATTENDED=0
+silent "claude -p (CLAUDE_CODE_SESSION_ATTENDED=0)"
+run_hook RALPH_WIP_CHECKPOINT=off RALPH_PRIMARY_CLI=claude
+silent "a claude seat of an org"
+run_hook RALPH_WIP_CHECKPOINT=off RALPH_PRIMARY_CLI=codex
+silent "a codex seat of an org"
+run_hook CLAUDE_CODE_SESSION_ATTENDED=1
+speaks_of "CLAUDE_CODE_SESSION_ATTENDED=1" web:next
+run_hook RALPH_WIP_CHECKPOINT=off
+speaks_of "a director (no RALPH_PRIMARY_CLI)" web:next
+run_hook RALPH_WIP_CHECKPOINT=off RALPH_PRIMARY_CLI=
+speaks_of "an empty RALPH_PRIMARY_CLI" web:next
+run_hook RALPH_PRIMARY_CLI=claude
+speaks_of "only RALPH_PRIMARY_CLI" web:next
+run_hook RALPH_WIP_CHECKPOINT=on RALPH_PRIMARY_CLI=claude
+speaks_of "RALPH_WIP_CHECKPOINT=on" web:next
+
+# After the proposal, and after the answer.
+rc_run proposed web:next
+run_hook
+silent "after the proposal"
+put api/package.json '{"dependencies": {"express": "1"}}'
+run_hook
+speaks_of "a stack that grew: only the new name" api:express
+put cli/go.mod 'require github.com/spf13/cobra v1'
+run_hook
+speaks_of "two new names" "api:express cli:cobra"
+rc_run answer api:express cli:cobra web:next none
+run_hook
+silent "after the answer"
+rc_run save
+commit_all "record the answer"
+git clone -q "$repo" "$area/other-clone" 2> /dev/null
+repo="$area/other-clone"
+run_hook
+silent "another clone with the committed record"
+
+new_hooked_repo
+put package.json '{}'
+run_hook
+silent "no stack"
+put package.json '{"peerDependencies": {"react": "19"}}'
+run_hook
+silent "a library"
+}
+
+# --- N. the SessionStart hook: the ways it is run, and failures ---------------
+
+section_N() {
+echo "N. the SessionStart hook: the ways it is run, and failures"
+section=N
+
+new_hooked_repo
+mkdir -p "$repo/.ralph/local/hooks/SessionStart.d" "$repo/sub"
+printf '#!/bin/sh\necho LATER\n' > "$repo/.ralph/local/hooks/SessionStart.d/50-later.sh"
+chmod +x "$repo/.ralph/local/hooks/SessionStart.d/50-later.sh"
+
+# command_of <hooks file> -- the SessionStart command as it is written there.
+command_of() { jq -r '.hooks.SessionStart[].hooks[].command' "$1"; }
+# run_command <directory> <command>
+run_command() {
+  out="$(cd "$1" && printf '{}' | sh -c "$2" 2> "$area/err")"
+  rc=$?
+}
+context() { printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext' 2>&1; }
+
+if command -v jq > /dev/null 2>&1; then
+  run_command "$repo" "$(command_of "$repo/.claude/settings.json")"
+  assert_eq "N. the command of .claude/settings.json exits 0" 0 "$rc"
+  assert_has "N. its output is JSON with the line" "runtime-check.sh proposed web:next" "$(context)"
+  assert_has "N. its output keeps the harness reminder" "Harness reminder" "$(context)"
+  assert_has "N. a later hook runs" LATER "$(context)"
+  run_command "$repo/sub" "$(command_of "$repo/.codex/hooks.json")"
+  assert_eq "N. the command of .codex/hooks.json exits 0 in a subdirectory" 0 "$rc"
+  assert_has "N. its output is JSON with the line, too" "runtime-check.sh proposed web:next" "$(context)"
+else
+  skip "N. jq is missing, so the commands of the two CLIs are not run"
+fi
+
+# Whatever goes wrong, the hook is silent, exits 0, and the later hook runs.
+goes_wrong() { # <name>
+  run_hook
+  silent "$1"
+  out="$(cd "$repo" && ./.claude/hooks/ralph-dispatch.sh SessionStart < /dev/null 2>&1)"
+  rc=$?
+  assert_eq "N. $1: the later hook runs" "LATER|0" "$(printf '%s' "$out" | grep -o LATER)|$rc"
+}
+with_script() { # <body> -- replaces the script
+  printf '#!/bin/sh\n%s\n' "$1" > "$repo/scripts/runtime-check.sh"
+  chmod +x "$repo/scripts/runtime-check.sh"
+}
+with_script 'echo unanswered=web:next; echo oops >&2; exit 1'
+goes_wrong "the script fails"
+with_script 'echo nonsense'
+goes_wrong "the script prints something else"
+with_script 'echo "unanswered=*"'
+run_hook
+assert_has "N. a name is not read as a file pattern" "(*)" "$out"
+chmod -x "$repo/scripts/runtime-check.sh"
+goes_wrong "the script is not executable"
+cp "$SCRIPT" "$repo/scripts/runtime-check.sh"
+chmod +x "$repo/scripts/runtime-check.sh"
+mv "$repo/scripts/ralph-common.sh" "$area/"
+goes_wrong "the script's library is missing"
+mv "$repo/scripts/runtime-check.sh" "$area/"
+goes_wrong "the script is missing"
+mv "$repo/$NOTICE" "$area/"
+goes_wrong "the hook's body is missing"
+
+new_hooked_repo
+mv "$repo/.git" "$area/moved-git"
+run_hook
+silent "outside a repository"
+}
+
 # -----------------------------------------------------------------------------
 
 # lane <section>... -- runs sections one after the other and keeps their output.
@@ -1035,6 +1205,8 @@ lane B C &
 lane D F &
 lane E K &
 lane G H J &
+lane M &
+lane N &
 wait
 
 cat "$workdir"/[A-Z].log > "$workdir/all.log"

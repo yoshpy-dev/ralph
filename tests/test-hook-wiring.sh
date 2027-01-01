@@ -8,7 +8,9 @@
 # This is a durable gate against a future hooks reshuffle (e.g. the
 # ralph-dispatch.sh / <event>.d migration this test was added alongside)
 # silently leaving a settings.json entry pointing at a path that no longer
-# exists.
+# exists. The same goes one step further for the entries in
+# .claude/hooks/<event>.d/: each is executable and runs a script that exists
+# and is executable.
 #
 # For Codex, .codex/hooks.json is the source of truth (inline
 # .codex/config.toml `[[hooks.*]]` entries do not fire — see
@@ -92,6 +94,43 @@ EOF
 
   if [ "$count" -eq 0 ]; then
     record_fail "$label: .claude/settings.json parsed zero hook commands"
+  fi
+}
+
+# check_hook_entries <label> <surface_root> — each .claude/hooks/<event>.d/*.sh
+# names at least one script as "$(dirname "$0")/../<name>.sh", and each such
+# script is there and executable. The dispatcher skips an entry without the
+# exec bit and says nothing, so that fails here.
+check_hook_entries() {
+  local label="$1" surface_root="$2"
+  local entry rel names name script count=0
+
+  for entry in "$surface_root"/.claude/hooks/*.d/*.sh; do
+    [ -f "$entry" ] || continue
+    count=$((count + 1))
+    rel="${entry#"$surface_root"/}"
+    if [ ! -x "$entry" ]; then
+      record_fail "$label: $rel is not executable"
+    fi
+    names="$(grep -v '^[[:space:]]*#' "$entry" | grep -oE '\.\./[A-Za-z0-9_.-]+\.sh' | sed 's|^\.\./||' || true)"
+    if [ -z "$names" ]; then
+      record_fail "$label: $rel runs no ../<name>.sh"
+      continue
+    fi
+    while IFS= read -r name; do
+      script="$surface_root/.claude/hooks/$name"
+      if [ -f "$script" ] && [ -x "$script" ]; then
+        record_pass "$label: $rel runs $name, which is executable"
+      else
+        record_fail "$label: $rel runs $name, which is missing or not executable"
+      fi
+    done <<EOF
+$names
+EOF
+  done
+
+  if [ "$count" -eq 0 ]; then
+    record_fail "$label: no entry in .claude/hooks/<event>.d/"
   fi
 }
 
@@ -407,11 +446,13 @@ EOF
 }
 
 check_settings_json "root" "$REPO_ROOT"
+check_hook_entries "root" "$REPO_ROOT"
 check_codex_hooks_json "root" "$REPO_ROOT"
 check_codex_config_toml_no_hooks_tables "root" "$REPO_ROOT"
 check_no_direct_hook_scripts_in_hooks_json "root" "$REPO_ROOT"
 check_no_direct_hook_scripts_in_config_toml "root" "$REPO_ROOT"
 check_settings_json "templates/base" "$REPO_ROOT/templates/base"
+check_hook_entries "templates/base" "$REPO_ROOT/templates/base"
 check_codex_hooks_json "templates/base" "$REPO_ROOT/templates/base"
 check_codex_config_toml_no_hooks_tables "templates/base" "$REPO_ROOT/templates/base"
 check_no_direct_hook_scripts_in_hooks_json "templates/base" "$REPO_ROOT/templates/base"
