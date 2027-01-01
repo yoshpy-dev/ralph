@@ -207,6 +207,97 @@ func TestWatch_LeaderStall_ALongTurnWithAResultToComeIsRaisedForClaudeOnly(t *te
 	}
 }
 
+// AC3, its second half: once no result is to come, the turn of a codex leader
+// counts from the later of its start and the last line a seat sent the leader,
+// so the result of a long TASK brings no stall in the cycle it comes in. The
+// ALERT says how long the turn has run. A claude leader, and a codex leader
+// whose histories cannot be read, count from the start of the turn.
+func TestWatch_LeaderStall_ACodexLeadersTurnCountsFromTheLastLineOfASeat(t *testing.T) {
+	type steps = map[int]func()
+	task := func(t *testing.T, f *leaderWaitFixture, m int, seat, id string) func() {
+		return func() { f.send(t, m, seat, taskText(id)) }
+	}
+	line := func(f *leaderWaitFixture, m int, seat, text string) func() {
+		return func() { f.says(m, seat, text) }
+	}
+	for _, tc := range []struct {
+		name, driver string // driver is codex when empty
+		turnFrom     int    // the minute the turn starts at
+		steps        func(t *testing.T, f *leaderWaitFixture) steps
+		want         []string
+		minutes      int // of the turn in the ALERT
+	}{
+		{name: "the result comes after the limit", want: []string{"71 long_turn"}, minutes: 71, steps: func(t *testing.T, f *leaderWaitFixture) steps {
+			return steps{1: task(t, f, 1, "implementer", "t1"), 40: line(f, 40, "implementer", resultText("t1"))}
+		}},
+		{name: "a claude leader", driver: "claude", want: []string{"31 long_turn"}, minutes: 31, steps: func(t *testing.T, f *leaderWaitFixture) steps {
+			return steps{1: task(t, f, 1, "implementer", "t1"), 20: line(f, 20, "implementer", resultText("t1"))}
+		}},
+		{name: "the result comes before the limit", want: []string{"51 long_turn"}, minutes: 51, steps: func(t *testing.T, f *leaderWaitFixture) steps {
+			return steps{1: task(t, f, 1, "implementer", "t1"), 20: line(f, 20, "implementer", resultText("t1"))}
+		}},
+		{name: "the line is older than the turn", turnFrom: 10, want: []string{"41 long_turn"}, minutes: 31, steps: func(t *testing.T, f *leaderWaitFixture) steps {
+			return steps{1: task(t, f, 1, "implementer", "t1"), 5: line(f, 5, "implementer", resultText("t1"))}
+		}},
+		{name: "a seat that asks the leader", want: []string{"51 long_turn"}, minutes: 51, steps: func(t *testing.T, f *leaderWaitFixture) steps {
+			return steps{1: task(t, f, 1, "implementer", "t1"), 20: line(f, 20, "implementer", "TYPE: QUESTION\n\nwhich one?")}
+		}},
+		{name: "the later of two seats", want: []string{"81 long_turn"}, minutes: 81, steps: func(t *testing.T, f *leaderWaitFixture) steps {
+			return steps{
+				1:  func() { f.send(t, 1, "implementer", taskText("t1")); f.send(t, 1, "reviewer", taskText("r1")) },
+				35: line(f, 35, "implementer", resultText("t1")),
+				50: line(f, 50, "reviewer", reviewText("r1")),
+			}
+		}},
+		{name: "another TASK after the result", want: []string{"111 long_turn"}, minutes: 111, steps: func(t *testing.T, f *leaderWaitFixture) steps {
+			return steps{
+				1:  task(t, f, 1, "implementer", "t1"),
+				40: line(f, 40, "implementer", resultText("t1")),
+				50: task(t, f, 50, "implementer", "t2"),
+				80: line(f, 80, "implementer", resultText("t2")),
+			}
+		}},
+		{name: "the histories cannot be read from the result on", want: []string{"40 long_turn"}, minutes: 40, steps: func(t *testing.T, f *leaderWaitFixture) steps {
+			return steps{1: task(t, f, 1, "implementer", "t1"), 40: func() {
+				f.says(40, "implementer", resultText("t1"))
+				f.hist.err = errors.New("no answer")
+			}}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			driver, screen := "codex", codexWorkingScreen
+			if tc.driver != "" {
+				driver, screen = tc.driver, leaderWorkingScreen
+			}
+			f := newLeaderWaitFixture(t, driver, screen)
+			steps := tc.steps(t, f)
+			got := f.leaderStallsAt(t, 115, func(m int) string {
+				if m == tc.turnFrom+31 {
+					for _, r := range f.hist.reads {
+						if r.agent == LeaderIdentity {
+							t.Fatal("the leader's history was read before the turn was over its limit; want no read until then")
+						}
+					}
+				}
+				if step := steps[m]; step != nil {
+					step()
+				}
+				if m < tc.turnFrom {
+					return turnReply("working", 48, 0)
+				}
+				return turnReply("working", 50, 0)
+			})
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("the leader's stall ALERTs %q; want %q", got, tc.want)
+			}
+			want := fmt.Sprintf("one turn of the leader has run for %d minutes;", tc.minutes)
+			if got := f.leaderStalls(t)[0].Body; !strings.HasPrefix(got, want) {
+				t.Errorf("ALERT text %q; want it to start with %q", got, want)
+			}
+		})
+	}
+}
+
 // AC4: a leader that ended its turn gets no stall while a seat has a TASK
 // whose result has not come, though that seat sits waiting for input, too. Once
 // the last RESULT or REVIEW has come, its clock starts at that line, and it is

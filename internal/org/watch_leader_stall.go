@@ -27,8 +27,9 @@ import (
 //     on the time condition every seat's stall has, whatever the leader waits
 //     for.
 //  3. It is in a turn (leaderStallLongTurn): raised once that one turn has run
-//     for more than [org.watchdog].leader_turn_minutes, except for a codex
-//     leader that waits for the result of a TASK.
+//     for more than [org.watchdog].leader_turn_minutes. A codex leader gets
+//     none while it waits for the result of a TASK, and its minutes count from
+//     the last line a seat sent it when that came after the turn started.
 //  4. Anything else (leaderStallIdle): raised once nothing has moved for
 //     [org.watchdog].stall_minutes, unless the leader waits for a seat that
 //     works, for the result of a TASK, or for an inbox item it raised.
@@ -234,12 +235,15 @@ func herdrStateChangeSeq(out string) string {
 // into the cycle's usageLimited and gets no stall.
 //
 // A codex leader over its turn limit gets no stall while the result of a TASK
-// is still to come (leaderAwaitsResult): codex waits for a seat inside its
-// turn. Its reply does not change in a turn, so the seat's own ALERT goes to
-// the inbox when such a leader is stuck. The reply of a claude leader changes,
-// which the watch takes for the leader's answer to that ALERT, so nothing else
-// would tell of a stuck one, and it gets its stall whatever it waits for
-// (plan 2027-01-01-watch-stall, D1).
+// is still to come (leaderAwaitsResult), and none until the limit has passed
+// since the last line a seat sent it (lastSeatLineTS) either: codex waits for
+// a seat inside its turn, so the turn is long already when the result comes.
+// A history that cannot be read leaves the count at the start of the turn. Its
+// reply does not change in a turn, so the seat's own ALERT goes to the inbox
+// when such a leader is stuck. The reply of a claude leader changes, which the
+// watch takes for the leader's answer to that ALERT, so nothing else would
+// tell of a stuck one, and it gets its stall whatever it waits for (plan
+// 2027-01-01-watch-stall, D1).
 //
 // An idle leader's clock starts at the latest of its last event in the ledger,
 // the last time its reply changed, and the last line a seat sent it
@@ -272,7 +276,11 @@ func (w *watchRun) leaderStall(orgID string, s SeatStatus, snap *watchSeatSnapsh
 	case leaderStallStoppedOnError:
 		stalled, since = quiet, lastEvent
 	case leaderStallLongTurn:
-		stalled, since = overlong && (s.Driver != "codex" || !w.leaderAwaitsResult(cycle, orgID, events)), turnStart
+		stalled, since = overlong, turnStart
+		if overlong && s.Driver == "codex" {
+			line, _ := w.lastSeatLineTS(cycle, orgID)
+			stalled = isStallByTime(max(turnStart, line), now, w.cfg.Watchdog.LeaderTurnMinutes) && !w.leaderAwaitsResult(cycle, orgID, events)
+		}
 	case leaderStallIdle:
 		// The histories are read last, for a leader that would stall without
 		// them.

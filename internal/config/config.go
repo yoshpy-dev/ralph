@@ -356,7 +356,9 @@ type OrgWatchdogConfig struct {
 	// pulse layer raises the leader's stall. A turn is the run of cycles in
 	// which herdr reports the leader as working with one state_change_seq. A
 	// leader in a turn shorter than that gets no stall, whatever
-	// StallMinutes says.
+	// StallMinutes says. A codex leader gets none either while the result of a
+	// TASK is still to come, and its minutes count from the last line a seat
+	// sent it when that came after the turn started.
 	LeaderTurnMinutes int `toml:"leader_turn_minutes"`
 	// WatcherEnabled toggles the on-demand `claude -p` semantic-judgment
 	// watcher layer. When false, the pulse layer still runs (ALERT
