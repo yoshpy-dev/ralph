@@ -62,6 +62,11 @@ draw.io aborts inside the Codex sandbox (exit code 134 in the ralph
 repository's probe), so there `$plan` draws the figures of its page as inline
 SVG, and `$spec` leaves its figure out and says why.
 
+`$runtime-check` proposes scripts that start the app and use it, with numbered
+options too. It notes your answer in the git directory of the clone. The
+sandbox may refuse that write; the script then says so, and Codex asks you to
+run the command outside the sandbox. See [runtime-check.md](runtime-check.md).
+
 After `$implement` completes implementation, the standard pipeline runs
 `./scripts/run-checks.sh` (the static checks and the tests), then
 `self-review → sync-docs` through Codex custom agents,

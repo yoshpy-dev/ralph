@@ -113,6 +113,12 @@ draws a figure with the draw.io desktop app only when you ask for one. In
 Claude Code, a personal skill of the same name (`~/.claude/skills/explain/`) is
 used instead of this one.
 
+Once ralph can tell what kind of app the project is, the `runtime-check` skill
+proposes, once, scripts that start the app and use it the way a user does. You
+pick the features, or none, and it builds only those. They run with the tests,
+so `ralph org gate` and CI run them too. See
+[docs/recipes/runtime-check.md](docs/recipes/runtime-check.md).
+
 For autonomous multi-seat execution outside this interactive loop, see
 [Org runtime](#org-runtime-autonomous-multi-seat-execution).
 
@@ -221,7 +227,7 @@ The philosophy: **a map, not a manual**. Keep `AGENTS.md` small, push detail int
 │   └── skills/               # Codex-side skill bodies (mirrors .claude/skills/)
 ├── .ralph/
 │   ├── core/                 # generation sources ralph init/upgrade consume (e.g. AGENTS.core.md, settings.ralph.json)
-│   └── local/                # downstream extension points: hooks/<event>.d/, verify.d/, test.d/
+│   └── local/                # downstream extension points: hooks/<event>.d/, verify.d/, test.d/; runtime-check/ holds the record and helpers of runtime checks
 ├── docs/
 │   ├── specs/                # refined specifications from /spec
 │   ├── plans/active/         # plans in flight
@@ -319,7 +325,7 @@ See `docs/specs/2026-08-01-org-runtime.md` for the full protocol and `.claude/ru
 
 ## Hooks
 
-`.claude/settings.json` points each event at a single dispatcher entry, `./.claude/hooks/ralph-dispatch.sh <event>`, which fans out in order through `.claude/hooks/<event>.d/` (core), `.ralph/local/hooks/<event>.d/` (downstream local, committed), then `.claude/hooks/local/<event>.d/` (downstream local, gitignored). The core `.d/` entries ship pre-configured: session start context, prompt-level reminders, Bash guardrails, edit/write verification reminders, tool failure feedback, compaction checkpoints, session end summary. Add your own hook by dropping a script into `.ralph/local/hooks/<event>.d/` — no `settings.json` edits needed; both Claude Code and Codex route through the same dispatcher (Codex via `.codex/hooks.json`), with live firing verified on a trusted checkout. Codex additionally requires a one-time interactive hook-trust approval before `codex exec` will fire hooks (see `.codex/README.md`'s Hooks section). Customize `.claude/settings.json` directly; use `.claude/settings.local.json` for personal overrides (gitignored).
+`.claude/settings.json` points each event at a single dispatcher entry, `./.claude/hooks/ralph-dispatch.sh <event>`, which fans out in order through `.claude/hooks/<event>.d/` (core), `.ralph/local/hooks/<event>.d/` (downstream local, committed), then `.claude/hooks/local/<event>.d/` (downstream local, gitignored). The core `.d/` entries ship pre-configured: session start context, the runtime check proposal notice, prompt-level reminders, Bash guardrails, edit/write verification reminders, tool failure feedback, compaction checkpoints, session end summary. Add your own hook by dropping a script into `.ralph/local/hooks/<event>.d/` — no `settings.json` edits needed; both Claude Code and Codex route through the same dispatcher (Codex via `.codex/hooks.json`), with live firing verified on a trusted checkout. Codex additionally requires a one-time interactive hook-trust approval before `codex exec` will fire hooks (see `.codex/README.md`'s Hooks section). Customize `.claude/settings.json` directly; use `.claude/settings.local.json` for personal overrides (gitignored).
 
 ## Language packs
 

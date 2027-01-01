@@ -10,7 +10,7 @@ Single source of truth for the post-implementation pipeline (standard flow, `/im
 
 No step may be skipped. If any step triggers a fix-and-revalidate cycle (e.g., cross-review ACTION_REQUIRED), the **full pipeline** re-runs from `./scripts/run-checks.sh` onwards, except for the record-only fixes below. One more case is shorter: when `/self-review` stopped the pipeline and the fix changed only docs or records, so that `./scripts/run-checks.sh --status` still exits 0, it re-runs from `/self-review`.
 
-`./scripts/run-checks.sh` runs the static checks and the tests, and records the commit they ran on. `./scripts/run-checks.sh --status` tells whether that result still holds: a record (a report, an insight event, a plan) or a doc may change after it, and any other change makes it stale. `./scripts/run-checks.sh --pr-gate` tells whether the PR may be made. The header of the script has the details.
+`./scripts/run-checks.sh` runs the static checks and the tests, the project's runtime checks (`.ralph/local/test.d/runtime-check-*.sh`) included, and records the commit they ran on. `./scripts/run-checks.sh --status` tells whether that result still holds: a record (a report, an insight event, a plan) or a doc may change after it, and any other change makes it stale. `./scripts/run-checks.sh --pr-gate` tells whether the PR may be made. The header of the script has the details.
 
 `/cross-review` always runs, but it calls the other CLI's reviewer only when `[standard].cross_review` in `ralph.toml` is on (default off; read with `ralph config get`) and that CLI is available. Otherwise it writes a triage report that records the skip (`Reviewer status: skipped (<reason>)`) and hands off to `/pr`, which carries the outcome into the PR body's Verification.
 

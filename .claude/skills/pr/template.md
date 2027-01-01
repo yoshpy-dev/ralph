@@ -26,7 +26,7 @@
 
 ## Verification
 
-<!-- 検査(run-checks.sh の静的検査とテスト)と /self-review の結果サマリ。レポートへのリンクを含む。計画助言と cross-review は、走ったかどうかと、飛ばしたときの理由を 1 行ずつ書く。 -->
+<!-- 検査(run-checks.sh の静的検査とテスト)と /self-review の結果サマリ。レポートへのリンクを含む。計画助言と cross-review は、走ったかどうかと、飛ばしたときの理由を 1 行ずつ書く。`./scripts/runtime-check.sh pr-line` が行を出したら、そのまま下の一覧に足す。出なければ何も足さない。 -->
 
 - Checks: `docs/reports/checks-<date>-<slug>.md`
 - Self-review: `docs/reports/self-review-<date>-<slug>.md`

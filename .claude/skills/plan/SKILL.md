@@ -31,6 +31,12 @@ worktree.
    - If a matching state record exists, resume it. If the branch/path exists with mismatched state, stop instead of overwriting.
    - All subsequent plan creation and edits happen inside the returned worktree path.
 6. Create one active plan file inside the task worktree with `./scripts/new-feature-plan.sh --type <type> <slug> [issue-number]` or from [template.md](template.md). Set `Branch:` to the branch recorded in the worktree state rather than leaving it as `TBD`.
+   Then run `./scripts/runtime-check.sh status` there, for the scripts that start the app and use it (the [runtime-check](../runtime-check/SKILL.md) skill):
+   - `pending` has names: tell the user that the checks they chose for these are not built yet, and ask whether this plan builds them. When they no longer want one, run `./scripts/runtime-check.sh answer <name>... none`.
+   - `unanswered` has names that `proposed` does not have, or this plan adds another kind of app or another framework: propose a check now, as the skill says under "Propose". What the user picks becomes slices of this plan.
+   - `unsaved` has names, or you have just recorded the answer `none`: run `./scripts/runtime-check.sh save`. It writes the answers into this branch, so the PR brings them to the team. Commit the file it names with the plan.
+
+   A slice that builds a check, or adds a feature to one, tells whoever implements it to follow "Build" in `.claude/skills/runtime-check/SKILL.md`.
 7. Fill in:
    - objective
    - scope and non-goals
@@ -41,7 +47,7 @@ worktree.
    - implementation outline: one item per slice, each ending with that slice's verification command, the narrowest check that covers the slice's files
      (see the comment in the template's `## Implementation outline`)
    - verify plan (static analysis checks, spec compliance criteria, documentation drift checks, evidence to capture)
-   - test plan (unit tests, integration tests, regression tests, edge cases, evidence to capture)
+   - test plan (unit tests, integration tests, regression tests, edge cases, evidence to capture). When `checks` in step 6 was not empty and the plan adds a feature (`Type: feat`), it has the line `- Runtime check: <what to add to the check>` or `- Runtime check: none, because <reason>`. The first one needs a slice that adds it, written as step 6 says
    - risk register
    - rollout or rollback notes
    - evidence targets
@@ -105,7 +111,7 @@ worktree.
          1. Update plan — edit plan per relevant findings, then re-display; redo step 10 for every figure the edit affects before step 12
          2. Acknowledge findings, continue — proceed without changes
     h. After the user decision, record `plan advisory: ran with <reviewer>`, the findings, and what happened to them, then go to step 12.
-12. **Approval gate**: the user approves the plan before `/implement`.
+12. **Approval gate**: the user approves the plan before `/implement`. Before you ask, run `./scripts/runtime-check.sh check-plan <plan-path>`; when it exits 1, write the line it names (step 7) and run it again.
     a. If step 10 produced a page, run `./scripts/plan-visual.sh open .harness/state/plan-visual/<slug>.html` and give the user the absolute path it prints. It prints the path even when nothing could open the page (no opener, headless environment), so always pass it on. Some Linux openers (`xdg-open` with certain desktop backends) may not return until the browser exits, so on Linux run the command in the background (Claude Code: Bash `run_in_background`; Codex driver: its own background run).
     b. Summarize in chat: the scope in one paragraph, the slices, what remains unknown, whether the lint or the self-check was skipped, and what happened to the plan advisory's findings (none, applied, acknowledged, incomplete, or skipped and why).
     c. Ask with `AskUserQuestion` (Codex: numbered options):
