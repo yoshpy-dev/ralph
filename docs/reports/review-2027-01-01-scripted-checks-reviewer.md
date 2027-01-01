@@ -293,3 +293,98 @@ sh、bash、zsh、dash で打ち、出力は同じだった。
 - 新しい手順 3 の文を、エージェントに読ませて進める通し
 - PR の本文(R6 の 1 文、分かっている穴)
 - origin/main は 78305f06(#395)まで進んだ。両方が変えたファイルは `AGENTS.md`、`README.md`、`docs/tech-debt/README.md` の 3 つで、試しの merge では `docs/tech-debt/README.md` だけが衝突した。取り込んだあとの内容は見ていない
+
+## 4 回目(review-4)
+
+- TASK: review-4
+- HEAD: 3ea0560b01d36b16c0eaea8acd204bae399e2f9f
+- Base: 78305f06096d812a69e0a11a3ee6642d847a2dce(origin/main。#395 まで)
+- 範囲: main への rebase(前の HEAD は ed0c6f7f、前の base は ec594dc9)と、N2 の直しの 1 コミット(3ea0560b)
+- これより前の節の SHA は rebase 前のもの。今の SHA は、3016a37f が 7768ae1b、a7689721 が 3bb998d8、e50646c5 が 607bec95、52c44b3e が 60958b03
+
+### 4 回目の結論
+
+merge してよい。rebase で変わったのは衝突を直したコミットだけで、main の行もこの機能の行も
+残っている。#395 との食い違いはなく、N2 は片付いた。新しい所見はない(CRITICAL、HIGH、
+MEDIUM、LOW とも 0 件)。受け入れ条件 10 件の判定は、どれも met のままで変わらない。
+
+### 4 回目のゲート
+
+`./scripts/run-static-verify.sh` は終了コード 0。開始と終了の HEAD はどちらも 3ea0560b。
+log は `docs/evidence/verify-2027-01-01-083529.log`(git には入らない)。
+
+### rebase
+
+- `git range-diff ec594dc9..ed0c6f7f origin/main..HEAD` では、25 コミットのうち 24 が同じ。
+  違いが出たのは 607bec95 の `docs/tech-debt/README.md` だけで、変わったのは足した行の前後の
+  文脈。足した行そのものは同じ。26 番目の 3ea0560b は rebase のあとのコミット
+- 両方が変えたファイルは `AGENTS.md`、`README.md`、`docs/tech-debt/README.md` の 3 つ。どれも、
+  rebase の前と後で、この機能が足した行と消した行が一致し、main が足した行と消した行も
+  一致した
+- main だけが変えた 45 ファイルは、origin/main と同じ内容。この機能だけが変えたファイルで
+  rebase の前と違うのは、N2 の直しの 5 つだけ
+- 衝突の印は残っていない。`docs/tech-debt/README.md` の表は行が 1 つ増え、末尾に #395 の行(579 行目)と
+  この機能の行(580 行目)が並ぶ。重複した行はなく、2 行とも列は 5 つ
+- 計画の digest は `2fbb74f22672` で、`- Approved:` の行と一致する
+
+### #395 との食い違い
+
+- `AGENTS.md`: #395 が変えたのは Repo map の `internal/org/` の行だけ。この機能が変えたのは
+  Primary loop の順番などで、同じ行は変えていない
+- `README.md`: #395 は `ralph doctor` の行と、`send`、`resume` の段落に、claude の座席の状態の
+  説明を足した。この機能が変えた順番の説明とは別の段落で、食い違いはない
+- `docs/tech-debt/README.md`: 2 つの行は別の話で、互いを指していない
+- #395 が足した行のうち、報告書、計画、証跡を除いたものに、消えたスキルとエージェントの
+  名前(`/verify`、`/test`、verifier、tester)はない
+- Go では、#395 は `internal/org/` と `internal/cli/` の doctor と org を、この機能は
+  `internal/insights/`、`internal/scaffold/` のテスト、`internal/cli/` の insights を変えた。
+  同じファイルはなく、両方のテストが通る
+
+### N2
+
+片付いた。`.claude/skills/pr/SKILL.md:26` が `git grep -qG` になり、4 面とも同じ内容。
+一時リポジトリで、`grep.patternType` を設定しない場合と、`default`、`basic`、`extended`、
+`fixed`、`perl` にした場合を、sh、bash、zsh、dash で打った。
+
+| 場面 | 直す前 | 今 |
+| --- | --- | --- |
+| 正しい報告書(`fixed`) | `not committed` の行 | なし |
+| 正しい報告書(ほかの 5 通り) | なし | なし |
+| 別のレビューの報告書(6 通りとも) | `not committed` の行 | `not committed` の行 |
+| `fixed` で、一覧にある文書をあとで書き換える(コミットの前と後) | `not committed` の行 | 書き換えた文書 |
+| `fixed` で、レビューだけをやり直す | `not committed` の行 | `not committed` の行 |
+
+足したテストは、`fixed` の設定で正しい報告書が止まらないことを確かめる。
+
+### 受け入れ条件 10 の打ち直し
+
+#395 も配るスキルを変えたので、9.1.0 の下流に 3ea0560b の開発版の `ralph upgrade` を打ち直した。
+手を入れていない下流は終了コード 0 で 12 ファイルが消え、3 ファイルに手を入れた下流は 3 で
+9 ファイルが消えた。Advisories の文書はどちらも 9 つで、計画のリリースノートの項目の一覧と
+一致する。
+
+### 4 回目に打ったテスト
+
+どれも 3ea0560b で打ち、全部通った(macOS)。
+
+| テスト | 件数 |
+| --- | --- |
+| `tests/test-check-pipeline-sync.sh` | 267(1 件増えた) |
+| `tests/test-run-checks.sh` | 532 |
+| `tests/test-self-review-scope.sh` | 364 |
+| `tests/test-sync-docs-scope.sh` | 265 |
+| `tests/test-slice-verification.sh` | 166 |
+| `tests/test-agent-phase-boundaries.sh` | 112 |
+| `tests/test-agent-models.sh` | 41 |
+| `tests/test-skill-insight-cycle.sh` | 18 |
+| `tests/test-check-skill-sync.sh` | 13 |
+| `go test ./internal/insights/ ./internal/scaffold/`(キャッシュの結果) | 通過 |
+| `go test ./internal/cli/`(insights、init、claude の座席の状態の分) | 通過 |
+| `go test ./internal/org/`(報告書の名前、スキル、役割の雛形、claude の座席の状態の分) | 通過 |
+
+### 4 回目の未確認
+
+- フルのテスト。TASK の指示で gate に任せた
+- 3 回目と今回に足したテスト 13 件の Linux での実行
+- #395 の中身のよしあし。ここでは、この機能との食い違いだけを見た
+- PR の本文(R6 の 1 文、分かっている穴)
