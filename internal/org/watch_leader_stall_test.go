@@ -302,7 +302,7 @@ func TestWatch_LeaderStall_ALongTurnIsRaisedOnceItIsOverItsLimit(t *testing.T) {
 // last event, which minute 15 is not, and with the reply of the previous
 // cycle, which minute 16 does not have. An idle leader's clock would start at
 // minute 16. herdr may still report the leader working, and it may have a busy
-// seat or an open item to wait for. Claude Code
+// seat, an open item, or the result of a TASK to wait for. Claude Code
 // 2.1.358 shows a hint in the input box of such a leader, which only the
 // styles of the box tell from a draft.
 func TestWatch_LeaderStall_ALeaderStoppedOnAnAPIErrorIsRaisedWhateverItWaitsFor(t *testing.T) {
@@ -310,6 +310,10 @@ func TestWatch_LeaderStall_ALeaderStoppedOnAnAPIErrorIsRaisedWhateverItWaitsFor(
 		"waits for nothing": func(*usageLimitFixture, *testing.T) {},
 		"a seat works":      func(f *usageLimitFixture, _ *testing.T) { f.seatReplies("implementer", "working") },
 		"an item is open":   (*usageLimitFixture).raiseLeaderItem,
+		"a result is to come": func(f *usageLimitFixture, t *testing.T) {
+			f.useHistory()
+			f.sentAt(t, f.clk.Now(), "implementer", taskText("t1"))
+		},
 	}
 	for screen, hint := range map[string]bool{
 		"claude-enotfound.txt":             false,
@@ -440,7 +444,8 @@ func TestWatch_LeaderStall_AnIdleLeaderIsRaisedStallMinutesAfterItLastMoved(t *t
 			if got := f.leaderStallsAt(t, 45, tc.reply); !slices.Equal(got, []string{tc.want}) {
 				t.Fatalf("the leader's stall ALERTs %q; want [%s]", got, tc.want)
 			}
-			const text = "the leader is in no turn and nothing about it has changed for 16 minutes, and it waits for no seat that is working and for no inbox item it raised"
+			const text = "the leader is in no turn; for 16 minutes the watch has seen no change in it and no message from a seat to it, " +
+				"and it found nothing the leader waits for (a seat that is working, the result of a TASK, or an inbox item the leader raised)"
 			if got := f.leaderStalls(t)[0].Body; got != text+tc.note {
 				t.Errorf("ALERT text %q; want %q", got, text+tc.note)
 			}

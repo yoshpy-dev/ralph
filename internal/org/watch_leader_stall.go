@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -23,9 +24,11 @@ import (
 //     on the time condition every seat's stall has, whatever the leader waits
 //     for.
 //  3. It is in a turn (leaderStallLongTurn): raised once that one turn has run
-//     for more than [org.watchdog].leader_turn_minutes.
+//     for more than [org.watchdog].leader_turn_minutes, except for a codex
+//     leader that waits for the result of a TASK.
 //  4. Anything else (leaderStallIdle): raised once nothing has moved for
-//     [org.watchdog].stall_minutes, unless the leader waits for something.
+//     [org.watchdog].stall_minutes, unless the leader waits for a seat that
+//     works, for the result of a TASK, or for an inbox item it raised.
 
 // The causes of the leader's stall: the CAUSE header of its ALERT and of the
 // inbox item of that ALERT (watchPendingAlert.Cause).
@@ -116,10 +119,19 @@ func herdrStateChangeSeq(out string) string {
 // over its limit (overlong). A leader whose screen shows a usage limit goes
 // into the cycle's usageLimited and gets no stall.
 //
-// An idle leader's clock starts at the later of its last event in the ledger
-// and the last time its reply changed, so a leader that just ended a long turn
-// is not stalled yet. The reply of a leader in the first cycle that sees it
-// has nothing to differ from, so only its last event counts then.
+// A codex leader over its turn limit gets no stall while the result of a TASK
+// is still to come (leaderAwaitsResult): codex waits for a seat inside its
+// turn. Its reply does not change in a turn, so the seat's own ALERT goes to
+// the inbox when such a leader is stuck. The reply of a claude leader changes,
+// which the watch takes for the leader's answer to that ALERT, so nothing else
+// would tell of a stuck one, and it gets its stall whatever it waits for
+// (plan 2027-01-01-watch-stall, D1).
+//
+// An idle leader's clock starts at the latest of its last event in the ledger,
+// the last time its reply changed, and the last line a seat sent it
+// (lastSeatLineTS), so a leader that just ended a long turn, or just got a
+// RESULT, is not stalled yet. The reply of a leader in the first cycle that
+// sees it has nothing to differ from, so it does not count then.
 func (w *watchRun) leaderStall(orgID string, s SeatStatus, snap *watchSeatSnapshot, out string, now time.Time, events []ManifestEvent, cycle *watchOrgCycle) leaderStallFinding {
 	lastEvent := latestSeatEventTS(events, orgID, s.SeatID)
 	quiet := snap.AgentGetSeen && snap.AgentGet == out && isStallByTime(lastEvent, now, w.cfg.Watchdog.StallMinutes)
@@ -146,20 +158,74 @@ func (w *watchRun) leaderStall(orgID string, s SeatStatus, snap *watchSeatSnapsh
 	case leaderStallStoppedOnError:
 		stalled, since = quiet, lastEvent
 	case leaderStallLongTurn:
-		// S3 of the plan: a codex leader that waits for the result of a TASK
-		// waits inside its turn, and gets no stall for it.
-		stalled, since = overlong, turnStart
+		stalled, since = overlong && (s.Driver != "codex" || !w.leaderAwaitsResult(cycle, orgID, events)), turnStart
 	case leaderStallIdle:
-		// S3 of the plan: the last line a seat sent the leader starts the
-		// clock too, and a TASK whose result has not come is one more thing
-		// the leader waits for.
+		// The histories are read last, for a leader that would stall without
+		// them.
 		since = max(lastEvent, snap.MovedAt)
-		stalled = isStallByTime(since, now, w.cfg.Watchdog.StallMinutes) && !w.leaderIsWaiting(cycle, orgID)
+		if isStallByTime(since, now, w.cfg.Watchdog.StallMinutes) && !w.leaderIsWaiting(cycle, orgID, events) {
+			since = max(since, w.lastSeatLineTS(orgID))
+			stalled = isStallByTime(since, now, w.cfg.Watchdog.StallMinutes)
+		}
 	}
 	if !stalled {
 		return leaderStallFinding{}
 	}
 	return leaderStallFinding{cause: cause, minutes: minutesSince(since, now), unread: unread}
+}
+
+// leaderAwaitsResult reports whether the leader of orgID waits for the result
+// of a TASK: a seat other than the leader that answered this cycle
+// (cycle.answered) has a last TASK in its current life, with no STOP after it
+// (seatLastTask), whose result is still to come (seatTaskDue of
+// lastTaskReply). Whether the seat works or sits waiting for a background
+// command does not matter. A history that cannot be read, or that does not
+// reach back to the TASK, does not say that the leader waits, so its stall is
+// raised (plan 2027-01-01-watch-stall, D4).
+//
+// What the seat's result_missing has found out about the TASK already
+// (ResultSeen, ResultOutOfReach) is used here, but what is read here is not
+// recorded there: that would end the clock that holds the seat's own stall
+// (resultMissingClockRuns) before its time.
+func (w *watchRun) leaderAwaitsResult(cycle *watchOrgCycle, orgID string, events []ManifestEvent) bool {
+	for _, seat := range cycle.answered {
+		task, ok := seatLastTask(events, orgID, seat.seatID)
+		if !ok {
+			continue
+		}
+		if taskKey := resultMissingTaskKey(task); seat.snap.ResultSeen == taskKey || seat.snap.ResultOutOfReach == taskKey {
+			continue
+		}
+		if w.lastTaskReply(cycle, orgID, seat.seatID, task, events).State == seatTaskDue {
+			return true
+		}
+	}
+	return false
+}
+
+// lastSeatLineTS returns the time of the last line a seat sent the leader of
+// orgID over agmsg, in RFC3339 as the ledger has its times, or "" when there
+// is none or the history cannot be read. It reads the leader's own history,
+// where every line the leader did not send was sent to it, so one read covers
+// every seat, one that has ended since included. The ALERTs of the watch are
+// in it too and do not count; when a read holds no line of a seat, the next
+// limit of resultMissingHistoryLimits is tried.
+func (w *watchRun) lastSeatLineTS(orgID string) string {
+	for _, limit := range resultMissingHistoryLimits {
+		records, ok := w.agmsgHistory(orgID, LeaderIdentity, limit)
+		if !ok {
+			return ""
+		}
+		for _, r := range slices.Backward(records) {
+			if r.From != LeaderIdentity && r.From != watchdogIdentity {
+				return r.At.Format(time.RFC3339)
+			}
+		}
+		if len(records) < limit {
+			return ""
+		}
+	}
+	return ""
 }
 
 // leaderStallCause is the cause a stall of a leader with driver would have,
@@ -212,7 +278,8 @@ func leaderStallText(cause string, minutes int) string {
 	case leaderStallLongTurn:
 		return fmt.Sprintf("one turn of the leader has run for %d minutes; it may still be working, so read its screen first", minutes)
 	case leaderStallIdle:
-		return fmt.Sprintf("the leader is in no turn and nothing about it has changed for %d minutes, and it waits for no seat that is working and for no inbox item it raised", minutes)
+		return fmt.Sprintf("the leader is in no turn; for %d minutes the watch has seen no change in it and no message from a seat to it, "+
+			"and it found nothing the leader waits for (a seat that is working, the result of a TASK, or an inbox item the leader raised)", minutes)
 	}
 	return ""
 }

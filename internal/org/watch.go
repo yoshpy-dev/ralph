@@ -1244,17 +1244,34 @@ type watchOrgCycle struct {
 	// evaluateCycle raises the org's usage_limited condition from it after
 	// the last seat (plan 2026-11-13-watch-usage-limited, D1).
 	usageLimited []watchUsageLimitedSeat
+	// answered holds the seats other than the leader whose herdr agent get
+	// answered this cycle, with their snapshots, in the order they were
+	// evaluated. The leader waits for the result of no other seat
+	// (leaderAwaitsResult): one whose process ended sends none.
+	answered []watchAnsweredSeat
+	// taskReplies holds, by seat_id, what the agmsg history of a seat said
+	// this cycle about the seat's last TASK (lastTaskReply), so that it is
+	// read once for the seat's result_missing and the leader's stall.
+	taskReplies map[string]seatTaskReply
+}
+
+// watchAnsweredSeat is an entry of watchOrgCycle's answered.
+type watchAnsweredSeat struct {
+	seatID string
+	snap   *watchSeatSnapshot
 }
 
 // leaderIsWaiting reports whether the leader of orgID is waiting this
 // cycle, so that its stall is not raised (plan
 // 2026-11-12-watch-alert-dedupe, D3 and D4): a seat other than the leader
-// was busy this cycle, or the org has an item its leader raised that is
-// not resolved. leaderStall calls it only for an idle leader that would
-// otherwise stall, so the inbox is read only then, and at most once in the
-// cycle; a leader that stopped on an API error or is over its turn limit is
-// not waiting, whatever this says (plan 2027-01-01-watch-stall, Scope 2).
-func (w *watchRun) leaderIsWaiting(cycle *watchOrgCycle, orgID string) bool {
+// was busy this cycle, the org has an item its leader raised that is not
+// resolved, or a seat has a TASK whose result is still to come
+// (leaderAwaitsResult; plan 2027-01-01-watch-stall, Scope 3). leaderStall
+// calls it only for an idle leader that would otherwise stall, so the inbox
+// and the histories are read only then, and at most once in the cycle; a
+// leader that stopped on an API error or is over its turn limit is not
+// waiting, whatever this says (Scope 2 of that plan).
+func (w *watchRun) leaderIsWaiting(cycle *watchOrgCycle, orgID string, events []ManifestEvent) bool {
 	if cycle.anotherSeatWorking {
 		return true
 	}
@@ -1262,7 +1279,7 @@ func (w *watchRun) leaderIsWaiting(cycle *watchOrgCycle, orgID string) bool {
 		cycle.leaderItemsRead = true
 		cycle.leaderItemOpen = w.orgHasOpenLeaderItem(orgID)
 	}
-	return cycle.leaderItemOpen
+	return cycle.leaderItemOpen || w.leaderAwaitsResult(cycle, orgID, events)
 }
 
 // orgHasOpenLeaderItem reports whether the inbox holds an item of orgID of
@@ -1310,8 +1327,9 @@ func seatBusy(snap *watchSeatSnapshot, out string) bool {
 // snapshot (see evaluateCycle), needed by (c) and (f). cycle is the org's
 // cycle state. (c) and (f) are evaluateSeatStall's, and the leader's stall is
 // evaluateLeaderStall's (watch_leader_stall.go), which needs to know whether
-// another seat works, so evaluateCycle evaluates the leader last. All of them
-// are left as they were in a cycle whose herdr agent get fails.
+// another seat works and which of them answered (cycle.answered), so
+// evaluateCycle evaluates the leader last. All of them are left as they were
+// in a cycle whose herdr agent get fails.
 func (w *watchRun) evaluateSeat(status *watchStatusFile, orgID string, s SeatStatus, now time.Time, events []ManifestEvent, cycle *watchOrgCycle) {
 	snap := status.SeatSnapshots[s.SeatID]
 	if snap == nil {
@@ -1341,6 +1359,7 @@ func (w *watchRun) evaluateSeat(status *watchStatusFile, orgID string, s SeatSta
 		if s.SeatID == LeaderIdentity {
 			w.evaluateLeaderStall(status, orgID, s, snap, agentGetOut, now, events, cycle)
 		} else {
+			cycle.answered = append(cycle.answered, watchAnsweredSeat{seatID: s.SeatID, snap: snap})
 			w.evaluateSeatStall(status, orgID, s, snap, agentGetOut, now, events, cycle)
 		}
 		snap.AgentGet = agentGetOut
@@ -1438,7 +1457,7 @@ func (w *watchRun) evaluateSeatStall(status *watchStatusFile, orgID string, s Se
 	updateIdleSince(snap, agentGetOut, now)
 	var found resultMissingFinding
 	if !usageLimited {
-		found = w.resultMissing(orgID, s.SeatID, snap, now, events)
+		found = w.resultMissing(cycle, orgID, s.SeatID, snap, now, events)
 	}
 	if found.Verdict != resultMissingNo {
 		stalled = false
