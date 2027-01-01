@@ -784,26 +784,64 @@ assert_eq "E. it did start one more" 2 "$(wc -l < "$repo/hang.pid" | tr -d ' ')"
 assert_eq "E. what it started late is not left either" "" "$(left_of "$repo/hang.pid")"
 script_to_run="$SCRIPT"
 
-rm "$repo/hang.pid"
-put app hang
-(cd "$repo" && exec "$SCRIPT" prove "$CHECK" search > /dev/null 2>&1) &
-prove_pid=$!
-waited=0
-while [ "$(wc -l 2> /dev/null < "$repo/hang.pid" | tr -d ' ')" != 2 ] && [ "$waited" -lt 600 ]; do
-  sleep 0.1
-  waited=$((waited + 1))
-done
-kill -TERM "$prove_pid"
-wait "$prove_pid" 2> /dev/null
-assert_eq "E. prove that gets TERM exits with 143" 143 "$?"
-assert_eq "E. no process of its check is left" "" "$(left_of "$repo/hang.pid")"
+# check_hangs [<file>] -- the check and its child run, and <file> is written.
+check_hangs() {
+  [ "$(wc -l 2> /dev/null < "$repo/hang.pid" | tr -d ' ')" = 2 ] && { [ -z "${1:-}" ] || [ -s "$1" ]; }
+}
+# ended_prove <name> [<file>] -- prove gets TERM once check_hangs [<file>].
+# Sets took, the seconds from then to its end.
+ended_prove() {
+  local prove_pid waited=0 began code
+  rm -f "$repo/hang.pid" ${2:+"$2"}
+  put app hang
+  (cd "$repo" && exec "$script_to_run" prove "$CHECK" search > /dev/null 2>&1) &
+  prove_pid=$!
+  while ! check_hangs "${2:-}" && [ "$waited" -lt 600 ]; do
+    sleep 0.1
+    waited=$((waited + 1))
+  done
+  if check_hangs "${2:-}"; then pass "E. $1: its check runs"; else fail "E. $1: its check does not run"; fi
+  began="$(date +%s)"
+  kill -TERM "$prove_pid"
+  wait "$prove_pid" 2> /dev/null
+  code=$?
+  took=$(($(date +%s) - began))
+  assert_eq "E. $1 exits with 143" 143 "$code"
+  assert_eq "E. $1: no process is left" "" "$(left_of "$repo/hang.pid")"
+}
+ended_prove "prove that gets TERM"
 
 put app broken-search
 rc_run prove "$CHECK" search
 assert_eq "E. only the feature is broken: proved" 0 "$rc"
+assert_eq "E. it says nothing else" "" "$err"
 assert_has "E. the proof names the script and the feature" "$CHECK${TAB}search${TAB}" "$(proofs_of "$repo")"
 rc_run prove "$CHECK" search
 assert_eq "E. proving twice keeps one line" 1 "$(proofs_of "$repo" | wc -l | tr -d ' ')"
+
+# dash loses a TERM that reaches a function right after its start in the
+# background, so a check that ends at once could leave prove waiting for the
+# watch of its limit. Here TERM never reaches the watch, in any shell: it starts
+# while TERM is ignored. A prove that waited for it would go on to the limit.
+# The copy writes watch.pid once it heeds TERM again itself.
+script_to_run="$area/scripts/runtime-check.sh"
+sed -e 's/^PROVE_LIMIT=.*/PROVE_LIMIT=120/' -e 's/^  watch_limit .*&$/  trap "" TERM;&/' \
+  -e 's|^  watch_pid=$!$|&; trap "end_on_signal 143" TERM; echo "$watch_pid" > "'"$area"'/watch.pid"|' \
+  "$SCRIPT" > "$script_to_run"
+assert_eq "E. the watch of this copy ignores TERM" 2 \
+  "$(grep -c -e '^  trap "" TERM;  watch_limit ' -e '^  watch_pid=$!; trap "end_on_signal 143" TERM; echo ' "$script_to_run")"
+rm "$(git -C "$repo" rev-parse --absolute-git-dir)/ralph/runtime-check-proofs"
+rc_run prove "$CHECK" search
+assert_eq "E. the watch does not get TERM: proved" "0|1" "$rc|$(proofs_of "$repo" | wc -l | tr -d ' ')"
+assert_eq "E. it says nothing about the watch" "" "$err"
+ended_prove "prove that gets TERM when its watch does not" "$area/watch.pid"
+assert_eq "E. its watch is not left either" "" "$(left_of "$area/watch.pid")"
+if [ "$took" -le 60 ]; then
+  pass "E. it does not wait for the limit"
+else
+  fail "E. it does not wait for the limit: took ${took}s"
+fi
+script_to_run="$SCRIPT"
 
 rc_run prove .ralph/local/test.d/runtime-check-api.sh search
 assert_eq "E. a check that does not exist: refused" 1 "$rc"

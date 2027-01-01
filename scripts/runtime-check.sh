@@ -743,14 +743,21 @@ watch_pid=""
 clean_up() {
   if [ -n "$tmp_dir" ]; then rm -rf "$tmp_dir"; fi
 }
+# The watch is ended with KILL, not TERM: dash loses a TERM that reaches a
+# function right after its start in the background, and the wait for the watch
+# then lasts until the limit. bash writes a line about a killed process, so
+# stderr is closed to it.
+
 # end_on_signal <exit code> -- leaves no check running behind.
 end_on_signal() {
   trap '' HUP INT TERM
-  if [ -n "$watch_pid" ]; then kill -TERM "$watch_pid" 2>/dev/null || :; fi
-  if [ -n "$check_pid" ]; then
-    stop_tree "$check_pid" > /dev/null 2>&1 &
-    wait 2>/dev/null || :
-  fi
+  {
+    if [ -n "$watch_pid" ]; then kill -KILL "$watch_pid" || :; fi
+    if [ -n "$check_pid" ]; then
+      stop_tree "$check_pid" > /dev/null &
+      wait || :
+    fi
+  } 2>/dev/null
   exit "$1"
 }
 
@@ -765,8 +772,10 @@ run_check() {
   wait "$check_pid" 2>/dev/null || check_rc=$?
   check_pid=""
   # Once the limit is reached, the watch still has to end what the check left.
-  if [ ! -e "$tmp_dir/stopped" ]; then kill -TERM "$watch_pid" 2>/dev/null || :; fi
-  wait "$watch_pid" 2>/dev/null || :
+  {
+    if [ ! -e "$tmp_dir/stopped" ]; then kill -KILL "$watch_pid" || :; fi
+    wait "$watch_pid" || :
+  } 2>/dev/null
   watch_pid=""
 }
 
