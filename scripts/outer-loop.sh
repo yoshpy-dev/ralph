@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # outer-loop.sh — count the mistakes that come back while ralph itself is
 # developed, and keep the proposals to move one into a check. No model takes
-# part: bash, awk, and jq only.
+# part (bash, awk, and jq only), except in compare, whose code is in
+# evals/compare.sh.
 #
 # This script is for the ralph repository and is not shipped to scaffolded
 # projects (scripts/check-sync.sh, scripts/check-template-purity.sh).
@@ -27,7 +28,8 @@
 # Notes, failures, and proposals can hold what a person said, so they are
 # written only to .harness/state/outer-loop/ (ignored by git) in the root of the
 # main worktree, whichever worktree this script is in: a task worktree is
-# removed after its PR.
+# removed after its PR. The results of compare go there too.
+#   comparisons/<id>/  result.json, and the files of `claude plugin eval`
 #   notes.jsonl      {"ts","id","kind","text"}
 #   failures.jsonl   {"ts","session","kind","line"}
 #   proposals.jsonl  what happened, in order; the state of a proposal follows
@@ -84,7 +86,8 @@ Usage:
       open.
       remove needs the --comparison of that passage, with the verdict
       no-difference, and is refused for a passage that matches
-      docs/outer-loop/protected-rules.tsv. The file is one JSON object:
+      docs/outer-loop/protected-rules.tsv. The file is the result.json of
+      compare, one JSON object, of which these fields are read:
         {"ts": "<UTC time>", "file": "<the file that has the passage>",
          "text": "<the passage>",
          "verdict": "difference|no-difference|worse|undecided",
@@ -100,6 +103,19 @@ Usage:
       Put a kind off: what occurred so far no longer counts.
   ./scripts/outer-loop.sh status <number>
       Exit 0 when the proposal is accepted, else 1. Run it before the change.
+
+  ./scripts/outer-loop.sh compare <material> [--approved-runs <n>] \
+      [--runs <n>] [--max-runs <n>] [--model <model>] [--judge-model <model>] \
+      [--max-cost-usd <usd>]
+      Have a model do the tasks of a material, such as evals/edge-case-rule,
+      with and without its passage, and compare the scores. This uses tokens of
+      your account: it starts only when --approved-runs is the number of runs
+      (cases x --runs x 2), and else prints that number. Ask the user first.
+      Defaults: --runs 3, --max-runs 18, --model opus, --judge-model sonnet,
+      --max-cost-usd 5. evals/compare.sh says what a material is.
+      The verdict goes by the mean scores: difference (the passage adds 0.3 or
+      more), worse (it takes 0.3 or more), no-difference, or undecided (a run
+      failed, or both are at 0.2 or less).
 USAGE
 }
 
@@ -579,9 +595,10 @@ append_proposal_line() {
   append_lines "$(state_dir)/proposals.jsonl" "$1"
 }
 
-# refuse_protected <passage> — stop when the passage matches a line of
-# PROTECTED_RULES, and also when that file cannot be read.
-refuse_protected() {
+# protected_by <passage> — print why the passage must not be removed, when it
+# matches a line of PROTECTED_RULES, else nothing. Stops when that file cannot be
+# read.
+protected_by() {
   local hits
   [ -r "$PROTECTED_RULES" ] || die "$PROTECTED_RULES cannot be read, so no removal can be proposed"
   # shellcheck disable=SC2016  # $text and $re are jq variables
@@ -593,8 +610,8 @@ refuse_protected() {
     | map(.[0] as $re | select($text | test($re; "i")))[]
     | "  防ぐ事故: \(.[1])。今ある仕組み: \(.[2])"' <"$PROTECTED_RULES")" ||
     die "$PROTECTED_RULES cannot be read, so no removal can be proposed"
-  [ -z "$hits" ] || die "重大な事故を防ぐ文章なので、削除の案にはできません。hook などの仕組みへ移す案(--stage hook)にしてください
-$hits"
+  [ -z "$hits" ] || printf '%s\n' \
+    "重大な事故を防ぐ文章なので、削除の案にはできません。hook などの仕組みへ移す案(--stage hook)にしてください" "$hits"
 }
 
 # comparison_of <file> <passage> — print the result of a comparison that allows
@@ -619,7 +636,7 @@ comparison_of() {
 
 cmd_propose() {
   local kind="" stage="" target="" change="" reason="" comparison="" compared=null
-  local name id earlier record
+  local name protected id earlier record
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --kind | --stage | --target | --change | --reason | --comparison) ;;
@@ -643,7 +660,8 @@ cmd_propose() {
   require_jq
   target="$(one_line "$target")"
   if [ "$stage" = remove ]; then
-    refuse_protected "$target"
+    protected="$(protected_by "$target")"
+    [ -z "$protected" ] || die "$protected"
     [ -n "$comparison" ] || die "remove needs --comparison (see --help)" 2
     compared="$(comparison_of "$comparison" "$target")"
   else
@@ -795,6 +813,11 @@ case "$command" in
   decline) decide declined "$@" ;;
   later) cmd_later "$@" ;;
   status) cmd_status "$@" ;;
+  compare)
+    # shellcheck source=../evals/compare.sh
+    . ./evals/compare.sh
+    cmd_compare "$@"
+    ;;
   -h | --help | help) usage ;;
   *) die "unknown command: '$command' (see --help)" 2 ;;
 esac

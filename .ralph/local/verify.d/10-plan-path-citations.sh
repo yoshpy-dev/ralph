@@ -10,8 +10,9 @@
 # the commits and in the working tree (not in untracked files). A line that was
 # there before does not count, nor does one that was rewritten in place and had
 # the path already; one that moved to another place does. Only a plan that
-# exists in docs/plans/ counts, so a made-up name in a test passes. Not read: the records of their time (docs/plans/, docs/reports/,
-# docs/insights/, docs/evidence/) and docs/tech-debt/README.md, whose links
+# exists in docs/plans/ counts, so a made-up name in a test passes. Not read:
+# the records of their time (docs/plans/, docs/reports/, docs/insights/,
+# docs/evidence/) and docs/tech-debt/README.md, whose links
 # scripts/archive-plan.sh rewrites.
 #
 # The base branch is $GITHUB_BASE_REF in CI and else what detect_base_branch of

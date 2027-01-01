@@ -20,7 +20,14 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 
 workdir="$(mktemp -d "${TMPDIR:-/tmp}/outer-loop-test.XXXXXX")"
 workdir="$(cd "$workdir" && pwd -P)"
-cleanup() { rm -rf "$workdir"; }
+# bash 3.2 leaves with 0 when set -u stops a script that has an EXIT trap.
+finished=no
+cleanup() {
+  local status=$?
+  rm -rf "$workdir"
+  [ "$finished" = yes ] || status=1
+  exit "$status"
+}
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
@@ -51,9 +58,10 @@ lacks() {
 # new_repo <name> — make a scratch repository and go into it; sets STATE.
 new_repo() {
   local repo="$workdir/$1 repo"
-  mkdir -p "$repo/scripts" "$repo/docs/reports" "$repo/docs/insights/events" "$repo/docs/outer-loop" \
+  mkdir -p "$repo/scripts" "$repo/docs/reports" "$repo/docs/insights/events" "$repo/docs/outer-loop" "$repo/evals" \
     "$repo/.claude/hooks/SessionStart.d" "$repo/$(dirname "$NOTICE_HOOK")" "$repo/$(dirname "$FAILURE_HOOK")"
   cp "$REPO_ROOT/scripts/outer-loop.sh" "$repo/scripts/"
+  cp "$REPO_ROOT/evals/compare.sh" "$repo/evals/"
   cp "$REPO_ROOT/docs/outer-loop/protected-rules.tsv" "$repo/docs/outer-loop/"
   cp "$REPO_ROOT/.claude/hooks/ralph-dispatch.sh" "$REPO_ROOT/.claude/hooks/lib_json.sh" "$repo/.claude/hooks/"
   cp "$REPO_ROOT/$NOTICE_HOOK" "$repo/$NOTICE_HOOK"
@@ -734,6 +742,211 @@ RC=0
 OUT="$(failure s3 'x' | ./.claude/hooks/ralph-dispatch.sh PostToolUseFailure 2>/dev/null)" || RC=$?
 is "without the script, the failure hook prints nothing and exits 0" "0:" "$RC:$OUT"
 
+echo "== Comparing a passage =="
+new_repo compare
+# The passage is broken over two lines in its file, as a rule can be.
+mkdir -p rules "$workdir/bin" "$workdir/t m p"
+printf '# Rules\n\n- Add at least one\n  edge case.\n- Never force push.\n' >rules/testing.md
+for name in one two; do
+  mkdir -p "evals/rule/cases/$name/graders"
+  printf -- '---\nmax_turns: 9\nallowed_tools: [Read, Write]\n---\nChange %s.go.\n' "$name" >"evals/rule/cases/$name/prompt.md"
+  printf -- '---\ntype: llm\nfocus: { source: file, path: %s_test.go }\n---\nPASS if it is good.\n' "$name" \
+    >"evals/rule/cases/$name/graders/rubric.md"
+done
+echo '{"file": "rules/testing.md", "text": "Add at least one edge case."}' >evals/rule/passage.json
+cp -R evals/rule "$workdir/material"
+
+# A claude that runs no model. It keeps its arguments and the plugin in $CALLS,
+# runs the hook once for each run "with", and writes a result with the scores in
+# $WITH and $WITHOUT after the jq filter $CHANGE.
+cat >"$workdir/bin/claude" <<'CLAUDE'
+#!/usr/bin/env bash
+set -euo pipefail
+plugin="$3"
+printf '%s\n' "$@" >"$CALLS/args"
+cp -R "$plugin" "$CALLS/plugin"
+value() { awk -v name="$1" 'found { print; exit } $0 == name { found = 1 }' "$CALLS/args"; }
+runs="$(value --runs)"
+names="$(cd "$plugin/evals" && printf '%s\n' *)"
+hook="$(jq -r '.hooks.SessionStart[0].hooks[0].command' "$plugin/hooks/hooks.json")"
+for ((i = ${GIVEN:-$(wc -l <<<"$names") * runs}; i > 0; i--)); do
+  CLAUDE_PLUGIN_ROOT="$plugin" sh -c "$hook" >"$CALLS/context"
+done
+[ "${RESULT:-}" != none ] || exit 1
+jq -n --argjson with "$WITH" --argjson without "$WITHOUT" --argjson runs "$runs" --arg names "$names" \
+  --arg model "$(value --model)" --arg judge "$(value --judge-model)" '
+  def arm($scores; $i): [$scores[$i * $runs:($i + 1) * $runs][]
+    | {score: ., error: null, skippedPaidGraders: false,
+       graders: [{passed: (. == 1), scored: true, judgeVotes: [. == 1, . == 1, . == 1]}]}];
+  ($names | split("\n")) as $names
+  | {partial: false, costUsd: 0.25, claudeVersion: "0.0.0",
+     suite: {modelOverride: $model, judgeModel: $judge, ablation: "with-without"},
+     cases: [range($names | length) as $i
+       | {name: $names[$i], graders: [{type: "llm", config: {focus: {source: "file", path: "x"}}}],
+          arms: {with: arm($with; $i), without: arm($without; $i)}}]}' |
+  jq "${CHANGE:-.}" >"$(value --output-dir)/aggregate-result.json"
+echo "progress of claude"
+exit "${EXIT:-0}"
+CLAUDE
+chmod +x "$workdir/bin/claude"
+export PATH="$workdir/bin:$PATH" WITH='[1,1,1,1,0,1]' WITHOUT='[1,1,0,1,1,1]' # the third run without fails
+# compare [<args>] — compare evals/rule; sets CALLS besides what run sets, and
+# RESULT_FILE when there is a result.
+compare() {
+  CALLS="$(mktemp -d "$workdir/calls.XXXXXX")"
+  export CALLS
+  TMPDIR="$workdir/t m p" run compare evals/rule "$@"
+  RESULT_FILE="$(sed -n 's/^結果: //p' <<<"$OUT")"
+}
+# not_started <label> <part of the message> — the last compare ran no model.
+not_started() {
+  is "$1" "1 not called" "$RC $([ -e "$CALLS/args" ] && echo called || echo "not called")"
+  has "  and says why" "$ERR" "$2"
+}
+
+compare
+not_started "nothing starts without an approval" "--approved-runs 12 を付けてください"
+has "the number of runs is shown" "$ERR" "走らせる回数: 12 回(試し方 2 × 3 回 × 有りと無し)、モデル opus"
+has "the number of votes is shown" "$ERR" "採点の呼び出し: 36 回(12 回 × 3 票)、モデル sonnet"
+has "the cost limit is shown" "$ERR" "費用の上限: 5 ドル"
+has "the passage is shown" "$ERR" "rules/testing.md「Add at least one edge case.」"
+compare --approved-runs 12 --runs 2
+not_started "nothing starts when another number was approved" "--approved-runs 8 を付けてください"
+compare --approved-runs 20 --runs 5
+not_started "nothing starts above the limit" "20 回になり、上限の 18 回を超える"
+compare --approved-runs 12 --max-runs 11
+not_started "the limit can be lowered" "上限の 11 回を超える"
+[ ! -e "$STATE" ] && ok "a comparison that did not start leaves nothing" || ng "a comparison that did not start leaves nothing"
+
+# broken <label> <file> <content> <part of the message> — a material with this
+# file does not start.
+broken() {
+  mkdir -p "$(dirname "evals/rule/$2")"
+  printf '%b' "$3" >"evals/rule/$2"
+  compare --approved-runs 12
+  not_started "$1" "$4"
+  rm -rf evals/rule
+  cp -R "$workdir/material" evals/rule
+}
+RUBRIC=cases/one/graders/rubric.md
+for focus in 'focus: trace' 'focus: last_message' 'focus: files' 'focus:\n  source: trace' 'focus: "trace"' \
+  'focus: { source: file, path: x } # trace' 'focus: { source: file, path: /etc/hosts }' \
+  'focus: { source: file, path: x }\nfocus: trace' 'weight: 2' 'focus: { source: file, path: x }\narm: with-only'; do
+  broken "a rubric with '$focus'" "$RUBRIC" "---\ntype: llm\n$focus\n---\nPASS\n" "採点する側には、書かれたファイルだけを見せます"
+done
+broken "a judge that reads a transcript" "$RUBRIC" '---\ntype: baseline\nfocus: { source: file, path: x }\n---\nPASS\n' "採点する側には"
+broken "a rubric with no focus" "$RUBRIC" '---\ntype: llm\n---\nPASS\n' "採点する側には"
+broken "a rubric with no fields" "$RUBRIC" 'PASS\n' "採点する側には"
+broken "a second rubric" cases/one/graders/second.md 'PASS\n' "採点の基準は 1 つだけ"
+for line in 'allowed_tools: [Bash]' 'allowed_tools: [Read, WebFetch]' 'allowed_tools:\n  - Bash' 'allowed_tools: ["Bash"]' \
+  'runs: 50' 'model: opus' 'plugins: ["../.."]' 'append_system_prompt: x' 'env: {EVAL_X: 1}'; do
+  broken "a task with '$line'" cases/one/prompt.md "---\nmax_turns: 9\n$line\n---\nChange it.\n" "使えない行があります"
+done
+broken "a task with no fields" cases/one/prompt.md 'Change it.\n' "--- で囲んだ欄がありません"
+broken "a case with no task" cases/three/graders/rubric.md 'PASS\n' "prompt.md がありません"
+for file in cases/one/case.yaml cases/mocks/server/tool.md cases/one/setup.sh cases/stray.md; do
+  broken "a material with $file" "$file" 'x\n' "使えないファイルがあります"
+done
+broken "a passage that is not JSON" passage.json 'x\n' "passage.json が"
+broken "a passage with no file" passage.json '{"text": "Add at least one edge case."}\n' "passage.json が"
+broken "a passage that its file no longer has" passage.json '{"file": "rules/testing.md", "text": "Add two edge cases."}\n' "今の rules/testing.md にありません"
+mv evals/rule/cases cases
+compare --approved-runs 12
+not_started "a material with no case" "evals/rule/cases がありません"
+mv cases evals/rule/cases
+[ ! -e "$STATE" ] && ok "none of these leaves anything" || ng "none of these leaves anything"
+
+compare --approved-runs 12
+is "an approved comparison runs" 0 "$RC"
+has "its verdict is shown" "$OUT" "判定: 差なし(no-difference)"
+has "the means are shown" "$OUT" "点の平均: 有り 0.83(6 回)、無し 0.83(6 回)"
+has "the score of each run is shown" "$OUT" "  two  有り 1 0 1  無し 1 1 1"
+has "the cost is shown" "$OUT" "費用: 0.25 ドル(走らせたモデル opus、採点 sonnet)"
+lacks "the progress of claude is not in the result" "$OUT" "progress of claude"
+is "the options of claude are all given" "plugin eval PLUGIN --ablation with-without --runs 3 --model opus --judge-model sonnet --max-cost-usd 5 --no-publish --trust-plugin --allow-tools Write Edit --disallow-tools Agent Skill --concurrency 3 --threshold 0 --output-dir DIR" \
+  "$(sed -e '3s/.*/PLUGIN/' -e '$s/.*/DIR/' "$CALLS/args" | tr '\n' ' ' | sed 's/ $//')"
+is "the hook gives the passage under the name of its file" \
+  $'SessionStart Contents of rules/testing.md (project instructions):\n\nAdd at least one edge case.' \
+  "$(jq -r '.hookSpecificOutput | "\(.hookEventName) \(.additionalContext)"' "$CALLS/context")"
+is "the cases are copied as they are" "" "$(diff -r evals/rule/cases "$CALLS/plugin/evals")"
+is "the plugin is removed" "" "$(ls "$workdir/t m p")"
+is "the result is in the records" "$STATE/comparisons aggregate-result.json result.json" \
+  "$(dirname "$(dirname "$RESULT_FILE")") $(cd "$(dirname "$RESULT_FILE")" && printf '%s ' * | sed 's/ $//')"
+is "the result has the scores in the order of the cases" '[[1,1,1,1,0,1],[1,1,0,1,1,1]]' "$(jq -c '[.with, .without]' "$RESULT_FILE")"
+run propose --kind test-gap --stage remove --target "Add at least one edge case." --change 'remove it' \
+  --reason 'no difference' --comparison "$RESULT_FILE"
+is "propose takes the result of no difference" 0 "$RC"
+compare --approved-runs 8 --runs 2 --model haiku --judge-model haiku --max-cost-usd 0.5
+is "the models, the runs, and the limit can be changed" "--runs 2 --model haiku --judge-model haiku --max-cost-usd 0.5" \
+  "$(tr '\n' ' ' <"$CALLS/args" | grep -o -- '--runs.*--max-cost-usd [^ ]*')"
+
+# verdict <want> <passed with> <passed without> — of ten runs each.
+verdict() {
+  local passed='[range(10) | if . < $n then 1 else 0 end]'
+  WITH="$(jq -nc --argjson n "$2" "$passed")" WITHOUT="$(jq -nc --argjson n "$3" "$passed")" \
+    compare --approved-runs 20 --max-runs 20 --runs 5
+  is "$2 of 10 with and $3 of 10 without: $1" "$1" "$(jq -r .verdict "$RESULT_FILE")"
+}
+verdict difference 7 4
+verdict difference 10 0
+verdict no-difference 6 4
+verdict no-difference 4 6
+verdict worse 4 7
+verdict undecided 2 2
+verdict undecided 0 0
+verdict no-difference 3 2
+verdict difference 5 2
+verdict no-difference 10 10
+has "an undecided comparison says why" "$(WITH='[0,0,0,0,0,0]' WITHOUT='[0,0,0,0,0,0]' compare --approved-runs 12; echo "$OUT")" \
+  "  理由: 有りも無しも 0.2 以下で、試し方が難しすぎる"
+
+# undecided <label> <filter> <part of the reason> — a result changed like this
+# decides nothing, though its scores show no difference.
+undecided() {
+  CHANGE="$2" compare --approved-runs 12
+  is "undecided: $1" "0 undecided" "$RC $(jq -r .verdict "$RESULT_FILE")"
+  has "  and says why" "$OUT" "  理由: $3"
+}
+undecided "the cost limit was hit" '.partial = true | .partialReason = "cost_ceiling"' "途中で打ち切られた(cost_ceiling)"
+undecided "a run ended in an error" '.cases[0].arms.with[1].error = "timed out after 300s"' "one に、終わらなかったか採点できなかった回がある(timed out after 300s)"
+undecided "a run without the passage ended in an error" '.cases[1].arms.without[2].error = "x"' "two に、終わらなかったか"
+undecided "a run was stopped" '.cases[0].arms.with[0].aborted = {reason: "x"}' "one に、終わらなかったか"
+undecided "a run was not judged" '.cases[0].arms.with[0].skippedPaidGraders = true' "one に、終わらなかったか"
+undecided "a run has no verdict of the judge" '.cases[0].arms.with[0].graders = []' "one に、終わらなかったか"
+undecided "a verdict did not count" '.cases[0].arms.without[0].graders[0].scored = false' "one に、終わらなかったか"
+undecided "the judge failed" \
+  '.cases[0].arms.with[0].graders[0] |= (del(.judgeVotes) | .passed = false | .explanation = "grader threw: overloaded")' \
+  "one に、終わらなかったか採点できなかった回がある(grader threw: overloaded)"
+undecided "a vote is missing" 'del(.cases[0].arms.with[0].graders[0].judgeVotes[2])' "one に、終わらなかったか"
+CHANGE='.cases[0].arms.without[2].graders[0] |= (del(.judgeVotes) | .explanation = "grader threw: case \"one\" grader focus file \"x\": path \"x\" does not exist")' \
+  compare --approved-runs 12
+is "a run that wrote no file counts as failed by the judge" "no-difference" "$(jq -r .verdict "$RESULT_FILE")"
+undecided "a run is missing" 'del(.cases[1].arms.without[0])' "two の回数が、頼んだ 3 回ずつと違う(有り 3、無し 2)"
+undecided "one arm is missing" 'del(.cases[1].arms.without)' "two の回数が"
+undecided "a case is missing" 'del(.cases[1])' "走った試し方が、頼んだものと違う"
+undecided "another model ran" '.suite.modelOverride = "haiku"' "走ったモデルか比べ方が"
+undecided "another model judged" '.suite.judgeModel = "haiku"' "走ったモデルか比べ方が"
+undecided "the judge saw the trace" '.cases[0].graders[0].config.focus = "trace"' "one の採点が、書かれたファイルだけを見るものになっていない"
+undecided "the judge saw the reply" 'del(.cases[0].graders[0].config.focus)' "one の採点が"
+run propose --kind test-gap --stage remove --target "Add at least one edge case." --change x --reason x --comparison "$RESULT_FILE"
+is "propose refuses an undecided result" 1 "$RC"
+GIVEN=0 undecided "the passage was not given" . "文章を渡した回数が、有りの回数と違う(0 回)"
+GIVEN=12 undecided "the passage was given to both" . "文章を渡した回数が、有りの回数と違う(12 回)"
+EXIT=1 undecided "claude failed" . "claude plugin eval が終了コード 1 で終わった"
+RESULT=none compare --approved-runs 12
+is "no result at all is a failure" 1 "$RC"
+has "  and says so" "$ERR" "claude plugin eval の結果が読めません(終了コード 1)"
+is "the plugin is removed then, too" "" "$(ls "$workdir/t m p")"
+
+echo '{"file": "rules/testing.md", "text": "Never force push."}' >evals/rule/passage.json
+compare
+has "a passage that prevents an accident is named before the runs" "$ERR" "重大な事故を防ぐ文章なので、削除の案にはできません"
+compare --approved-runs 12
+has "no difference does not make it one to remove" "$OUT" "hook などの仕組みへ移す案(--stage hook)にしてください"
+has "  and the accident is named" "$OUT" "防ぐ事故: force push"
+run propose --kind test-gap --stage remove --target "Never force push." --change x --reason x --comparison "$RESULT_FILE"
+is "propose refuses it with that result" 1 "$RC"
+
 echo "== The check of the plan paths =="
 # A repository with an archived plan that a file on main cites, and a branch
 # with a plan of its own. Their names are made up.
@@ -887,7 +1100,9 @@ has "and the reason is shown" "$ERR" "ralph.local.toml: a mistake"
 echo "== Wrong arguments =="
 new_repo arguments
 for args in '' 'nope' 'list --nope' 'notice x' 'record-failure x' 'history' 'propose' 'proposals x' \
-  'accept' 'accept x' 'decline x y z' 'later' 'later x y' 'status' 'status x y'; do
+  'accept' 'accept x' 'decline x y z' 'later' 'later x y' 'status' 'status x y' \
+  'compare' 'compare x y' 'compare --nope' 'compare x --runs' 'compare x --runs 0' 'compare x --max-runs many' \
+  'compare x --approved-runs -1' 'compare x --model --runs' 'compare x --max-cost-usd free'; do
   # shellcheck disable=SC2086  # the words are separate arguments
   run $args </dev/null
   is "'$args' exits 2" "2:" "$RC:$OUT"
@@ -903,15 +1118,19 @@ for file in scripts/outer-loop.sh "$NOTICE_HOOK" "$FAILURE_HOOK" "$PLAN_PATH_CHE
   [ -x "$file" ] && ok "$file is executable" || ng "$file is executable"
 done
 if command -v shellcheck >/dev/null 2>&1; then
-  # scripts/verify.local.sh does not read .ralph/local/.
-  if OUT="$(shellcheck --severity=warning "$NOTICE_HOOK" "$FAILURE_HOOK" "$PLAN_PATH_CHECK" 2>&1)"; then
-    ok "shellcheck passes for the drop-ins"
+  # scripts/verify.local.sh reads neither .ralph/local/ nor evals/.
+  if OUT="$(shellcheck --severity=warning "$NOTICE_HOOK" "$FAILURE_HOOK" "$PLAN_PATH_CHECK" evals/compare.sh 2>&1)"; then
+    ok "shellcheck passes for the drop-ins and compare.sh"
   else
-    ng "shellcheck passes for the drop-ins" "$OUT"
+    ng "shellcheck passes for the drop-ins and compare.sh" "$OUT"
   fi
 else
-  echo "  SKIP  shellcheck is not installed: the drop-ins are not linted"
+  echo "  SKIP  shellcheck is not installed: the drop-ins and compare.sh are not linted"
 fi
+run compare evals/edge-case-rule
+is "the material of edge-case-rule can be compared" 1 "$RC"
+has "  with 18 runs" "$ERR" "--approved-runs 18 を付けてください"
 
+finished=yes
 printf '\n  PASS: %d\n  FAIL: %d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
