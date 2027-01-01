@@ -307,6 +307,10 @@ need npm "install Node.js"
 
 # Start what users get, a build when there is one. It listens on 127.0.0.1 and
 # $port, and keeps its data below $tmp.
+# npm runs with the user's own HOME and XDG_*: without them, an npm that is a
+# shim, such as that of mise, may not find the program behind it. So use the
+# settings of the app, such as DATA_DIR here, to put every place where it keeps
+# files below $tmp.
 start_app() { HOST=127.0.0.1 PORT="$port" DATA_DIR="$tmp/data" npm start; }
 serve start_app /
 
