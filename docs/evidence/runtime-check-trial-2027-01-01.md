@@ -199,7 +199,7 @@ proved: .ralph/local/test.d/runtime-check-web.sh fails when search-items is brok
 
 1つ目はRの節のテストに、2つ目はGoのテスト`TestTemplates_ShebangMeansExecutable`に足しました。どちらも、直す前の見本では落ちます。
 
-D1とD2も、直した版からビルドしたralphで走らせ直しました。結果は7巡目の表と同じです。どちらも16ファイルが入り、中身は直した`templates/base/`とすべて同じで、D2の`.ralph/local/`は前後で同じでした。
+D1とD2も、直した版からビルドしたralphで走らせ直しました。結果は7巡目の表と同じです。どちらも16ファイルが入り、中身は直した`templates/base/`とすべて同じで、D2の`.ralph/local/`は前後で同じでした。そのあと、`server.sh`の`start_app`のコメントに4行を足しました(`docs: say that the server sample keeps the user's home`)。コメントだけの変更なので、D1とD2は走らせ直していません。
 
 ### 答えの記録を文書と数えるようにしたこと
 
@@ -367,7 +367,7 @@ Codexは最初のコマンドで`.agents/skills/runtime-check/SKILL.md`を読み
 - 見本の理由の選び方は、`Error`か`Exception`の付く行しか知らない。起動中に致命的でない`Error: ...`を出したあと、Goの`panic:`のような別の形で落ちると、前の行を理由にする。下の`app.log |`の行に、ログの最後の20行が出る
 - Playwrightで一覧どうしを比べる確認が失敗すると、理由の行に期待した一覧だけが出て、実際の一覧が出ない。その下に出るログの最後の20行にも入らず、証拠のディレクトリのログを開くと分かる(「T2でできたもの」)。CIでは証拠のディレクトリが手元に残らないので、出力だけでは何が出たか分からない
 - `npm`と`vite`は、共用キャッシュ`node-compile-cache`を`TMPDIR`に残す。見本の`npm start`でも、5巡目と7巡目のT2の成果物でも残る(「3巡目のT2のあとで直したこと」)
-- 見本の`server.sh`は、HOMEも`XDG_*`も移さずに`npm start`を打つ。アプリがそこに書くと、利用者のファイルに届く。移していないのは、`npm`がmiseの中継のプログラムだと、本物の`npm`を見つけられずに止まるためである。mise 2026.10.3では、`XDG_*`だけを移しても、`XDG_*`を設定せずにHOMEだけを移しても止まった。見本の先頭のコメントには、HOMEだけでは足りないことを書いた
+- 見本の`server.sh`は、HOMEも`XDG_*`も移さずに`npm start`を打つ。アプリがそこに書くと、利用者のファイルに届く。移していないのは、`npm`がmiseの中継のプログラムだと、本物の`npm`を見つけられずに止まるためである。mise 2026.10.3では、`XDG_*`だけを移しても、`XDG_*`を設定せずにHOMEだけを移しても止まった。見本の先頭のコメントにはHOMEだけでは足りないことを、`start_app`のコメントには移していない理由と、アプリの設定で置き場所を変えることを書いた
 - `ralph init`が設定の質問の途中でSIGTERMを受けると、途中の答えのままファイルを書く。今回の範囲の外なので、PRにfollow-upとして書く
 
 ## 試し方の補足
