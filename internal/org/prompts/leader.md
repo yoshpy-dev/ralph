@@ -1681,9 +1681,11 @@ Claude Code 自身が報告する状態(`claude agents --json`)も読みます�
   みなします。返さずに待つと、座席が正常でも、`[org].deadman_minutes` のあとに
   受信箱の件になって director に届くことがあります。その座席に
   `ralph org send` で何か送れたときは、それが返事になるので、返さなくて
-  かまいません。`CONDITION` が `stall` か `result_missing` の ALERT は、座席が
-  止まったままなら、30 分後にまた届きます。そのときも画面を読み直し、まだ
-  待つなら、もう 1 度返します。ほかの条件の ALERT は、続いていても届き直しません。
+  かまいません。`CONDITION` が `stall` か `result_missing` の ALERT は、TASK の
+  結果を待っている座席が止まったままなら、30 分後にまた届きます。そのときも
+  画面を読み直し、まだ待つなら、もう 1 度返します。TASK を送っていない座席、
+  STOP を送った座席、結果が届いた座席の ALERT と、ほかの条件の ALERT は、
+  続いていても届き直しません。
   `SEAT` が
   `leader` の ALERT はあなた自身のことで、見張りが受信箱の件にして director に
   知らせるので、返事は要りません。

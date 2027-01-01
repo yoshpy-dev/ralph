@@ -1253,7 +1253,8 @@ type watchOrgCycle struct {
 	// usage limit this cycle, in the order they were evaluated
 	// (evaluateSeatStall and leaderStall add the entry of usageLimitedSeat);
 	// evaluateCycle raises the org's usage_limited condition from it after
-	// the last seat (plan 2026-11-13-watch-usage-limited, D1).
+	// the last seat (plan 2026-11-13-watch-usage-limited, D1). The leader, the
+	// last one evaluated, waits for none of them (leaderAwaitsResult).
 	usageLimited []watchUsageLimitedSeat
 	// answered holds the seats other than the leader whose herdr agent get
 	// answered this cycle, with their snapshots, in the order they were
@@ -1433,7 +1434,10 @@ func (w *watchRun) evaluateSeat(status *watchStatusFile, orgID string, s SeatSta
 // holds the stall in no later cycle either, even after the seat works and
 // waits again: its clock does not run again (resultMissingNo). A stall that
 // stays up is raised again 30 minutes after its last ALERT has ended
-// (stallRepeatDue), as raiseResultMissing raises a result_missing again.
+// (stallRepeatDue), as raiseResultMissing raises a result_missing again, but
+// not for a seat the leader waits for nothing from (seatTaskIsOver): the
+// repeat makes up for a leader whose own stall is not raised while it waits
+// for the seat (plan 2027-01-01-watch-stall, D3).
 func (w *watchRun) evaluateSeatStall(status *watchStatusFile, orgID string, s SeatStatus, snap *watchSeatSnapshot, agentGetOut string, now time.Time, events []ManifestEvent, cycle *watchOrgCycle) {
 	// (c) heartbeat stall: last manifest event time AND herdr raw probe
 	// text both unchanged since the previous cycle. lastEventTS (self-
@@ -1486,7 +1490,7 @@ func (w *watchRun) evaluateSeatStall(status *watchStatusFile, orgID string, s Se
 		stalled = false
 	}
 	w.raiseResultMissing(status, orgID, s.SeatID, snap, found, now)
-	if stalled && w.stallRepeatDue(status, orgID, s.SeatID, now) {
+	if stalled && w.stallRepeatDue(status, orgID, s.SeatID, now) && !w.seatTaskIsOver(cycle, orgID, s.SeatID, snap, events) {
 		// Without its record the stall is a new rise for raiseOrClear.
 		delete(status.Conditions, conditionKey(orgID, s.SeatID, condStall))
 	}

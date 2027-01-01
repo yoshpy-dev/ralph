@@ -1967,11 +1967,13 @@ func TestOrgWatch_HelpDescribesAlertRecurrencesLeaderStallAndReservedScope(t *te
 
 // The help of watch says how the leader's stall is decided, the three causes
 // of its CAUSE header in the order the watch looks for them, with
-// leader_turn_minutes for a turn and the codex leader's exception; that the
-// state its resolved item was closed in brings no new item for 30 minutes and
-// one after that; that another seat's stall or result_missing that stays up is
-// sent to the leader again after 30 minutes; and that a line the leader sends
-// to watchdog answers an ALERT (plan 2027-01-01-watch-stall, AC13).
+// leader_turn_minutes for a turn and the codex leader's exception, and that a
+// seat stopped on a usage limit is not waited for; that the state its resolved
+// item was closed in brings no new item for 30 minutes and one after that;
+// that another seat's stall or result_missing that stays up is sent to the
+// leader again after 30 minutes, unless the leader waits for nothing from the
+// seat; and that a line the leader sends to watchdog answers an ALERT (plan
+// 2027-01-01-watch-stall, AC13, D3, and D5).
 func TestOrgWatch_HelpDescribesTheLeaderStallCausesAndTheRepeat(t *testing.T) {
 	stdout, _, err := runOrgCmdStreams(t, "watch", "--help")
 	if err != nil {
@@ -1985,11 +1987,14 @@ func TestOrgWatch_HelpDescribesTheLeaderStallCausesAndTheRepeat(t *testing.T) {
 		"A codex leader gets no long_turn while the result of a TASK is still to come; after that its minutes count from " +
 			"the later of the start of the turn and the last line a seat sent it",
 		"idle, its turn ended: once nothing has moved for [org.watchdog].stall_minutes, and none while",
-		"or while the result of a TASK is still to come",
+		"or while the result of a TASK is still to come. " +
+			"Neither the long_turn of a codex leader nor the idle of any leader is held back for the result of a seat stopped on a usage limit",
 		"Once the item of the leader's stall is resolved, the same state brings no new one for 30 minutes, " +
 			"and a new one after that even if the stall never cleared",
 		"A heartbeat-stall or a result_missing of another seat that stays up is sent to the leader again " +
 			"30 minutes after its last ALERT or after the item of that ALERT was resolved, whichever is later",
+		"A seat the leader waits for nothing from gets its first ALERT only: one with no TASK since it started, " +
+			"with a STOP after its last TASK, or whose last TASK's RESULT or REVIEW came",
 		"A line the leader sends to watchdog over agmsg after the ALERT of a seat counts as its response",
 	} {
 		i := strings.Index(help[at:], want)

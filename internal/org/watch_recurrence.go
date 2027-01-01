@@ -273,7 +273,8 @@ func (w *watchRun) foldIntoPendingAlert(status *watchStatusFile, orgID, seatID, 
 // after the leader answered its ALERT or the item of it was resolved. For the
 // leader's stall it is also how long the state that item was closed in is not
 // raised again when the stall clears and rises (leaderStallAsClosed).
-// Liveness, scope_change, and usage_limited are not repeated.
+// Liveness, scope_change, and usage_limited are not repeated, nor is the stall
+// of a seat the leader waits for nothing from (seatTaskIsOver).
 const watchRepeatAfter = 30 * time.Minute
 
 // repeatWaitOver reports whether watchRepeatAfter has passed at now since ts.

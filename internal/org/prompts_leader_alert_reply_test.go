@@ -16,7 +16,8 @@ const leaderAlertReplyBulletMarker = "- 座席についての見張りの ALERT(
 // leader can run inside a turn. The command goes from the leader to the
 // identity the watch reads its answers from (leaderWroteToWatchdogSince), so
 // the ALERT does not become an inbox item. Only a stall or a result_missing
-// comes again (watchRepeatAfter), and the leader answers it the same way.
+// of a seat whose result is awaited comes again (watchRepeatAfter,
+// seatTaskIsOver), and the leader answers it the same way.
 //
 // If this test fails after a deliberate change to the bullet, put the new
 // words, short and verbatim, in their place in the list; otherwise restore
@@ -39,9 +40,9 @@ func TestRenderRolePrompt_Leader_AnswersTheAlertOfASeat(t *testing.T) {
 		"`bash " + seatSendScripts + "/send.sh ralph-org-a " + LeaderIdentity + " " + watchdogIdentity + " '<座席> の画面を読んだ。待つ'`",
 		"ALERT の時刻よりあとの行があれば、中身によらずあなたの返事とみなします",
 		"`[org].deadman_minutes` のあとに受信箱の件になって director に届くことがあります",
-		"`CONDITION` が `stall` か `result_missing` の ALERT は、座席が止まったままなら、30 分後にまた届きます",
+		"`CONDITION` が `stall` か `result_missing` の ALERT は、TASK の結果を待っている座席が止まったままなら、30 分後にまた届きます",
 		"まだ待つなら、もう 1 度返します",
-		"ほかの条件の ALERT は、続いていても届き直しません",
+		"TASK を送っていない座席、STOP を送った座席、結果が届いた座席の ALERT と、ほかの条件の ALERT は、続いていても届き直しません",
 	})
 	if strings.Contains(item, "{{") {
 		t.Errorf("the bullet on the ALERT about a seat leaves a placeholder unrendered:\n%s", item)

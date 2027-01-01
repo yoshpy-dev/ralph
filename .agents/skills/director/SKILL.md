@@ -1300,7 +1300,8 @@ open の件が何件かあるときは、QUESTION・BLOCKED → RESULT → ALERT
      立ったままの stall と `result_missing` は、resolve から 30 分たつと出し
      直される。leader の stall は新しい件になり、それまでの 30 分は、閉じたとき
      と同じ様子ならまた立っても件にならない。ほかの座席のものは ALERT が leader
-     に届き、leader が動かなければ件になる。
+     に届き、leader が動かなければ件になる(leader が結果を待っていない座席
+     では出し直されない)。
      `SEAT` が leader で `CONDITION` が stall の件は、見出しの `CAUSE` が理由を
      言うので、leader の画面を読んでから、理由ごとに決める(`CAUSE` のない件は
      前の版の見張りが書いたもの)。`long_turn` は、1 つの手番が
@@ -1309,9 +1310,11 @@ open の件が何件かあるときは、QUESTION・BLOCKED → RESULT → ALERT
      (手番の途中の leader には DECISION が届かない)。手番がまだ続いていれば
      30 分後に新しい件が来るので、そのときも同じように読む。画面が進んで
      いなければ人に送る。`idle` は、手番を終えたのに、TASK の結果も上げた件の
-     返事も待っていないことで(見張りが座席の履歴を読めなかったときは、待って
-     いてもこの理由になる)、画面の最後の文を読み、leader に知らせるか人に
-     送る。`stopped_on_error` は、画面が API エラーで止まっていることで、下の
+     返事も待っていないことで(見張りが座席の履歴を読めなかったときと、結果を
+     送る座席が利用上限で止まっているときは、待っていてもこの理由になる)、
+     画面の最後の文を読み、leader に知らせるか人に送る。利用上限で止まった
+     座席があれば `usage_limited` の件も並んで出るので、2 つを合わせて 1 つの
+     問題として読む。`stopped_on_error` は、画面が API エラーで止まっていることで、下の
      API エラーで止まった座席と同じに扱う。
      `ralph status`、`ralph org read --org-id <org> --seat leader`、
      `ralph org report --org-id <org> --out .harness/state/org-reports` で

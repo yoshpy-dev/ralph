@@ -276,19 +276,30 @@ changes), and while the result of a `TASK` is still to come: a seat whose
 after it and no `RESULT` or `REVIEW` of it in the seat's agmsg history, and
 does not itself wait for the leader's answer to a `QUESTION` or `BLOCKED`. A
 history that cannot be read, or that does not reach back to the `TASK`, does
-not count as waiting. A `long_turn` does not say that the leader stopped. A
+not count as waiting, and neither does the result of a seat whose screen shows
+a usage limit in that cycle: that seat gets no stall and no `result_missing`,
+and the org's `usage_limited` is not raised again while the same seats stay
+stopped, so a leader held back for it would leave the org silent once that item
+is closed. Such an org gets the leader's stall beside its `usage_limited` item.
+A `long_turn` does not say that the leader stopped. A
 claude leader gets it even while the result of a `TASK` is still to come. A
 codex leader waits for a seat inside its turn, so it gets none while a result
-is still to come, and after that the minutes count from the later of the start
-of the turn and the last line a seat sent it (from the start of the turn when
-the history cannot be read).
+is still to come (by the same rule), and after that the minutes count from the
+later of the start of the turn and the last line a seat sent it (from the start
+of the turn when the history cannot be read).
 
 A stall or a `result_missing` that stays up does not stay silent. 30 minutes
 after the later of its last `ALERT` and the resolve of that `ALERT`'s item,
 the watch raises it again: a new `ALERT` to the leader for another seat (and
 an item when the leader does not act on it), a new item for the leader. It
 does not do so while the `ALERT` waits for the leader or its item is open or
-acked. For the leader's stall those 30 minutes also hold when the stall
+acked. Another seat's is raised again because the leader gets no stall while it
+waits for that seat's result, so a seat the leader waits for nothing from gets
+its first `ALERT` only: one with no `TASK` in its current life, with a `STOP`
+after its last `TASK`, or whose last `TASK` has its `RESULT` or `REVIEW` in the
+seat's agmsg history. When the watch cannot tell (the history cannot be read or
+does not reach back, or the ledger's text of the `TASK` was cut before its
+TASK_ID), it raises it again. For the leader's stall those 30 minutes also hold when the stall
 clears and rises again in the state its item was closed in: the same `CAUSE`,
 and since the resolve no event of the leader in the ledger, no message sent in
 the org, no line from a seat to the leader, and, for `stopped_on_error`, no
@@ -304,7 +315,15 @@ the note of the `recurred` event names it (`CAUSE: <cause>`). Liveness,
 With `[org].deadman_minutes` below 1 a seat's `ALERT` never becomes an item,
 and it is not sent again while it waits for the leader. When a leader whose
 stall is held back for the result of a `TASK` and the seat with that `TASK`
-both stop, no item then reaches anyone.
+both stop, no item then reaches anyone. Three more cases bring no stall of the
+leader: a seat that keeps moving at intervals shorter than `stall_minutes`
+without sending its `RESULT` (nothing is raised for the seat either); a leader
+herdr reports `working` whose screen shows a choice or an ended turn, while its
+`herdr agent get` reply keeps changing; and a codex leader that an API error
+other than a usage limit stopped, while the result of a `TASK` is still to
+come. Its screen is not read as `stopped_on_error`, so it is judged as `idle`
+or `long_turn`, which wait for that result (the seat's `result_missing` comes
+first).
 
 `usage_limited` is a condition of a whole org, not of one seat. When a seat
 whose stall the watch would raise shows on its screen a usage limit

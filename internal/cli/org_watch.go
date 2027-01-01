@@ -107,12 +107,17 @@ func newOrgWatchCmd(orgID, stateDir, configPath *string) *cobra.Command {
 			"a seat sent it. idle, its turn ended: once nothing has moved for\n" +
 			"[org.watchdog].stall_minutes, and none while its org has an unresolved\n" +
 			"QUESTION, BLOCKED, or RESULT item, while another seat of the org is\n" +
-			"working, or while the result of a TASK is still to come.\n" +
+			"working, or while the result of a TASK is still to come. Neither the\n" +
+			"long_turn of a codex leader nor the idle of any leader is held back for\n" +
+			"the result of a seat stopped on a usage limit.\n" +
 			"Once the item of the leader's stall is resolved, the same state brings\n" +
 			"no new one for 30 minutes, and a new one after that even if the stall\n" +
 			"never cleared. A heartbeat-stall or a result_missing of another seat\n" +
 			"that stays up is sent to the leader again 30 minutes after its last\n" +
 			"ALERT or after the item of that ALERT was resolved, whichever is later.\n" +
+			"A seat the leader waits for nothing from gets its first ALERT only: one\n" +
+			"with no TASK since it started, with a STOP after its last TASK, or whose\n" +
+			"last TASK's RESULT or REVIEW came.\n" +
 			"A line the leader sends to watchdog over agmsg after the ALERT of a seat\n" +
 			"counts as its response. In an org with a reservation,\n" +
 			"worktree-scope-change fires only for paths outside the reservation, the\n" +

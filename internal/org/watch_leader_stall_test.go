@@ -447,7 +447,8 @@ func TestWatch_LeaderStall_AnIdleLeaderIsRaisedStallMinutesAfterItLastMoved(t *t
 				t.Fatalf("the leader's stall ALERTs %q; want [%s]", got, tc.want)
 			}
 			const text = "the leader is in no turn; for 16 minutes the watch has seen no change in it and no message from a seat to it, " +
-				"and it found nothing the leader waits for (a seat that is working, the result of a TASK, or an inbox item the leader raised)"
+				"and it found nothing the leader waits for (a seat that is working, the result of a TASK, or an inbox item the leader raised; " +
+				"a seat stopped on a usage limit does not count)"
 			if got := f.leaderStalls(t)[0].Body; got != text+tc.note {
 				t.Errorf("ALERT text %q; want %q", got, text+tc.note)
 			}

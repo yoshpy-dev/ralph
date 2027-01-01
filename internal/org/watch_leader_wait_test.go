@@ -420,6 +420,104 @@ func TestWatch_LeaderStall_WhatDoesNotShowThatTheLeaderWaitsRaisesIt(t *testing.
 	}
 }
 
+// limitSeat makes seat stand still from now on with a usage limit on its
+// screen; the watch reads it so once stall_minutes have passed since its TASK.
+func (f *leaderWaitFixture) limitSeat(t *testing.T, seat string) {
+	t.Helper()
+	f.reply(seat, watchAgentReply("done", 0))
+	f.screen(t, seat, "claude-session-limit.txt")
+}
+
+// AC5 and D5: the result of a seat stopped on a usage limit is not awaited,
+// for an idle leader and for a codex leader in a turn alike. Another seat with
+// a TASK of its own still is.
+func TestWatch_LeaderStall_AUsageLimitedSeatIsNotAwaited(t *testing.T) {
+	for _, tc := range []struct {
+		name, driver, screen, reply string
+		reviewerTask                bool
+		want                        []string
+	}{
+		{name: "an idle leader", driver: "claude", screen: leaderIdleScreen, reply: turnReply("done", 49, 0), want: []string{"17 idle"}},
+		{name: "a codex leader in a turn", driver: "codex", screen: codexWorkingScreen, reply: turnReply("working", 48, 0), want: []string{"31 long_turn"}},
+		{name: "an idle leader, and the reviewer has a TASK", driver: "claude", screen: leaderIdleScreen, reply: turnReply("done", 49, 0), reviewerTask: true},
+		{name: "a codex leader in a turn, and the reviewer has a TASK", driver: "codex", screen: codexWorkingScreen, reply: turnReply("working", 48, 0), reviewerTask: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newLeaderWaitFixture(t, tc.driver, tc.screen)
+			f.limitSeat(t, "implementer")
+			got := f.stalls(t, 60, tc.reply, map[int]func(){1: func() {
+				f.send(t, 1, "implementer", taskText("t1"))
+				if tc.reviewerTask {
+					f.send(t, 1, "reviewer", taskText("r1"))
+				}
+			}})
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("the leader's stall ALERTs %q; want %q", got, tc.want)
+			}
+			if items := f.usageLimitedItems(t); len(items) != 1 {
+				t.Errorf("usage_limited items %+v; want the one of the implementer", items)
+			}
+		})
+	}
+}
+
+// AC5: an org whose seat stays stopped on a usage limit does not go silent
+// once a human has closed its items. The items of the usage limit and of the
+// leader's stall come at minute 17 and are both resolved at minute 30. A
+// Monitor wakes the leader every 25 minutes, so its stall clears and rises,
+// and the first rise more than 30 minutes after the resolve, at minute 66, is
+// a new item, which the later rises recur on. At minute 220 the seat's reply
+// changes once: for that cycle the watch takes the seat for one that works on
+// its TASK, so both conditions clear, and in the next one the usage limit is a
+// new item, as its own was closed, and the leader's stall recurs on its open
+// one.
+func TestWatch_LeaderStall_AClosedUsageLimitDoesNotSilenceTheOrg(t *testing.T) {
+	u := newLeaderTurnFixture(t, "claude", usageLimitSeat{"implementer", "claude"})
+	f := &leaderWaitFixture{usageLimitFixture: u, hist: u.useHistory(), t0: u.clk.Now()}
+	f.screen(t, LeaderIdentity, leaderIdleScreen)
+	f.limitSeat(t, "implementer")
+	var got []string
+	items := 0
+	note := func(m int) { // the items of the cycle of minute m-1
+		all := mustReadInbox(t, f.o.Inbox).Items
+		for _, item := range all[items:] {
+			got = append(got, fmt.Sprintf("%d %s", m-1, alertIDConditionType(item.AlertID)))
+		}
+		items = len(all)
+	}
+	f.leaderStallsAt(t, 300, func(m int) string {
+		note(m)
+		switch m {
+		case 1:
+			f.send(t, 1, "implementer", taskText("t1"))
+		case 30:
+			for _, item := range mustReadInbox(t, f.o.Inbox).Items {
+				f.resolve(t, item.ID)
+			}
+		case 220:
+			f.reply("implementer", watchAgentReply("done", 1))
+		}
+		return turnReply("done", 49, m/25)
+	})
+	note(301)
+	slices.Sort(got[:2]) // the two of minute 17, in either order
+	if want := []string{"17 stall", "17 usage_limited", "66 stall", "221 usage_limited"}; !slices.Equal(got, want) {
+		t.Fatalf("items by minute %q; want %q", got, want)
+	}
+	stall := mustReadInbox(t, f.o.Inbox).Items[2]
+	var recurred []int
+	for _, ev := range recurredEvents(stall) {
+		at, err := time.Parse(time.RFC3339, ev.TS)
+		if err != nil {
+			t.Fatal(err)
+		}
+		recurred = append(recurred, int(at.Sub(f.t0)/time.Minute))
+	}
+	if want := []int{91, 116, 141, 166, 191, 216, 221, 241, 266, 291}; stall.State != InboxStateOpen || !slices.Equal(recurred, want) {
+		t.Errorf("the leader's item is %s and recurred at minutes %v; want it open, and %v", stall.State, recurred, want)
+	}
+}
+
 // A history the seat's result_missing found out of reach of the TASK is not
 // read again for the leader either.
 func TestWatch_LeaderStall_AHistoryOutOfReachIsNotReadAgain(t *testing.T) {

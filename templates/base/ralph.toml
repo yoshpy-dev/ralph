@@ -290,8 +290,10 @@ codex_network_access = true
 # that one turn has run for this many minutes. A codex leader, which waits for
 # a seat inside its turn, gets none while the result of a TASK is still to
 # come, and after that the minutes count from the later of the start of the
-# turn and the last line a seat sent it. Must be >= 1, like interval_seconds
-# and stall_minutes. An absent key loads as 30.
+# turn and the last line a seat sent it. The result of a seat stopped on a
+# usage limit holds back neither this stall nor the one of stall_minutes.
+# Must be >= 1, like interval_seconds and stall_minutes. An absent key loads
+# as 30.
 # alert_notify = "batch" (default): the watch sends one desktop notification
 # for each sending step (one deadline sweep, one org's deadman step) that
 # names how many ALERT items it sent and the oldest one (a step that sends one

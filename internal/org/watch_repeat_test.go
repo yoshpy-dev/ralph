@@ -416,15 +416,15 @@ type seatRepeatFixture struct {
 }
 
 // eachSeatCondition runs test for a seat's stall and for its result_missing.
+// The seat got a TASK at minute 0 and sends no result of it: it stands still
+// inside its turn for the stall, and waits for input for the result_missing.
 func eachSeatCondition(t *testing.T, test func(t *testing.T, f *seatRepeatFixture)) {
 	t.Helper()
 	for cond, first := range map[string]int{condStall: 6, condResultMissing: 5} {
 		t.Run(cond, func(t *testing.T) {
 			f := &seatRepeatFixture{resultMissingFixture: newResultMissingFixture(t), cond: cond, first: first}
 			f.t0, f.inbox = f.clk.Now(), f.useInbox(t)
-			if cond == condResultMissing {
-				f.task(t, "t1")
-			}
+			f.task(t, "t1")
 			test(t, f)
 		})
 	}
@@ -448,7 +448,7 @@ func (f *seatRepeatFixture) alertsAt(t *testing.T, last int, steps map[int]func(
 		if moves {
 			moved++
 		}
-		reply := watchAgentReply("idle", moved)
+		reply := watchAgentReply("working", moved)
 		switch {
 		case f.cond == condResultMissing && moves:
 			reply = f.working()
@@ -597,19 +597,160 @@ func TestWatch_Repeat_ASeatThatStaysStoppedIsSentToTheLeaderAgain(t *testing.T) 
 // minutes count from when it rose. A liveness that stays up is raised once.
 func TestWatch_Repeat_ARecordOfAnEarlierVersionAndLiveness(t *testing.T) {
 	f := newResultMissingFixture(t)
+	f.task(t, "t1")
 	f.clk.Advance(time.Hour)
 	s := &seatRepeatFixture{resultMissingFixture: f, cond: condStall, t0: f.clk.Now()}
 	s.inbox = f.useInbox(t)
 	f.status.Conditions = map[string]*watchConditionRecord{
 		conditionKey("org-a", resultMissingTestSeat, condStall): {Active: true, FirstTS: s.at(-20).UTC().Format(time.RFC3339)},
 	}
-	f.status.SeatSnapshots = map[string]*watchSeatSnapshot{resultMissingTestSeat: {AgentGet: watchAgentReply("idle", 0), AgentGetSeen: true}}
+	f.status.SeatSnapshots = map[string]*watchSeatSnapshot{resultMissingTestSeat: {AgentGet: watchAgentReply("working", 0), AgentGetSeen: true}}
 	s.assertAlertsAt(t, s.alertsAt(t, 50, nil), 10, 40)
 
 	f = newResultMissingFixture(t)
 	s = &seatRepeatFixture{resultMissingFixture: f, cond: condLiveness, t0: f.clk.Now()}
 	f.h.AgentGetErrSeq[herdrAgentName("org-a", resultMissingTestSeat)] = []error{errors.New("agent not found")}
 	s.assertAlertsAt(t, s.alertsAt(t, 80, nil), 0)
+}
+
+// AC10 and D3: a seat the leader waits for nothing from, as it got no TASK in
+// its current life, a STOP after its TASK, or its TASK's result came, gets the
+// first ALERT of its stall and no other in 180 minutes, and its
+// result_missing ends. A new TASK starts over. What does not say so, a history
+// or a TASK the watch cannot read included, leaves the repeat every 30
+// minutes. Whatever the seat's state, its history is read once in a cycle.
+func TestWatch_Repeat_ASeatTheLeaderWaitsForNothingFromIsNotRepeated(t *testing.T) {
+	type steps = map[int]func()
+	const last = 180
+	every30 := func(first, until int) (out []int) {
+		for m := first; m <= until; m += 30 {
+			out = append(out, m)
+		}
+		return out
+	}
+	says := func(f *resultMissingFixture, text string) func() { return func() { f.seatSays(text) } }
+	longTask := "TYPE: TASK\nNOTE: " + strings.Repeat("x", 220) + "\nTASK_ID: t1\n\nwork" // cut before its TASK_ID
+	stop := "TYPE: STOP\n\nstop here"
+	for _, tc := range []struct {
+		name    string
+		working bool // herdr reports the seat in its turn, not waiting for input
+		turnEnd int  // and from this minute on waiting, 0 for never
+		steps   func(t *testing.T, f *resultMissingFixture) steps
+		stall   []int // the minutes of the seat's stall ALERTs
+		missing []int // and of its result_missing ALERTs
+	}{
+		{name: "no TASK", stall: []int{6}},
+		{name: "only a DECISION", stall: []int{6}, steps: func(t *testing.T, f *resultMissingFixture) steps {
+			return steps{0: func() { f.sent(t, resultMissingTestSeat, "TYPE: DECISION\n\nwait for the TASK") }}
+		}},
+		{name: "a TASK of an earlier life", stall: []int{6}, steps: func(t *testing.T, f *resultMissingFixture) steps {
+			f.task(t, "t1")
+			if r := f.o.Stop(StopParams{OrgID: "org-a", Seat: resultMissingTestSeat}); r.Err != nil {
+				t.Fatalf("stop: %v", r.Err)
+			}
+			if r := f.o.Spawn(watchSpawnParams("org-a", resultMissingTestSeat, resultMissingTestSeat)); r.Outcome != SpawnOutcomeSpawned {
+				t.Fatalf("spawn again failed: %+v", r)
+			}
+			return nil
+		}},
+		{name: "a STOP after the TASK", stall: []int{7}, steps: func(t *testing.T, f *resultMissingFixture) steps {
+			return steps{0: func() { f.task(t, "t1") }, 1: func() { f.sent(t, resultMissingTestSeat, stop) }}
+		}},
+		{name: "a STOP after a TASK whose TASK_ID was cut", stall: []int{7}, steps: func(t *testing.T, f *resultMissingFixture) steps {
+			return steps{0: func() { f.sent(t, resultMissingTestSeat, longTask) }, 1: func() { f.sent(t, resultMissingTestSeat, stop) }}
+		}},
+		{name: "a RESULT, the seat waits for input", stall: []int{6}, steps: func(t *testing.T, f *resultMissingFixture) steps {
+			return steps{0: func() { f.task(t, "t1") }, 2: says(f, resultText("t1"))}
+		}},
+		{name: "a REVIEW, the seat never left its turn", working: true, stall: []int{6}, steps: func(t *testing.T, f *resultMissingFixture) steps {
+			return steps{0: func() { f.task(t, "t1") }, 2: says(f, reviewText("t1"))}
+		}},
+		// The read that held the repeat back does not bring the next rise
+		// forward: it comes stall_minutes after the seat started to wait.
+		{name: "a REVIEW, the seat's turn ends later", working: true, turnEnd: 60, stall: []int{6, 65}, steps: func(t *testing.T, f *resultMissingFixture) steps {
+			return steps{0: func() { f.task(t, "t1") }, 2: says(f, reviewText("t1"))}
+		}},
+		{name: "a RESULT after two ALERTs", working: true, stall: []int{6, 36}, steps: func(t *testing.T, f *resultMissingFixture) steps {
+			return steps{0: func() { f.task(t, "t1") }, 50: says(f, resultText("t1"))}
+		}},
+		{name: "a RESULT after two ALERTs of result_missing", stall: []int{50}, missing: []int{5, 35}, steps: func(t *testing.T, f *resultMissingFixture) steps {
+			return steps{0: func() { f.task(t, "t1") }, 50: says(f, resultText("t1"))}
+		}},
+		{name: "a STOP after two ALERTs of result_missing", stall: []int{56}, missing: []int{5, 35}, steps: func(t *testing.T, f *resultMissingFixture) steps {
+			return steps{0: func() { f.task(t, "t1") }, 50: func() { f.sent(t, resultMissingTestSeat, stop) }}
+		}},
+		{name: "a second TASK after the RESULT", working: true, stall: append([]int{6}, every30(56, last)...), steps: func(t *testing.T, f *resultMissingFixture) steps {
+			return steps{0: func() { f.task(t, "t1") }, 2: says(f, resultText("t1")), 50: func() { f.task(t, "t2") }}
+		}},
+		{name: "a RESULT of another TASK", working: true, stall: every30(6, last), steps: func(t *testing.T, f *resultMissingFixture) steps {
+			return steps{0: func() { f.task(t, "t1") }, 2: says(f, resultText("t0"))}
+		}},
+		{name: "a QUESTION the leader has not answered", stall: every30(6, last), steps: func(t *testing.T, f *resultMissingFixture) steps {
+			return steps{0: func() { f.task(t, "t1") }, 2: says(f, "TYPE: QUESTION\n\nwhich one?")}
+		}},
+		{name: "the history cannot be read", stall: every30(6, last), steps: func(t *testing.T, f *resultMissingFixture) steps {
+			f.hist.err = errors.New("no answer")
+			return steps{0: func() { f.task(t, "t1") }, 2: says(f, resultText("t1"))}
+		}},
+		{name: "the history does not reach back to the TASK", stall: every30(6, last), steps: func(t *testing.T, f *resultMissingFixture) steps {
+			return steps{0: func() { f.task(t, "t1") }, 2: func() {
+				f.seatSays(resultText("t1"))
+				for range slices.Max(resultMissingHistoryLimits) {
+					f.lineAt(f.clk.Now(), LeaderIdentity, resultMissingTestSeat, "TYPE: HEARTBEAT")
+				}
+			}}
+		}},
+		{name: "a TASK whose TASK_ID was cut", stall: every30(6, last), steps: func(t *testing.T, f *resultMissingFixture) steps {
+			return steps{0: func() { f.sent(t, resultMissingTestSeat, longTask) }}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newResultMissingFixture(t)
+			f.useInbox(t)
+			triggers := 0
+			f.run.hooks.OnSemanticTrigger = func(_, seat, _, _ string) {
+				if seat == resultMissingTestSeat {
+					triggers++
+				}
+			}
+			var do steps
+			if tc.steps != nil {
+				do = tc.steps(t, f)
+			}
+			t0, read := f.clk.Now(), 0
+			got := map[string][]int{}
+			for m := 0; m <= last; m++ {
+				f.advanceTo(t0.Add(time.Duration(m) * time.Minute))
+				if step := do[m]; step != nil {
+					step()
+				}
+				reply := watchAgentReply("idle", 0)
+				if tc.working && (tc.turnEnd == 0 || m < tc.turnEnd) {
+					reply = watchAgentReply("working", 0)
+				}
+				f.cycle(t, reply)
+				for _, cond := range []string{condStall, condResultMissing} {
+					for range len(f.alerts(resultMissingTestSeat, cond)) - len(got[cond]) {
+						got[cond] = append(got[cond], m)
+					}
+				}
+				seen := map[resultMissingRead]bool{}
+				for _, r := range f.reads()[read:] {
+					if r.agent == resultMissingTestSeat && seen[r] {
+						t.Fatalf("the seat's history was read twice with limit %d at minute %d", r.limit, m)
+					}
+					seen[r] = true
+				}
+				read = len(f.reads())
+			}
+			if !slices.Equal(got[condStall], tc.stall) || !slices.Equal(got[condResultMissing], tc.missing) {
+				t.Errorf("ALERTs of the stall at minutes %v, of result_missing at %v; want %v and %v", got[condStall], got[condResultMissing], tc.stall, tc.missing)
+			}
+			if want := len(tc.stall) + len(tc.missing); triggers != want {
+				t.Errorf("%d watcher triggers; want %d, one for each ALERT", triggers, want)
+			}
+		})
+	}
 }
 
 // AC10: a leader that does nothing but answer an ALERT about a seat with one

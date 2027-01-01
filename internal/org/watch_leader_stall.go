@@ -32,7 +32,8 @@ import (
 //     the last line a seat sent it when that came after the turn started.
 //  4. Anything else (leaderStallIdle): raised once nothing has moved for
 //     [org.watchdog].stall_minutes, unless the leader waits for a seat that
-//     works, for the result of a TASK, or for an inbox item it raised.
+//     works, for the result of a TASK (of a seat not stopped on a usage
+//     limit), or for an inbox item it raised.
 //
 // Once its inbox item is resolved, the same state is not raised again for 30
 // minutes (watchRepeatAfter), and is raised again then even if the stall
@@ -306,12 +307,21 @@ func (w *watchRun) leaderStall(orgID string, s SeatStatus, snap *watchSeatSnapsh
 // reach back to the TASK, does not say that the leader waits, so its stall is
 // raised (plan 2027-01-01-watch-stall, D4).
 //
+// A seat whose screen showed a usage limit this cycle (cycle.usageLimited) is
+// passed over: it gets no stall and no result_missing, and the org's
+// usage_limited is raised once, so once a human has closed that item, a leader
+// held back for its result would leave nothing that tells of the org (D5 of
+// that plan).
+//
 // What the seat's result_missing has found out about the TASK already
 // (ResultSeen, ResultOutOfReach) is used here, but what is read here is not
 // recorded there: that would end the clock that holds the seat's own stall
 // (resultMissingClockRuns) before its time.
 func (w *watchRun) leaderAwaitsResult(cycle *watchOrgCycle, orgID string, events []ManifestEvent) bool {
 	for _, seat := range cycle.answered {
+		if slices.ContainsFunc(cycle.usageLimited, func(l watchUsageLimitedSeat) bool { return l.Seat == seat.seatID }) {
+			continue
+		}
 		task, ok := seatLastTask(events, orgID, seat.seatID)
 		if !ok {
 			continue
@@ -414,7 +424,8 @@ func leaderStallText(cause string, minutes int) string {
 		return fmt.Sprintf("one turn of the leader has run for %d minutes; it may still be working, so read its screen first", minutes)
 	case leaderStallIdle:
 		return fmt.Sprintf("the leader is in no turn; for %d minutes the watch has seen no change in it and no message from a seat to it, "+
-			"and it found nothing the leader waits for (a seat that is working, the result of a TASK, or an inbox item the leader raised)", minutes)
+			"and it found nothing the leader waits for (a seat that is working, the result of a TASK, or an inbox item the leader raised; "+
+			"a seat stopped on a usage limit does not count)", minutes)
 	}
 	return ""
 }

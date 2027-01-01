@@ -718,10 +718,14 @@ worktree のルート、git の toplevel、cwd の順で決まる。「前提」
     RESULT も REVIEW も座席の agmsg の履歴になく、座席が QUESTION か BLOCKED で
     leader の答えを待っているのでもないこと。座席が入力待ちでもよい)。
     受信箱か履歴が読めないとき、履歴が TASK の時刻まで遡れないときは、待って
-    いるとは見ず、stall は立つ。
+    いるとは見ず、stall は立つ。そのサイクルに画面が利用上限で止まっていると
+    読まれた座席の結果も、待っているとは見ない。同じ座席が止まったままなら
+    `usage_limited` の件は 1 回しか出ないので、leader の stall まで止めると、
+    件を閉じたあと org から何も届かなくなる。このため、
+    `usage_limited` の件と並んで leader の stall の件も出る。
     `long_turn` は止まったとは限らない。Claude Code の leader は、TASK の結果を
-    待っていても立つ。Codex の leader は手番の中で座席を待つので、届いていない
-    結果があるあいだは立たず、届いたあとは、手番の始まりと座席から leader への
+    待っていても立つ。Codex の leader は手番の中で座席を待つので、上の決めで
+    結果を待っているあいだは立たず、届いたあとは、手番の始まりと座席から leader への
     最後の行の遅いほうから数える(履歴が読めなければ手番の始まりから)。
     leader 以外の座席の stall は、下の
     `result_missing` の項のとおり、その時計が回るあいだは立てない。
@@ -730,6 +734,12 @@ worktree のルート、git の toplevel、cwd の順で決まる。「前提」
     30 分たつと、もう 1 度出す(leader の stall は新しい件、ほかの座席のものは
     leader への ALERT。送るたびにオンデマンドの watcher も動く)。ALERT が
     leader の返事待ちのあいだと、件が open か acked のあいだは出さない。
+    ほかの座席の出し直しは、leader がその座席の結果を待つあいだ leader の stall
+    が立たないことの埋め合わせなので、leader が何も待っていない座席では
+    行わず、最初の ALERT だけにする。今の命で TASK を受けていない座席、最後の
+    TASK のあとに STOP を受けた座席、最後の TASK の RESULT か REVIEW が届いた
+    座席の 3 つで、どれか分からないとき(履歴が読めない、遡れない、台帳の
+    TASK_ID が切れて読めない)は出し直す。
     leader の stall は、いったん下りてまた立ったときも、件を閉じたときと同じ
     様子なら 30 分は出さない。同じ様子とは、`CAUSE` が同じで、resolve のあとに
     leader の event も、org の `sent` も、座席から leader への行もないこと
@@ -742,13 +752,21 @@ worktree のルート、git の toplevel、cwd の順で決まる。「前提」
   - 座席の ALERT への leader の返事: 座席の画面を読んで待つと決めた leader は、
     agmsg で `watchdog` に 1 行送る(打つコマンドは leader の雛形の「運用規律」)。
     ALERT の時刻よりあとの行があれば、中身によらず、見張りは leader が動いたと
-    みなし、その ALERT は件にならない。stall と `result_missing` は、座席が
-    止まったままなら 30 分後に ALERT がまた届くので、leader はもう 1 度画面を
-    読んで返す。
+    みなし、その ALERT は件にならない。stall と `result_missing` は、leader が
+    結果を待つ座席が止まったままなら 30 分後に ALERT がまた届くので、leader は
+    もう 1 度画面を読んで返す。
   - `[org].deadman_minutes` を 1 未満にすると、座席の ALERT は件にならず、
     leader の返事待ちのあいだは送り直しもしない。leader の stall は TASK の
     結果を待つあいだ立たないので、待っている leader と TASK を受けた座席が
     どちらも止まると、どこからも件が出ず、人に何も届かない。1 以上にしておく。
+  - 1 以上でも、次の 3 つでは leader の stall が立たない。座席が
+    `stall_minutes` より短い間隔で動き続けて RESULT を送らないとき(座席の
+    ALERT も出ない)。herdr が `working` のままで画面が選択画面か手番の終わりの
+    leader の、`agent get` の出力が変わり続けるあいだ。利用上限のほかの API
+    エラーで止まった Codex の leader が、TASK の結果を待つあいだ
+    (`stopped_on_error` と読めず `idle` か `long_turn` で決めるので、結果を
+    待つ。座席の `result_missing` が先に届く)。長く何も届かない
+    org は、`ralph org status --live` と `ralph org read` で様子を見る。
   - 予約のある org の scope_change は、`git status` と前のサイクルからの
     commit のうち、予約の外のパスだけで立つ。`start --plan` で立てた org
     では、分割計画の共有のパス(`- Shared:`)も予約の内と数える。前の

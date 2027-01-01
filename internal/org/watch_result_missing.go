@@ -575,22 +575,57 @@ func waitedFor(now time.Time, wait time.Duration, a, b time.Time) bool {
 	return now.Sub(since) >= wait
 }
 
+// seatTaskIsOver reports whether the watch knows that the leader waits for
+// nothing from seatID of orgID: the seat got no TASK in its current life, a
+// STOP followed its last TASK (lastSentTask), or the result of that TASK came
+// (snap.ResultSeen, or seatTaskDone of lastTaskReply). It is false when the
+// watch cannot tell: a TASK it cannot name or time, and a history it cannot
+// read or that does not reach back to the TASK.
+//
+// A result found here is not recorded in snap.ResultSeen, as leaderAwaitsResult
+// records none: once the seat waits for input, that would end the clock that
+// holds its stall (resultMissingClockRuns) before its time.
+func (w *watchRun) seatTaskIsOver(cycle *watchOrgCycle, orgID, seatID string, snap *watchSeatSnapshot, events []ManifestEvent) bool {
+	task, open, known := lastSentTask(events, orgID, seatID)
+	if !open {
+		return true
+	}
+	if !known {
+		return false
+	}
+	switch resultMissingTaskKey(task) {
+	case snap.ResultSeen:
+		return true
+	case snap.ResultOutOfReach:
+		return false
+	}
+	return w.lastTaskReply(cycle, orgID, seatID, task, events).State == seatTaskDone
+}
+
 // seatLastTask returns the last TASK the leader sent to seatID of orgID in
+// the seat's current life (lastSentTask). ok is false when there is none, when
+// a STOP was sent to the seat after it, and when it is not known: what
+// result_missing cannot name or time is not raised.
+func seatLastTask(events []ManifestEvent, orgID, seatID string) (task resultMissingTask, ok bool) {
+	task, open, known := lastSentTask(events, orgID, seatID)
+	return task, open && known
+}
+
+// lastSentTask returns the last TASK the leader sent to seatID of orgID in
 // the seat's current life: the real `sent` events to the seat after its
 // latest real spawn_started or spawned, so a TASK of an earlier life (before
 // a reseat or a disband) does not count. The TASK is read with
-// reseatProgressSentTask. ok is false when there is none, when a STOP was
-// sent to the seat after it, and when its TASK_ID is unknown (the ledger's
-// text was cut there), empty, or holds a control character, or its time
-// does not parse: what result_missing cannot name or time is not raised.
-func seatLastTask(events []ManifestEvent, orgID, seatID string) (task resultMissingTask, ok bool) {
+// reseatProgressSentTask. open is false when there is none, and when a STOP
+// was sent to the seat after it. known is false when its TASK_ID is unknown
+// (the ledger's text was cut there), empty, or holds a control character, or
+// its time does not parse.
+func lastSentTask(events []ManifestEvent, orgID, seatID string) (task resultMissingTask, open, known bool) {
 	start := 0
 	for i, ev := range events {
 		if !ev.DryRun && ev.OrgID == orgID && ev.SeatID == seatID && (ev.Event == EventSpawnStarted || ev.Event == EventSpawned) {
 			start = i + 1
 		}
 	}
-	found := false
 	for i := start; i < len(events); i++ {
 		ev := events[i]
 		if ev.DryRun || ev.OrgID != orgID || ev.SeatID != seatID || ev.Event != EventSent {
@@ -598,16 +633,16 @@ func seatLastTask(events []ManifestEvent, orgID, seatID string) (task resultMiss
 		}
 		if taskID, isTask, unknown := reseatProgressSentTask(ev.Details); isTask {
 			at, err := time.Parse(time.RFC3339, ev.TS)
-			found = true
-			ok = !unknown && taskID != "" && !strings.ContainsFunc(taskID, unicode.IsControl) && err == nil
+			open = true
+			known = !unknown && taskID != "" && !strings.ContainsFunc(taskID, unicode.IsControl) && err == nil
 			task = resultMissingTask{TaskID: taskID, TS: ev.TS, At: at.UTC().Truncate(time.Second), Index: i}
 			continue
 		}
-		if m, err := protocol.Parse(sentDetailsText(ev.Details)); found && err == nil && m.Type == protocol.TypeStop {
-			ok = false
+		if m, err := protocol.Parse(sentDetailsText(ev.Details)); err == nil && m.Type == protocol.TypeStop {
+			open = false
 		}
 	}
-	return task, found && ok
+	return task, open, known
 }
 
 // firstSentAfter returns the time of the first real `sent` event to seatID of
