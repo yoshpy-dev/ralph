@@ -188,6 +188,16 @@ post-implementation skills after each writes its report, and by
 `scripts/run-checks.sh` for `verify` and `test`. `ralph insights backfill`
 derives events from existing Markdown reports when live events are missing.
 
+Backfill cannot restore every live event. It reads the `self-review-*`,
+`verify-*`, `test-*`, and `cross-review-triage-*` reports, not the `checks-*`
+report of `scripts/run-checks.sh`, so it cannot supply the `verify` and `test`
+events of a run of that script (`verify-*` and `test-*` reports are from before
+it). For a self-review report it looks only at severities, in the table rows
+that start with one, and records `fail` when there is a `CRITICAL` or `HIGH`
+finding. `/self-review` records `fail` for a `CRITICAL` finding or a criterion
+that is `not met`, so the two can differ: a report with a `not met` criterion
+and no `CRITICAL` or `HIGH` finding is backfilled as `pass`.
+
 ```sh
 scripts/insights-append.sh \
   --slug my-task \
