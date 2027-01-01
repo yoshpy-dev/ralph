@@ -1387,12 +1387,17 @@ open の件が何件かあるときは、QUESTION・BLOCKED → RESULT → ALERT
      ときだけ)。立て直したあと、この `usage_limited` の件を resolve する。
      リセットまで待つと人が決めたら、この件と、並んで出た leader の stall の件
      (`CAUSE` は `idle`。手番の中で待つ codex の leader では `long_turn`)の
-     両方を resolve し、`--note` に人の決定とリセットの時刻を書く。leader の
-     件は、止まったままなら 30 分たつとまた出る。次の件が来たら、前の件の
+     両方を resolve し、`--note` に人の決定、止まった座席の名前、リセットの
+     時刻を書く。leader が `SEATS:` に並んでいなければ、leader の件は、止まった
+     ままなら 30 分たつとまた出る。次の件が来たら、前の件の
      note と止まった座席の画面を読み、座席とリセットの時刻が同じで、その時刻が
      まだ先なら、人に聞き直さずに同じ note で resolve する。待つという決定が
      note にないとき、座席か時刻が変わったとき、時刻を過ぎても止まったままの
      ときは、人に聞く。
+     leader も `SEATS:` に並ぶときは、leader の stall の件は出ず、
+     `usage_limited` の件も、同じ座席が止まったままなら出し直されない。時刻を
+     過ぎても、画面が上限の文のままならどちらの件も来ないので、リセットの
+     あとに座席の再開を頼むよう人に伝えてから resolve する。
      `CONDITION` が `result_missing` の件は、`SEAT` の座席が TASK を受けた
      のに、入力待ちのまま `[org.watchdog].stall_minutes` を過ぎてもその
      TASK の RESULT を leader に送っておらず、leader もその ALERT に
