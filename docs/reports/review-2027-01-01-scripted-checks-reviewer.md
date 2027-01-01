@@ -7,6 +7,7 @@
 - Base: ec594dc9fb83ecc630c8239259d57f42e3430baf(origin/main)
 - Plan: docs/plans/active/2026-12-31-scripted-checks.md(digest `2fbb74f22672`、`- Approved:` の行と一致)
 - 範囲: `origin/main...HEAD` の全体(18 コミット、147 ファイル、追加 7,395 行、削除 1,844 行)
+- 2 回目(review-2、HEAD e50646c5)は末尾の「2 回目」の節。それより上は 1 回目の記述のまま
 
 ## 結論
 
@@ -123,3 +124,88 @@ cross-review の指摘で直したときは最初からやり直す、という�
 - Codex の座席での手順 13 の通し。証跡にあるのは 2 つの agent の 1 回ずつ
 - 実際の PR の作成と、CI での全部の検査
 - 下流が seed の文書に手を入れていた場合の Advisories の差分
+
+## 2 回目(review-2)
+
+- TASK: review-2
+- HEAD: e50646c5511f6dba232eb7ba1d48fee3c6645395
+- Base: ec594dc9fb83ecc630c8239259d57f42e3430baf(origin/main)
+- 範囲: `d88782a6..HEAD` の 2 コミット(a7689721 と e50646c5)
+
+### 2 回目の結論
+
+merge してよい。1 回目の R1〜R5 と R7 は片付いた。R6 は計画を変えず、leader が PR の本文に
+書く。新しい所見は LOW が 1 件(N1)で、merge を止めるものではない。受け入れ条件 10 件の
+判定は、どれも met のままで変わらない。
+
+### 2 回目のゲート
+
+`./scripts/run-static-verify.sh` は終了コード 0。開始と終了の HEAD はどちらも e50646c5。
+log は `docs/evidence/verify-2027-01-01-075544.log`(git には入らない)。
+
+### 1 回目の所見の片付き具合
+
+| # | 状態 | 確かめたこと |
+| --- | --- | --- |
+| R1 | 片付いた | `.claude/skills/pr/SKILL.md:12-29`。下流で同じ場面を作ると、`--status` と `--pr-gate` は 0 のままだが、Pre-checks 2 が書き換えた `.claude/skills/pr/SKILL.md` を出した。`/sync-docs` の直後と、そのあと triage の報告書を足したときは何も出ない。4 面は同じ内容 |
+| R2 | 片付いた | `docs/tech-debt/README.md:579` に、落とした役目、log にも出ないこと、次に見るきっかけが書いてある |
+| R3 | 片付いた | `internal/scaffold/embed_test.go:225` に `implementer.toml` が入った。tech-debt の 159 行は解決済みになり、390 行は `./scripts/run-checks.sh` に直った |
+| R4 | 片付いた | `internal/insights/aggregate.go:190-194`。`{"naming":-3,"typo":1}` の event で、表に `naming` は出ず `typo 1` だけが出た。形の違う値で event の全体を読み飛ばすことは `docs/insights/README.md:87-89` に書いてあり、テストも 2 つ増えた |
+| R5 | 片付いた | `scripts/run-checks.sh:84-86` に、箇条書きの `- CRITICAL: ...` は読まないと書いてある |
+| R6 | PR の本文で対応 | 本文はまだないので、確かめていない |
+| R7 | 片付いた | 証跡の 16-17 行と 368-370 行に、計画を 9 つに直したコミットが書いてある |
+
+### 新しい所見
+
+| # | Severity | 所見 | Evidence | 直し方 |
+| --- | --- | --- | --- | --- |
+| N1 | LOW | sync-docs の報告書のファイル名が変わると、Pre-checks 2 の起点 `synced` が、名前を変えたコミットに移る。その前か同じコミットで書き換えた文書は出てこない。`git log` が今の名前のパスだけを見るため。`/sync-docs` は「あとの日に打っても名前を変えない」と決めているので、その決まりを破ったときにだけ起きる | `.claude/skills/pr/SKILL.md:23`(`synced=` の行)、`.claude/skills/sync-docs/SKILL.md:80`。一覧にあるスキルの書き換えと、報告書の日付の変更を 1 つのコミットにすると、出力は空だった | `git log` に渡すパスを `"$report"` から `'docs/reports/sync-docs-*.md'` に変える。下の 16 の場面で試し、この場面だけが止まる側に変わり、ほかの結果は同じだった。直さないなら、PR の本文の「分かっている穴」に足す |
+
+### Pre-checks 2 を試した場面
+
+スキルの文からコマンドを取り出し、一時リポジトリで sh、bash、zsh、dash で打った。
+4 つの shell の出力は、どの場面でも同じだった。
+
+| 場面 | 出力 |
+| --- | --- |
+| `/sync-docs` のコミットの直後 | なし |
+| そのあとに triage の報告書と、tech-debt の 1 行を足す | なし |
+| 一覧にあるスキルをあとで書き換える(コミットの前と後) | そのスキル |
+| さらに sync-docs の報告書の文を直す | そのスキル。起点は動かない |
+| 埋めた SHA が短く、報告書の SHA が長い | なし |
+| 埋めた SHA が長く、報告書の SHA が短い(分かっている穴) | `not committed, or about another review` |
+| 書き換えと、報告書の日付の変更を 1 つのコミットにする | なし(N1) |
+| 別の文書が merge で入る | その文書 |
+| sync-docs のコミットが merge で入り、そのあと一覧のスキルを書き換える | そのスキルと、レビューのあとに変わったコード |
+| 書き換えを sync-docs のコミットに `--amend` で混ぜる | なし(分かっている穴の、コミットまでの書き換えと同じ) |
+| 報告書を、直した文書より先にコミットする | 直した文書。`/implement` の 13.c は 1 つのコミットにすると決めている |
+| 直した文書を、報告書より先にコミットする | なし |
+| `log.showSignature`、`color.ui=always` などの利用者の設定 | 正しく出る |
+| 一覧にある文書を消す | その文書 |
+| 未追跡の文書を足す | その文書 |
+
+所見にしなかったもの: 証跡の 135 行と 303 行は、Pre-checks 2 が何も出さないとき終了コード 1
+で終わると書いている。今のコマンドは 0 で終わるが、どちらもその時点のコミットの記録で、
+スキルは出力で判断すると書いているので、読み違えても結果は変わらない。
+
+### 2 回目に打ったテスト
+
+どれも e50646c5 で打ち、全部通った(macOS)。
+
+| テスト | 件数 |
+| --- | --- |
+| `tests/test-check-pipeline-sync.sh` | 254(14 件増えた) |
+| `tests/test-run-checks.sh` | 532 |
+| `tests/test-self-review-scope.sh` | 364 |
+| `tests/test-sync-docs-scope.sh` | 265 |
+| `tests/test-agent-phase-boundaries.sh` | 112 |
+| `go test ./internal/insights/ ./internal/scaffold/`(キャッシュの結果) | 通過 |
+| `go test ./internal/cli/ -run 'Insights\|ExecuteInit_RendersCodexSurfaces'` | 通過 |
+
+### 2 回目の未確認
+
+- フルのテスト。TASK の指示で gate に任せた
+- 足した 14 件の Linux での実行
+- 新しい Pre-checks 2 の文を、エージェントに読ませて進める通し
+- PR の本文(R6 の 1 文と、分かっている穴 3 つ)
+- 1 回目の未確認のうち、ほかのものは変わらない
