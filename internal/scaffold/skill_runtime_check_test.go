@@ -238,15 +238,36 @@ func TestRuntimeCheckSkill_ProposesInTheMessageThatEndsTheTurn(t *testing.T) {
 		" 5. End your turn with the proposal, as one message in this order:",
 		"the full answer to what the user asked for, when that was something else (in `/plan`, that the plan goes on once they have answered)",
 		"the whole table",
-		`numbered choices, with "build nothing" always among them`,
+		"the question which rows to build",
 		"Then wait for the numbers",
 		"Do not use `AskUserQuestion` for it, in Claude Code or in the middle of `/plan` either",
 		"may hide what you wrote before it",
 		" 6. Record the answer",
-		"| Structured prompts | Numbered choices in the message that ends the turn, not `AskUserQuestion` | Numbered choices in the message that ends the turn |",
+		"| Structured prompts | The row numbers of the table, and 0 for \"build nothing\", in the message that ends the turn, not `AskUserQuestion` | The row numbers of the table, and 0 for \"build nothing\", in the message that ends the turn |",
 	)
 	if n := strings.Count(text, "AskUserQuestion"); n != 2 {
 		t.Errorf("the text names AskUserQuestion %d times, want 2: where it says not to use it", n)
+	}
+}
+
+// TestRuntimeCheckSkill_ANumberMeansARowOfTheTable: trials saw a table whose row 4
+// was a feature, and below it a list of choices whose number 4 was "build
+// nothing". Whoever means the row and answers 4 gets the opposite recorded, and
+// the clone never asks again.
+func TestRuntimeCheckSkill_ANumberMeansARowOfTheTable(t *testing.T) {
+	text := spacedText(t, runtimeCheckSkillDirs[0]+"/SKILL.md")
+	wantInOrder(t, text,
+		" 3. Work out one table with a row per feature, numbered from 1: the number, the feature,",
+		" 5. End your turn with the proposal",
+		"The number of a row is the choice, and 0 is always \"build nothing\"; say so",
+		"Write no second list of choices with numbers of its own",
+		"give no number to a choice such as \"all of them\": the user says that in words",
+		" 6. Record the answer",
+		"When a number is neither 0 nor a row of the table, or you cannot tell which rows they mean, ask again before you record anything",
+		"They want nothing:",
+	)
+	if strings.Contains(text, "numbered choices") {
+		t.Error("the text asks for numbered choices next to the numbers of the table")
 	}
 }
 

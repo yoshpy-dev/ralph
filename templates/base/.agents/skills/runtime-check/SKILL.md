@@ -46,22 +46,28 @@ answered, and what was built. `--help` explains its commands. Its names, such as
 2. Read the code (screens, routes, commands, the README) and pick at most five
    features: what the app is for, and what hurts when it breaks. Give each a name of
    `a-z`, `0-9`, and `-`.
-3. Work out one table with a row per feature: the feature, why it is worth a check,
-   the tool ([Tools](#tools)), new dependencies, the change to CI, and about how much
-   longer each test run takes. Have it ready, but do not write it to the user yet.
+3. Work out one table with a row per feature, numbered from 1: the number, the
+   feature, why it is worth a check, the tool ([Tools](#tools)), new dependencies, the
+   change to CI, and about how much longer each test run takes. Have it ready, but do
+   not write it to the user yet.
 4. Run `./scripts/runtime-check.sh proposed <name>...` with every name you propose
    for. Make it the last command before the proposal: your turn ends with the
    proposal, and a note left for later is lost when the user does not answer. Until
    they answer, the body of each PR says that they have not.
 5. End your turn with the proposal, as one message in this order: the full answer to
    what the user asked for, when that was something else (in `/plan`, that the plan
-   goes on once they have answered); the whole table; and numbered choices, with
-   "build nothing" always among them. Then wait for the numbers. The user may see
-   only this message, and nothing that you thought or wrote before a command, so
-   never point to an answer or a table "above". Do not use `AskUserQuestion` for it,
-   in Claude Code or in the middle of `/plan` either: its open question may hide what
-   you wrote before it, and holds the user up until they answer.
-6. Record the answer, for every name you proposed for:
+   goes on once they have answered); the whole table; and the question which rows to
+   build. The number of a row is the choice, and 0 is always "build nothing"; say so.
+   Write no second list of choices with numbers of its own, and give no number to a
+   choice such as "all of them": the user says that in words. Then wait for the
+   numbers. The user may see only this message, and nothing that you thought or wrote
+   before a command, so never point to an answer or a table "above". Do not use
+   `AskUserQuestion` for it, in Claude Code or in the middle of `/plan` either: its
+   open question may hide what you wrote before it, and holds the user up until they
+   answer.
+6. Record the answer, for every name you proposed for. When a number is neither 0 nor
+   a row of the table, or you cannot tell which rows they mean, ask again before you
+   record anything.
    - They want nothing: `./scripts/runtime-check.sh answer <name>... none`. Tell them
      that this clone does not ask again, and that the answer reaches the repository,
      and so the team, with the PR of the next plan (in `/plan`, of this one, which
@@ -139,7 +145,7 @@ the conventions in AGENTS.md and `.codex/AGENTS.override.md`.
 |--------|-------------|-------|
 | Skill invocation | `/skill-name` slash command | `$skill-name` mention or the `/skills` menu (avoid the `/skill-name` form — it collides with built-ins) |
 | Skill body path | `.claude/skills/<name>/SKILL.md` | `.agents/skills/<name>/SKILL.md` |
-| Structured prompts | Numbered choices in the message that ends the turn, not `AskUserQuestion` | Numbered choices in the message that ends the turn |
+| Structured prompts | The row numbers of the table, and 0 for "build nothing", in the message that ends the turn, not `AskUserQuestion` | The row numbers of the table, and 0 for "build nothing", in the message that ends the turn |
 | Recording an answer | `./scripts/runtime-check.sh` writes into the git directory | The sandbox may refuse that; the script then says so, and you ask to run it outside the sandbox |
 
 The drift check (`./scripts/check-skill-sync.sh`) cross-checks both bodies and
