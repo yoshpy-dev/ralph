@@ -87,7 +87,8 @@ check (`docs/outer-loop/README.md`). Two records depend on you:
 - When the user corrects you, or a hook stops your command, run
   `./scripts/outer-loop.sh note <kind> '<one sentence on what went wrong>'` once.
   Take `<kind>` from "Finding kinds" in `docs/insights/README.md`. Write no
-  secret, no name, and no quote of the conversation.
+  secret, no name, and no quote of the conversation. A seat may run it too: the
+  note is not in git, so it is no change outside the seat's scope.
 - The reviewer seat of a feature org adds a `Kind` column, filled from the same
   list, to the findings table of its report.
 
