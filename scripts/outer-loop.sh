@@ -612,18 +612,22 @@ append_proposal_line() {
 
 # protected_by <passage> — print why the passage must not be removed, when it
 # matches a line of PROTECTED_RULES, else nothing. Stops when that file cannot be
-# read.
+# read. A line break inside a Japanese sentence becomes a space in the middle of a
+# word, so the passage is also read without the spaces between Japanese characters.
 protected_by() {
   local hits
   [ -r "$PROTECTED_RULES" ] || die "$PROTECTED_RULES cannot be read, so no removal can be proposed"
-  # shellcheck disable=SC2016  # $text and $re are jq variables
-  hits="$(jq -rRn --arg text "$1" '
-    [inputs | rtrimstr("\r") | select(. != "") | split("\t")
+  # shellcheck disable=SC2016  # $passage and the others are jq variables
+  hits="$(jq -rRn --arg passage "$1" "$JQ_DEFS"'
+    ($passage | one_line) as $text
+    | [$text, ($text | gsub("(?<=[ぁ-んァ-ヶー一-龠、。)」]) (?=[ぁ-んァ-ヶー一-龠「(])"; ""))] as $forms
+    | [inputs | rtrimstr("\r") | select(. != "") | split("\t")
       | if length == 3 and all(.[]; test("[^ ]")) then . else error("a line does not have three fields") end]
     | .[1:]
     | if length > 0 then . else error("there is no rule") end
-    | map(.[0] as $re | select($text | test($re; "i")))[]
-    | "  防ぐ事故: \(.[1])。今ある仕組み: \(.[2])"' <"$PROTECTED_RULES")" ||
+    | map(.[0] as $re | select(any($forms[]; test($re; "i")))
+        | "  防ぐ事故: \(.[1])。今ある仕組み: \(.[2])")
+    | unique[]' <"$PROTECTED_RULES")" ||
     die "$PROTECTED_RULES cannot be read, so no removal can be proposed"
   [ -z "$hits" ] || printf '%s\n' \
     "重大な事故を防ぐ文章なので、削除の案にはできません。hook などの仕組みへ移す案(--stage hook)にしてください" "$hits"

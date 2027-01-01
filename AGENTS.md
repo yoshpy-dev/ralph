@@ -89,7 +89,8 @@ check (`docs/outer-loop/README.md`). Two records depend on you:
   Take `<kind>` from "Finding kinds" in `docs/insights/README.md`. Write no
   secret, no name, and no quote of the conversation. A seat may run it too: the
   note is not in git, so it is no change outside the seat's scope. A seat whose
-  note could not be written puts that sentence in its RESULT.
+  note could not be written puts that sentence in its RESULT, and the leader runs
+  `note` with it.
 - The reviewer seat of a feature org adds a `Kind` column, filled from the same
   list, to the findings table of its report.
 
