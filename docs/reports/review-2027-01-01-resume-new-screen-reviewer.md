@@ -180,3 +180,45 @@ review-1 と review-2 の ID は rebase の前のもので、今はどのブラ�
 ## 確かめていないこと
 
 - rebase のあとのテスト。gate の TASK で走る。PR #397 が変えた Go のコードは `internal/cli` の insights、`internal/insights`、`internal/scaffold` のテストで、この branch が変えたファイルとは重ならない。
+
+# review-4: gate-1 の失敗の直し
+
+- HEAD: 40a3abac7b51719d87b4830fa023fdb076e85a4b
+- BASE: b9ad7acee85c9a83e326160e57649fc7b11da37b(origin/main)
+- GATE: pass(`./scripts/run-static-verify.sh`、終了コード 0、記録は `docs/evidence/verify-2027-01-01-130728.log`)
+- 所見: CRITICAL 0、HIGH 0、MEDIUM 0、LOW 2
+- Merge: merge してよい(もう一度の gate が通ることが前提)
+
+見たのは d5b1646c、40a3abac、973ed745 の 3 コミット。計画の digest は、コマンドで計算しても `e3d14e6649c3` だった。
+
+## 前の節の訂正
+
+gate-1 で落ちた `TestOrgHelp_ClaudesOwnState` は、review-1 の時点の差分でもう落ちる状態だった。review-1〜3 と cross-review c1 では関係するテストを選んで打ち、help の文を求めるこのテストを含めていなかった。前の節の「通った」は、そこに書いた範囲だけを指す。
+
+## 見てほしい点への答え
+
+1. **help の直し**: 合っている。
+   - `TestOrgHelp_ClaudesOwnState` は通った。このテストのファイルは origin/main から変わっていない。help だけを直す前に戻すと落ちるので、直しが効いている。
+   - 元の 1 文はそのまま残り、例外は「The usage limit menu above is the one open dialog it does not skip.」という別の文になった。コードも、Enter だけを求める画面を除けば、`waiting` の座席のうち、利用上限の選択画面で理由が `dialog open` のものだけを進める(`waitsForPerson`)。許可の確認を待つ座席は、選択画面が見えていても飛ばす。help の文はそこを「open dialog」に限っているので、食い違わない。
+2. **README と tech-debt**: 合っている。
+   - README の終了コードの文は、Esc のあとに打てなかった座席も `Errs` に入り、終了コードが 1 になることと合う。
+   - 「だけ」を付けない判断もよい。選択画面が残った座席は、次の resume が同じ手順で閉じる。別の画面に変わった座席には続けられると言っていない。
+   - tech-debt の (c) は、実機の記録の 2 と 4 に合う。`busy` を見たのは Esc のあとで、初めから `busy` の座席として記録されたものはない。ただ、2 周目に `failed` になった座席は、背景のコマンドを残し、選択画面が閉じたあとの上限の行で止まったまま、もう一度の resume で続いた。初めから `busy` だったとみられるが、そのときの状態は記録にないので、今の書き方のままでよい。
+3. **失敗の文が挙げる場所**: 1 か所漏れている(M1)。ほかは、help、README、2 つの仕様、2 つの skill とその写しで、全部そろっている。定数を 5 秒に変えると、このテストは落ちる。
+4. **まだ打っていないテスト**: 見つからなかった。
+   - gate-1 は、shell のテスト 50 本を全部と、Go の全パッケージを打ち、落ちたのは上の 1 本だけである。そのあとに変わったのは、help、`README.md`、`docs/tech-debt/README.md`、テスト 1 本と、report と計画の checkbox だけになる。
+   - implementer の一覧にないのは、`internal/insights`、`internal/gitroot`、`internal/toolchain` と shell のテストである。`internal/org/driver` と `internal/org/protocol` は、含めて打ったかが分からない。この 5 つのパッケージを打ち、全部通った。shell のテストは、変わった文書か写しを読む 10 本を選んで打ち、全部通った。
+   - `internal/cli` は help と resume の 84 件、`internal/org` は文書・skill・選択画面の 260 件を打ち、全部通った(件数はサブテストを含む)。
+
+## 所見
+
+| # | 重大度 | 場所 | 所見 | 直し方 |
+|---|---|---|---|---|
+| M1 | LOW | `internal/org/claude_limit_menu_test.go:162` | 失敗の文に `docs/tech-debt/README.md` がない。582 行目の (g) が「up to 10 s after the Esc」と書いている。定数の名前も書いてあるので、名前で検索すれば見つかる | 場所の並びに `docs/tech-debt/README.md` を足す |
+| M2 | LOW | `.claude/skills/org/SKILL.md:396`(と写し 3 つ) | `resume` の行の終わりは、終了コード 1 を「打つか `resumed` の記録に失敗した座席があるか台帳を読めなければ」と言う。Esc のあとに何も打たずに `failed` になった座席も 1 になるが、そう読めない。README は 40a3abac で同じ所を直した | 「`failed` の座席があるか、`resumed` の記録に失敗したか、台帳を読めなければ 1」にする |
+
+どちらも文だけで、動きの誤りではない。この PR で直すかどうかは leader に任せる。
+
+## 確かめていないこと
+
+- フルのテスト。gate の TASK で走る。implementer が全部打ったという報告は、leader の TASK の文で読んだだけで、出力は見ていない。
