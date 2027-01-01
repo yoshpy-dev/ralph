@@ -166,3 +166,31 @@ claude が 2 回続けて 3 秒以内に答えず、しかもその 3 秒に手�
 
 - フルの test。gate の TASK で走る。
 - 実機の動き。実機の記録は `2eabd3c7` の binary のもので、今回の直しを含まない。余裕の 1 秒と読み直しは、偽の herdr と claude でだけ確かめた。
+
+# review-3: N1 の直し
+
+- HEAD: 4c8956783d41c3761c44394f6802418f0b843e3c(見た差分は `dd3502ad..4c895678`)
+- BASE: f1d9bd12c8654ade19849a2a4ba961012d2c844a(origin/main)
+- GATE: pass(`./scripts/run-static-verify.sh`、終了コード 0、記録は `docs/evidence/verify-2027-01-01-065229.log`)
+- 所見: CRITICAL 0、HIGH 0、MEDIUM 0、LOW 0
+- Merge: merge してよい
+
+N1 は直っている。ロックの下の読みが失敗し、頼れる状態が残らないときだけ、herdr の待ちをもう一度打ってから本文を打つ(`internal/org/send_ready.go:312`)。
+
+## FOCUS への答え(review-3)
+
+1. **打つまでの間**: 1 回目と 2 回目の読みを、答えない、すぐ失敗、2 秒たって失敗、知らない status、`idle`、`busy`、`waiting` の 7 通りずつ組み合わせ、`--timeout-ms` を 800〜31000 で変えて、直しの前と比べた。公式の状態を読めずに herdr の道で打った send は、すべて herdr の確かめの直後(0 秒)に打った。直しの前は最大 3.03 秒だった。2 回目の読みのあいだに手番が始まると、終わるまで待ち、終わらなければ打たない。手番が始まらないときに、届かなくなった send はない。
+2. **足した待ちで時間が尽きたとき**: エラーは、ロックの下の待ちが切れたときと同じ `wait for seat … idle/done again under the lock of its pane` で、打ち直し方の文が付く。打たずに終わった send は、どれも台帳に何も足さず、pane のロックを放していた。
+3. **変わっていないもの**: 2 回目の読みが成功した send と、配線のない org は、呼び出しの順、結果、エラー、Details が前と同じだった。`busy` を保つ send は、打つ直前に画面を読むので待ちを足していない。`waiting` を保つ send は打たない。codex の座席の順は `TestOrgSendState_OtherDriver` が固定している。`unasked` を読むのは send の判定 1 か所だけで、resume と status --live は読まず、出力にも出ない。
+4. **仕様の (c)**: 「読み直しても読めないときは、公式の状態を見ずに、この改訂の前の判定で動く」は、この直しでコードと合うようになった。直す必要はない。
+
+## 所見にしなかったこと(review-3)
+
+- 足した待ちのあいだに手番が終わり、残りが 0.8 秒ほどだと、本文を打ったあとに時間が尽きることがある。手番が期限の直前に終わった座席への send には前からある範囲で、広がってはいない。
+- 足した待ちのエラーは、1 回目に読んだ `idle` を書かない。`Send` の doc comment(`internal/org/verbs.go:535-538`)は、ロックの下の待ちのエラーが読んだ状態も言うと書いている。次に触るときに一言足せばよい。
+
+## 確かめたことと、確かめていないこと(review-3)
+
+- 直しの条件を 1 つずつ変えた 6 通りの変異は、すべてテストが落ちた。
+- `internal/org` の新しい send のテストは `-race` で 2 回、前からある send、status --live、resume、approve、reseat のテストは 1 回ずつ通った。
+- フルの test と実機は確かめていない。測定は偽の herdr と claude で行った。
