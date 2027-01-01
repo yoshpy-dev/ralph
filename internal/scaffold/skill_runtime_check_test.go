@@ -260,7 +260,7 @@ func TestRuntimeCheck_PrShowsAnOpenProposal(t *testing.T) {
 			wantInOrder(t, text,
 				" 5. Create a ready-for-review PR",
 				"`./scripts/runtime-check.sh pr-line`",
-				"when it prints nothing, delete that line",
+				"when it prints nothing, add nothing",
 				"Propose nothing and record no answer before the PR exists",
 				" 10. **Cleanup task worktree",
 				" 11. **Propose a runtime check**",
@@ -268,12 +268,18 @@ func TestRuntimeCheck_PrShowsAnOpenProposal(t *testing.T) {
 				" ## Completion gate ",
 				"`./scripts/runtime-check.sh pr-line` printed, or no `動作の確認` line when it printed nothing",
 			)
-			wantInOrder(t, readRepoText(t, tree+"/pr/template.md"),
+			template := readRepoText(t, tree+"/pr/template.md")
+			wantInOrder(t, template,
 				"\n## Verification\n",
-				"`./scripts/runtime-check.sh pr-line`",
-				"\n- 動作の確認: ",
+				"`./scripts/runtime-check.sh pr-line` が行を出したら、",
+				"出なければ何も足さない",
 				"\n## Risks\n",
 			)
+			// A line to delete would stay in the body when someone forgets it, and
+			// say that an answered proposal is open.
+			if strings.Contains(template, "未整備") {
+				t.Error("the template holds the line that only pr-line may give")
+			}
 		})
 	}
 }
