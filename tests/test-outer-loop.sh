@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
-# test-outer-loop.sh — scripts/outer-loop.sh and its two hook drop-ins, run in
-# scratch repositories. Nothing is written to the records of this repository.
+# test-outer-loop.sh — scripts/outer-loop.sh, its two hook drop-ins, and the
+# check that came out of it (10-plan-path-citations.sh), run in scratch
+# repositories. Nothing is written to the records of this repository.
 #
 # The scratch repositories have a space in their path, and hold copies of the
-# script, the drop-ins, and the hook dispatcher.
+# scripts, the drop-ins, and the hook dispatcher.
 
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 NOTICE_HOOK=.ralph/local/hooks/SessionStart.d/50-outer-loop-notice.sh
 FAILURE_HOOK=.ralph/local/hooks/PostToolUseFailure.d/50-outer-loop-failure.sh
+PLAN_PATH_CHECK=.ralph/local/verify.d/10-plan-path-citations.sh
 
 # The caller can be a seat of a feature org, where the notice is off, or a git
 # hook, which points git at another repository.
@@ -732,6 +734,156 @@ RC=0
 OUT="$(failure s3 'x' | ./.claude/hooks/ralph-dispatch.sh PostToolUseFailure 2>/dev/null)" || RC=$?
 is "without the script, the failure hook prints nothing and exits 0" "0:" "$RC:$OUT"
 
+echo "== The check of the plan paths =="
+# A repository with an archived plan that a file on main cites, and a branch
+# with a plan of its own. Their names are made up.
+OLD=docs/plans/active/2026-01-02-old-plan.md
+NEW=docs/plans/active/2026-03-04-new-plan.md
+new_repo "plan paths"
+for dir in .ralph/local/verify.d docs/plans/active docs/plans/archive docs/evidence docs/reports \
+  docs/insights/events docs/tech-debt "a dir"; do
+  mkdir -p "$dir"
+  : >"$dir/.gitkeep"
+done
+cp "$REPO_ROOT/$PLAN_PATH_CHECK" .ralph/local/verify.d/
+cp "$REPO_ROOT/scripts/xreview-helpers.sh" scripts/
+commit() {
+  git add -A
+  git -c user.name=t -c user.email=t@example.com commit -q -m "$1"
+}
+git checkout -q -b main
+echo plan >docs/plans/archive/2026-01-02-old-plan.md
+printf 'package a\n\n// See %s, D1.\nvar A = 1\n' "$OLD" >a.go
+commit init
+git checkout -q -b feature
+echo plan >"$NEW"
+commit plan
+unset GITHUB_BASE_REF
+# check [<args>] — run the check; sets OUT, ERR, RC.
+check() {
+  RC=0
+  OUT="$("./$PLAN_PATH_CHECK" "$@" 2>"$workdir/err")" || RC=$?
+  ERR="$(cat "$workdir/err")"
+}
+# fails_at <label> <file:line>... — the check fails and names these lines only.
+fails_at() {
+  local label="$1"
+  shift
+  check
+  is "$label" "1 $*" "$RC $(printf '%s\n' "$OUT" | sed -n 's/^  \(.*\)  docs.*/\1/p' | tr '\n' ' ' | sed 's/ $//')"
+}
+# undo — put the branch back to its plan alone.
+undo() { git reset -q --hard "$start" && git clean -fdq; }
+start="$(git rev-parse HEAD)"
+
+check
+is "a branch that adds no such line passes" 0 "$RC"
+cat >b.go <<'EOF'
+// docs/plans/active/x.md and docs/plans/active/2026-03-04-other.md are made up.
+// docs/plans/active/2026-03-04-new-plan-2.md is a longer name.
+// plan 2026-03-04-new-plan, D1, and docs/plans/archive/2026-01-02-old-plan.md
+// docs/plans/active/ alone
+EOF
+commit names
+check
+is "made-up plans, names without a path, and archived paths pass" 0 "$RC"
+printf '// See %s.\n' "$NEW" >>b.go
+commit cite
+fails_at "a committed line with the path of a plan fails" b.go:5
+has "the failure says what to write" "$OUT" "パスでなく計画の名前を書いてください"
+has "the failure names the plan" "$OUT" "  b.go:5  docs/plans/active/2026-03-04-new-plan"
+git mv "$NEW" docs/plans/archive/
+commit archive
+fails_at "it still fails after the plan moved to the archive" b.go:5
+undo
+printf '// See %s, D2.\n' "$OLD" >>a.go
+fails_at "a line not committed yet fails, and the one that was there does not" a.go:5
+undo
+printf 'see (../plans/active/2026-03-04-new-plan.md)\n\nplan docs/plans/active/2026-03-04-new-plan.\n' >"a dir/c d.md"
+printf '++ b/x\n%s and %s\n' "$NEW" "$NEW" >d.txt
+commit forms
+fails_at "other forms of the path, a path with spaces, and a line like a header" "a dir/c d.md:1" "a dir/c d.md:3" d.txt:2
+undo
+for file in docs/plans/active/2026-03-04-new-plan.md docs/reports/r.md docs/insights/events/e.jsonl \
+  docs/evidence/e.md docs/tech-debt/README.md; do
+  echo "$NEW" >>"$file"
+done
+commit records
+check
+is "the records and the register of debts are not read" 0 "$RC"
+undo
+sed 's/D1\./D1 and D2./' a.go >a.new && mv a.new a.go
+commit rewrite
+check
+is "a rewritten line that had the path passes" 0 "$RC"
+printf 'package a\n\n// See %s, D1.\n// Also %s.\nvar A = 2\n' "$OLD" "$OLD" >a.go
+commit second
+fails_at "a second one next to it fails" a.go:4
+undo
+git mv a.go "a dir/moved.go"
+printf 'var B = 2\n' >>"a dir/moved.go"
+commit move
+check
+is "a file that moved with its lines passes" 0 "$RC"
+undo
+git checkout -q main
+printf 'package a\n\nvar A = 1\n' >a.go
+commit "main no longer has the line"
+git checkout -q feature
+check
+is "a line that the base branch lost since does not count" 0 "$RC"
+
+printf '// See %s.\n' "$NEW" >b.go
+commit cite
+git checkout -q main
+git -c user.name=t -c user.email=t@example.com merge -q --no-ff -m merge feature
+check
+is "on the base branch nothing is added" 0 "$RC"
+check --base 'main^1' --head 'main^2'
+is "a merged branch can be read" 1 "$RC"
+has "with its line" "$OUT" "  b.go:1  docs/plans/active/2026-03-04-new-plan"
+echo "// See $OLD" >e.go
+git add e.go
+check --base 'main^2^' --head 'main^2^'
+is "with --head the working tree is not read" 0 "$RC"
+git rm -q -f e.go
+
+git checkout -q feature
+printf '// See %s, D3.\n' "$NEW" >>b.go
+commit again
+fails_at "against the local base branch the new line fails" b.go:2
+git update-ref refs/remotes/origin/trunk feature
+RC=0
+OUT="$(GITHUB_BASE_REF=trunk "./$PLAN_PATH_CHECK")" || RC=$?
+is "in CI the base is the one of the pull request" 0 "$RC"
+git update-ref refs/remotes/origin/main feature
+check
+is "the base branch of origin comes before the local one" 0 "$RC"
+git update-ref -d refs/remotes/origin/main
+RC=0
+ERR="$(GITHUB_BASE_REF=nope "./$PLAN_PATH_CHECK" 2>&1)" || RC=$?
+is "a base branch that is not there fails" \
+  "2:10-plan-path-citations.sh: there is no branch nope to compare with, here or in origin" "$RC:$ERR"
+git checkout -q --orphan alone
+commit alone
+check
+is "a branch with no merge base fails" 2 "$RC"
+check --base nope
+is "an unknown --base fails" 2 "$RC"
+for args in '--base' '--head' '--nope' 'x'; do
+  # shellcheck disable=SC2086  # the words are separate arguments
+  check $args
+  is "'$args' exits 2" 2 "$RC"
+done
+git checkout -q feature
+cp "$REPO_ROOT/scripts/ralph-config.sh" scripts/
+mkdir "$workdir/stub"
+printf '#!/bin/sh\necho "ralph.local.toml: a mistake" >&2\nexit 3\n' >"$workdir/stub/ralph"
+chmod +x "$workdir/stub/ralph"
+PATH="$workdir/stub:$PATH" check
+is "a base branch setting that cannot be read fails" 2 "$RC"
+has "and the reason is shown" "$ERR" "ralph.local.toml: a mistake"
+
 echo "== Wrong arguments =="
 new_repo arguments
 for args in '' 'nope' 'list --nope' 'notice x' 'record-failure x' 'history' 'propose' 'proposals x' \
@@ -745,13 +897,14 @@ has "--help shows the usage" "$OUT" "Usage:"
 
 echo "== The files in this repository =="
 cd "$REPO_ROOT"
-for file in scripts/outer-loop.sh "$NOTICE_HOOK" "$FAILURE_HOOK"; do
-  # The dispatcher passes over a drop-in without the bit and says nothing.
+for file in scripts/outer-loop.sh "$NOTICE_HOOK" "$FAILURE_HOOK" "$PLAN_PATH_CHECK"; do
+  # The dispatcher and run-verify.sh pass over a drop-in without the bit and say
+  # nothing.
   [ -x "$file" ] && ok "$file is executable" || ng "$file is executable"
 done
 if command -v shellcheck >/dev/null 2>&1; then
   # scripts/verify.local.sh does not read .ralph/local/.
-  if OUT="$(shellcheck --severity=warning "$NOTICE_HOOK" "$FAILURE_HOOK" 2>&1)"; then
+  if OUT="$(shellcheck --severity=warning "$NOTICE_HOOK" "$FAILURE_HOOK" "$PLAN_PATH_CHECK" 2>&1)"; then
     ok "shellcheck passes for the drop-ins"
   else
     ng "shellcheck passes for the drop-ins" "$OUT"
