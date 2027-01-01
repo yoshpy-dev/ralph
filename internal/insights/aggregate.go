@@ -187,6 +187,11 @@ func Aggregate(events []Event, stats ReadStats) *AggregateResult {
 		ps.Findings.Low += ev.Findings.Low
 
 		for kind, n := range ev.FindingKinds {
+			// insights-append.sh refuses a count below 1; a hand-written
+			// event can still have one.
+			if n < 1 {
+				continue
+			}
 			kindCounts[kind] += n
 		}
 

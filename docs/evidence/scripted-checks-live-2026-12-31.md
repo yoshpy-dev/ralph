@@ -13,7 +13,8 @@
 - v9.1.0 の下流への `ralph upgrade` は、リリースノートの項目と 1 か所だけ違った。
   報告書の Advisories は 7 件ではなく 9 件で、`docs/reports/templates/` の
   `cross-review-triage-report.md` と `review-report.md` が項目の一覧にない(3)。
-  main を取り込んだあとも同じ(6)
+  main を取り込んだあとも同じ(6)。計画の一覧は、そのあとのコミット
+  「docs: match the scripted checks plan to the measured upgrade」で 9 つに直した
 - Codex の custom agent は、1 回目はモデルの指定のために動かなかった(4)。main を
   取り込んだあとは 2 つとも動き、報告書を `--pr-gate` が読め、古い文書も直った(6)
 - Linux のコンテナでは、2 つのテストがどちらも通った(5)
@@ -364,7 +365,9 @@ main だけで updated になるもう 1 つの `ralph-workflow.md` は、前回
 どれも 0、2 回目の upgrade も 0(no-op)。`check-pipeline-sync.sh` の `FAIL` は 3 と同じ 5 行。
 
 3 の突き合わせは変わらず、リリースノートの項目と違うのは、手で直す文書が 7 つでなく
-9 つの 1 か所。`.codex/config.toml` と `/explain` の項目は、#393 と #394 のほうに要る。
+9 つの 1 か所。この違いは、そのあとのコミット
+「docs: match the scripted checks plan to the measured upgrade」で計画の一覧を 9 つに直して
+なくなった。`.codex/config.toml` と `/explain` の項目は、#393 と #394 のほうに要る。
 
 ## 確かめの途中の誤り
 

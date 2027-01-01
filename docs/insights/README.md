@@ -84,7 +84,9 @@ Each finding has one kind. When two fit, take the one that names the cause:
 `edge-case` and `logic-error` are for a wrong result that no other kind
 explains. Events written before the field existed have no `finding_kinds`, and
 neither does an event with nothing to count. Nothing compares the total of the
-kinds with the counts in `findings`.
+kinds with the counts in `findings`. An event whose `finding_kinds` has another
+form, such as `{"naming": "1"}`, is skipped as a whole, its counts in `findings`
+included.
 
 A count is the sum of what the events say, so one finding can be counted more
 than once: again in a second self-review, or in the cross-review. To see

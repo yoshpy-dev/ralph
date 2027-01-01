@@ -222,6 +222,7 @@ func TestTemplateBaseCodexAssetsExist(t *testing.T) {
 		".codex/AGENTS.override.md",
 		".codex/README.md",
 		".codex/agents/doc-maintainer.toml",
+		".codex/agents/implementer.toml",
 		".codex/agents/reviewer.toml",
 		".codex/hooks/README.md",
 		".agents/skills/.gitkeep",

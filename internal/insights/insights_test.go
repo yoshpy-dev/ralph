@@ -419,6 +419,39 @@ func TestAggregate_FindingKindsSummedMostFrequentFirst(t *testing.T) {
 	}
 }
 
+func TestAggregate_FindingKindCountsBelowOneAreNotAdded(t *testing.T) {
+	events, stats := readKindEvents(t,
+		`{"naming":-3,"typo":0,"error-handling":2}`,
+		`{"error-handling":-1,"stale-doc":1}`,
+	)
+	if stats.SkippedLines != 0 || len(events) != 2 {
+		t.Fatalf("events = %d, skipped = %d; want 2 and 0", len(events), stats.SkippedLines)
+	}
+
+	want := []FindingKindCount{
+		{Kind: "error-handling", Count: 2},
+		{Kind: "stale-doc", Count: 1},
+	}
+	if got := Aggregate(events, stats).FindingKinds; !slices.Equal(got, want) {
+		t.Errorf("FindingKinds = %v, want %v", got, want)
+	}
+}
+
+func TestReadEvents_FindingKindsOfAnotherFormSkipTheEvent(t *testing.T) {
+	for name, kinds := range map[string]string{
+		"a string count":   `{"naming":"1"}`,
+		"a fraction count": `{"naming":1.5}`,
+		"a list":           `["naming"]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			events, stats := readKindEvents(t, kinds, `{"naming":1}`)
+			if len(events) != 1 || stats.SkippedLines != 1 {
+				t.Errorf("events = %d, skipped = %d; want 1 and 1", len(events), stats.SkippedLines)
+			}
+		})
+	}
+}
+
 func TestAggregate_NoFindingKindsIsAnEmptyJSONList(t *testing.T) {
 	for name, kinds := range map[string][]string{
 		"no event":            nil,

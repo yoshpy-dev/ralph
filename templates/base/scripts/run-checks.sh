@@ -81,6 +81,9 @@ set -eu
 #   - A | inside a cell is written \|. A blank line or a comment ends a table.
 #   - Text in an HTML comment or a code fence is not read, in the plan and in
 #     the report. A comment that spans lines starts at the start of a line.
+#   - Nor is any other text outside the tables and the two lines above: a
+#     finding written as a list item, "- CRITICAL: ...", passes unseen. Write
+#     every open finding as a row of the findings table.
 #
 # checks-result holds key=value lines:
 #   verdict=pass|fail            pass exactly when the run exited 0
