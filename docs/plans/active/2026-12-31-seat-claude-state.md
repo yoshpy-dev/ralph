@@ -155,16 +155,16 @@ DECISION は「入力欄に文がある」画面を打たない側に入れて�
 
 ## Acceptance criteria
 
-- [ ] AC1: 公式の状態から、claude の座席が動いているか、人の対応待ちか(理由つき)、空いているかを、画面を読まずに得られる。座席と行は session ID か pid で対応付き、同じ作業ディレクトリの 2 つの座席を取り違えない
-- [ ] AC2: コマンドがない、終了コードが 0 でない、時間切れ、JSON でない、合う行がない、行が 2 つ以上合う、知らない `status` のどれでも、初めから読めなければ、send、resume、status --live は今と同じ動きをする。1 回の send か resume の中で `waiting` か `busy` を読んだあとに読めなくなったときは、前の状態のまま扱う。herdr がずっと `done` と言い、公式の状態が `waiting` から「読めない」に変わる send が、時間切れまで何も打たず、何も記録しないことをテストが固定する
-- [ ] AC3: `ralph org status --live` の表と `--json` が、公式の状態と、判定の方法(`claude agents` か `screen`)を座席ごとに出す。`sent` の Details に `claude_state=` が残る
-- [ ] AC4: 「send の動き」の表のすべての組をテストが固定する。公式は 4 通り、herdr は 2 通りで、画面は次の 9 通りとする。入力待ち、手番の終わりの行がないだけの `unknown`(短い手番のあとと、recap のあと)、候補だけがある、下書きがある、選択、動作中、Enter を求める、入力欄がない、最後がプロンプト。同じテストが、今打たない組で新しく打つものがないことを確かめる
-- [ ] AC5: `waiting` の座席、`busy` で herdr が `working` の座席、`busy` で「打てる画面」でない座席(下書き、選択、動作中、Enter を求める、入力欄がない、最後がプロンプト、2 回の画面が違う)には、send が何も打たず、何も記録せず、終了コード 1 で終わる。エラーは公式の状態を言う。ロックの下で状態が変わったときも同じ
-- [ ] AC6: resume は「resume の動き」の表のとおりに動く
-- [ ] AC7: 一覧は herdr server の `CLAUDE_CONFIG_DIR` で読む。値があるとき、変数がないとき、読めないとき、値のディレクトリがないときの 4 つをテストが固定する。ないディレクトリは渡さない
-- [ ] AC8: `ralph doctor` が、`claude agents --json` が使えるときは pass、使えないときは warn を 1 行出す。driver_pool に claude がなければ出さない
+- [x] AC1: 公式の状態から、claude の座席が動いているか、人の対応待ちか(理由つき)、空いているかを、画面を読まずに得られる。座席と行は session ID か pid で対応付き、同じ作業ディレクトリの 2 つの座席を取り違えない
+- [x] AC2: コマンドがない、終了コードが 0 でない、時間切れ、JSON でない、合う行がない、行が 2 つ以上合う、知らない `status` のどれでも、初めから読めなければ、send、resume、status --live は今と同じ動きをする。1 回の send か resume の中で `waiting` か `busy` を読んだあとに読めなくなったときは、前の状態のまま扱う。herdr がずっと `done` と言い、公式の状態が `waiting` から「読めない」に変わる send が、時間切れまで何も打たず、何も記録しないことをテストが固定する
+- [x] AC3: `ralph org status --live` の表と `--json` が、公式の状態と、判定の方法(`claude agents` か `screen`)を座席ごとに出す。`sent` の Details に `claude_state=` が残る
+- [x] AC4: 「send の動き」の表のすべての組をテストが固定する。公式は 4 通り、herdr は 2 通りで、画面は次の 9 通りとする。入力待ち、手番の終わりの行がないだけの `unknown`(短い手番のあとと、recap のあと)、候補だけがある、下書きがある、選択、動作中、Enter を求める、入力欄がない、最後がプロンプト。同じテストが、今打たない組で新しく打つものがないことを確かめる
+- [x] AC5: `waiting` の座席、`busy` で herdr が `working` の座席、`busy` で「打てる画面」でない座席(下書き、選択、動作中、Enter を求める、入力欄がない、最後がプロンプト、2 回の画面が違う)には、send が何も打たず、何も記録せず、終了コード 1 で終わる。エラーは公式の状態を言う。ロックの下で状態が変わったときも同じ
+- [x] AC6: resume は「resume の動き」の表のとおりに動く
+- [x] AC7: 一覧は herdr server の `CLAUDE_CONFIG_DIR` で読む。値があるとき、変数がないとき、読めないとき、値のディレクトリがないときの 4 つをテストが固定する。ないディレクトリは渡さない
+- [x] AC8: `ralph doctor` が、`claude agents --json` が使えるときは pass、使えないときは warn を 1 行出す。driver_pool に claude がなければ出さない
 - [ ] AC9: 分離した herdr の実機で、次を確かめて記録する。Monitor を残した座席に send が届く。画面は 4 通りを確かめる(手番の終わりの行がある、短い手番でその行が出ていない、recap が出ている、入力の候補が出ている)。入力欄に下書きがある座席には何も打たない。`/config` を開いた座席と許可待ちの座席に何も打たない。別の `CLAUDE_CONFIG_DIR` の herdr server の座席の状態が読める。`claude agents` が使えないときに今の判定で送れる
-- [ ] AC10: 予約した範囲の文書が新しい動きを言い、写しがそろう。`agent-messaging.md` など予約の外の文書は、直さずに PR の本文の「予約外の文書の follow-up」に書く
+- [x] AC10: 予約した範囲の文書が新しい動きを言い、写しがそろう。`agent-messaging.md` など予約の外の文書は、直さずに PR の本文の「予約外の文書の follow-up」に書く
 
 ## Implementation outline
 
@@ -212,10 +212,10 @@ DECISION は「入力欄に文がある」画面を打たない側に入れて�
 ## Progress checklist
 
 - [x] Plan reviewed — 計画助言: codex(gpt-6-astra、xhigh)。HIGH 1 件を採って計画に入れた(拒む側の状態を、読み取りの失敗で解かない)
-- [ ] Plan approved
+- [x] Plan approved
 - [x] Branch created
-- [ ] Implementation started
-- [ ] Review artifact created
+- [x] Implementation started
+- [x] Review artifact created
 - [ ] Verification artifact created
 - [ ] Test artifact created
 - [ ] PR created
