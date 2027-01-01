@@ -1,7 +1,7 @@
 # resume-new-screen
 
-- Status: Draft
-- Approved: TBD
+- Status: Approved
+- Approved: 2027-01-01 sha256:e3d14e6649c3
 - Owner: Claude Code
 - Date: 2027-01-01
 - Related request: issue #389(分割計画 flow-improve-2 の機能 resume-new-screen)
@@ -236,7 +236,7 @@ S6 の測定を受けて足した(理由は「決めたこと」の初めの項)
 ## Progress checklist
 
 - [x] Plan reviewed — 計画助言: codex(gpt-6-astra、xhigh)。MEDIUM 1 件を採り、Esc のあとの Claude Code 自身の状態の読み直しを S4 と AC6 に入れた
-- [ ] Plan approved
+- [x] Plan approved
 - [x] Branch created
 - [x] Implementation started
 - [ ] Review artifact created
