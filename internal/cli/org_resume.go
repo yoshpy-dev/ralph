@@ -62,12 +62,12 @@ func newOrgResumeCmd(orgID, stateDir, configPath *string) *cobra.Command {
 			"herdr server's CLAUDE_CONFIG_DIR), and again under the pane's lock. That\n" +
 			"state only ever keeps it from typing. It skips a seat that waits for a\n" +
 			"person (a permission prompt, an open dialog), unless the screen asks for\n" +
-			"Enter alone or the open dialog is the usage limit menu, and a busy one\n" +
-			"unless its screen stays the same, on two reads 3 seconds apart and under\n" +
-			"the lock: Claude Code also calls a seat busy whose turn ended with a\n" +
-			"Monitor or a background command left. The reason of such a seat starts\n" +
-			"with \"claude agents --json:\". When the state cannot be read, it goes by\n" +
-			"herdr and the screen alone.\n" +
+			"Enter alone, and a busy one unless its screen stays the same, on two reads\n" +
+			"3 seconds apart and under the lock: Claude Code also calls a seat busy\n" +
+			"whose turn ended with a Monitor or a background command left. The usage\n" +
+			"limit menu above is the one open dialog it does not skip. The reason of a\n" +
+			"seat skipped for that state starts with \"claude agents --json:\". When the\n" +
+			"state cannot be read, it goes by herdr and the screen alone.\n" +
 			"\n" +
 			"It prints one line per seat: what it did (resumed, entered, waiting,\n" +
 			"skipped, or failed), the seat (<org_id>/<seat_id>, or director <id>), its\n" +
