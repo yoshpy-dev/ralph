@@ -1,0 +1,449 @@
+#!/usr/bin/env python3
+"""drive-terminal -- runs a program in a terminal of its own and operates it.
+
+Usage:
+  python3 drive-terminal [--limit SECONDS] [--exit CODE] [--size COLUMNSxROWS]
+                         PROGRAM [ARGUMENT...] < STEPS
+
+STEPS has one step per line; empty lines and lines that start with "#" are
+passed over:
+  wait TEXT   until TEXT is on one line of the screen
+  type TEXT   types TEXT
+  key NAME    enter, tab, space, esc, backspace, up, down, right, left, or
+              ctrl-<letter>
+Before each "type" and "key", wait for a text that was not there before the last
+one. Otherwise the program may not have read it yet.
+
+After the last step, the program has to end by itself with exit code CODE (0
+when not given), and everything has to be done within SECONDS (60).
+
+Prints the last screen. Exit codes: 0 all of that happened; 1 something did not,
+and the last line says what was expected and what came; 2 a mistake in the
+arguments or the steps, and the program was not started.
+
+Only the standard library is used. The screen is a small part of an xterm, which
+is enough for prompts and for programs that draw the whole screen.
+"""
+
+import codecs
+import fcntl
+import os
+import pty
+import re
+import select
+import signal
+import struct
+import sys
+import termios
+import time
+import unicodedata
+
+KEYS = {
+    "enter": "\r",
+    "tab": "\t",
+    "space": " ",
+    "esc": "\x1b",
+    "backspace": "\x7f",
+    "up": "\x1b[A",
+    "down": "\x1b[B",
+    "right": "\x1b[C",
+    "left": "\x1b[D",
+}
+KEYS.update({"ctrl-" + chr(code + 96): chr(code) for code in range(1, 27)})
+
+# One thing a program can write: a sequence with parameters, a text for the
+# terminal such as a title, a choice of characters, a short sequence, or one
+# character.
+WRITTEN = re.compile(
+    r"\x1b\[(?P<args>[0-?]*)(?P<between>[ -/]*)(?P<end>[@-~])"
+    r"|\x1b[\]PX^_].*?(?:\x07|\x1b\\)"
+    r"|\x1b[ -/]+[0-~]"
+    r"|\x1b(?P<short>[0-OQ-WYZ\\`-~])"
+    r"|(?P<char>[^\x1b])",
+    re.DOTALL,
+)
+
+
+class Mistake(Exception):
+    """A mistake in the arguments or the steps."""
+
+
+class Failed(Exception):
+    """What was expected, and what came."""
+
+
+class Screen:
+    """What the terminal shows."""
+
+    def __init__(self, columns, rows):
+        self.columns, self.rows = columns, rows
+        self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
+        self.rest = ""  # the beginning of a sequence that is not complete yet
+        self.above = []  # the lines that scrolled off since the last key
+        self.clear()
+
+    def clear(self):
+        self.lines = [self.blank() for _ in range(self.rows)]
+        self.row = self.column = 0
+        self.top, self.bottom = 0, self.rows - 1
+        self.saved = (0, 0)
+        self.last = " "
+
+    def blank(self):
+        return [" "] * self.columns
+
+    def text(self):
+        return [line.rstrip() for line in self.above + ["".join(cells) for cells in self.lines]]
+
+    def last_line(self):
+        return next((line for line in reversed(self.text()) if line), "")
+
+    def feed(self, data):
+        """Shows what the program wrote. Returns what a terminal answers."""
+        text = self.rest + self.decoder.decode(data)
+        at, answers = 0, ""
+        while at < len(text):
+            found = WRITTEN.match(text, at)
+            if not found:
+                break
+            at = found.end()
+            if found["char"]:
+                self.character(found["char"])
+            elif found["short"]:
+                self.short_sequence(found["short"])
+            elif found["end"] and not found["between"]:
+                answers += self.sequence(found["args"], found["end"])
+        self.rest = text[at:]
+        return answers
+
+    def character(self, char):
+        if char == "\r":
+            self.column = 0
+        elif char in "\n\v\f":
+            self.line_feed()
+        elif char == "\b":
+            self.column = max(min(self.column, self.columns - 1) - 1, 0)
+        elif char == "\t":
+            self.column = min(self.column // 8 * 8 + 8, self.columns - 1)
+        elif char >= " " and char != "\x7f":
+            self.put(char)
+
+    def put(self, char):
+        if unicodedata.combining(char) or char in "\u200d\ufe0e\ufe0f":
+            return
+        width = 2 if unicodedata.east_asian_width(char) in "WF" else 1
+        if self.column + width > self.columns:
+            self.column = 0
+            self.line_feed()
+        cells = self.lines[self.row]
+        # The second cell of a wide character is empty. Half of one that is
+        # written over becomes a blank.
+        if cells[self.column] == "":
+            cells[self.column - 1] = " "
+        after = self.column + width
+        if after < self.columns and cells[after] == "":
+            cells[after] = " "
+        cells[self.column : after] = [char] + [""] * (width - 1)
+        self.column = after
+        self.last = char
+
+    def line_feed(self):
+        if self.row == self.bottom:
+            self.scroll(self.top, 1)
+        elif self.row < self.rows - 1:
+            self.row += 1
+
+    def scroll(self, top, count):
+        """Moves the lines from top to the bottom margin up, or down when count
+        is negative."""
+        for _ in range(min(abs(count), self.rows)):
+            if count > 0:
+                gone = self.lines.pop(top)
+                if top == 0:
+                    self.above.append("".join(gone))
+                self.lines.insert(self.bottom, self.blank())
+            else:
+                self.lines.pop(self.bottom)
+                self.lines.insert(top, self.blank())
+
+    def short_sequence(self, name):
+        if name == "7":
+            self.saved = (self.row, self.column)
+        elif name == "8":
+            self.row, self.column = self.saved
+        elif name == "M":
+            if self.row == self.top:
+                self.scroll(self.top, -1)
+            else:
+                self.row = max(self.row - 1, 0)
+        elif name in "DE":
+            self.column = 0 if name == "E" else self.column
+            self.line_feed()
+        elif name == "c":
+            self.clear()
+
+    def sequence(self, args, end):
+        if args[:1] in ("<", "=", ">", "?"):
+            # The other screen of a full-screen program starts empty.
+            if end in "hl" and re.search(r"\b(47|1047|1049)\b", args):
+                self.clear()
+            return ""
+        numbers = [int(number or 0) for number in re.split("[;:]", args)]
+        count = numbers[0] or 1
+        row, column = self.row, min(self.column, self.columns - 1)
+        cells = self.lines[row]
+        if end == "n":
+            return "\x1b[%d;%dR" % (row + 1, column + 1) if numbers[0] == 6 else "\x1b[0n"
+        if end == "c":
+            return "\x1b[?1;2c"
+        if end == "A":
+            row -= count
+        elif end in "Be":
+            row += count
+        elif end in "Ca":
+            column += count
+        elif end == "D":
+            column -= count
+        elif end in "EF":
+            row, column = row + (count if end == "E" else -count), 0
+        elif end in "G`":
+            column = count - 1
+        elif end == "d":
+            row = count - 1
+        elif end in "Hf":
+            row, column = count - 1, (numbers[1:] or [1])[0] - 1
+        elif end == "J":
+            self.erase_lines(numbers[0])
+        elif end == "K":
+            first = 0 if numbers[0] else column
+            last = column + 1 if numbers[0] == 1 else self.columns
+            cells[first:last] = [" "] * (last - first)
+        elif end == "X":
+            last = min(column + count, self.columns)
+            cells[column:last] = [" "] * (last - column)
+        elif end == "P":
+            del cells[column : column + count]
+            cells += [" "] * (self.columns - len(cells))
+        elif end == "@":
+            cells[column:column] = [" "] * min(count, self.columns)
+            del cells[self.columns :]
+        elif end in "LM" and self.top <= row <= self.bottom:
+            kept = len(self.above)
+            self.scroll(row, count if end == "M" else -count)
+            del self.above[kept:]  # deleted, not scrolled off
+        elif end in "ST":
+            self.scroll(self.top, count if end == "S" else -count)
+        elif end == "r":
+            self.top = count - 1
+            self.bottom = min((numbers[1:] or [0])[0] or self.rows, self.rows) - 1
+            row = column = 0
+        elif end == "b":
+            for _ in range(min(count, self.columns)):
+                self.put(self.last)
+            return ""
+        elif end == "s":
+            self.saved = (row, column)
+        elif end == "u":
+            row, column = self.saved
+        else:
+            return ""
+        self.row = max(0, min(row, self.rows - 1))
+        self.column = max(0, min(column, self.columns - 1))
+        return ""
+
+    def erase_lines(self, part):
+        """0: from the cursor to the end, 1: up to the cursor, else all."""
+        here = self.lines[self.row]
+        column = min(self.column, self.columns - 1)
+        if part == 0:
+            here[column:] = [" "] * (self.columns - column)
+            cleared = range(self.row + 1, self.rows)
+        elif part == 1:
+            here[: column + 1] = [" "] * (column + 1)
+            cleared = range(self.row)
+        else:
+            cleared = range(self.rows)
+        for row in cleared:
+            self.lines[row] = self.blank()
+
+
+class Program:
+    """A program in a terminal of its own."""
+
+    def __init__(self, command, columns, rows, limit):
+        self.screen = Screen(columns, rows)
+        self.limit = limit
+        self.deadline = time.monotonic() + limit
+        self.code = None  # its exit code, once it has ended
+        self.open = True
+        self.pid, self.terminal = pty.fork()
+        if self.pid == 0:
+            self.become(command, columns, rows)
+
+    @staticmethod
+    def become(command, columns, rows):
+        try:
+            fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
+            # A shell starts a background process with INT and QUIT ignored.
+            for number in (signal.SIGINT, signal.SIGQUIT, signal.SIGPIPE, signal.SIGTERM, signal.SIGHUP):
+                signal.signal(number, signal.SIG_DFL)
+            os.environ["TERM"] = "xterm"
+            os.execvp(command[0], command)
+        except OSError as error:
+            os.write(1, ("cannot run %s: %s" % (command[0], error.strerror)).encode())
+        finally:
+            os._exit(127)
+
+    def read(self):
+        """Takes in what the program wrote, and looks whether it ended."""
+        readable = self.open and select.select([self.terminal], [], [], 0.05)[0]
+        if readable:
+            try:
+                data = os.read(self.terminal, 65536)
+            except OSError:  # Linux says so when the other side is closed
+                data = b""
+            if data:
+                self.send(self.screen.feed(data))
+                return
+            self.open = False
+        if self.code is None:
+            pid, status = os.waitpid(self.pid, os.WNOHANG)
+            if pid:
+                self.code = os.WEXITSTATUS(status) if os.WIFEXITED(status) else 128 + os.WTERMSIG(status)
+            elif not self.open:
+                time.sleep(0.05)
+        else:
+            self.open = False  # ended, and nothing is left to read
+
+    def send(self, text):
+        try:
+            if text:
+                os.write(self.terminal, text.encode())
+        except OSError:
+            pass  # it has ended, which the next wait tells
+
+    def ended(self):
+        return self.code is not None and not self.open
+
+    def late(self):
+        return time.monotonic() > self.deadline
+
+    def wait_for(self, text):
+        while not any(text in line for line in self.screen.text()):
+            if self.ended():
+                raise Failed(
+                    'expected "%s" on the screen, but the program ended with exit code %d; it showed "%s"'
+                    % (text, self.code, self.screen.last_line())
+                )
+            if self.late():
+                raise Failed(
+                    'expected "%s" on the screen within %ds, got "%s"' % (text, self.limit, self.screen.last_line())
+                )
+            self.read()
+
+    def press(self, text):
+        self.screen.above = []
+        self.send(text)
+
+    def wait_for_end(self, code):
+        while not self.ended():
+            if self.late():
+                raise Failed(
+                    'expected the program to end within %ds; it showed "%s"' % (self.limit, self.screen.last_line())
+                )
+            self.read()
+        if self.code != code:
+            raise Failed(
+                'expected the program to end with exit code %d, got %d; it showed "%s"'
+                % (code, self.code, self.screen.last_line())
+            )
+
+    def stop(self):
+        """Ends the program, and what it left behind in its terminal."""
+        for number, tries in ((signal.SIGTERM, 20), (signal.SIGKILL, 20)):
+            for _ in range(tries):
+                try:
+                    os.killpg(self.pid, number)
+                    if self.code is None and os.waitpid(self.pid, os.WNOHANG)[0]:
+                        self.code = -1
+                except OSError:
+                    return  # nobody is left
+                time.sleep(0.1)
+
+
+def read_steps(lines):
+    steps = []
+    for number, line in enumerate(lines, 1):
+        line = line.rstrip("\r\n")
+        if not line.strip() or line.startswith("#"):
+            continue
+        kind, _, rest = line.partition(" ")
+        if kind not in ("wait", "type", "key"):
+            raise Mistake('step %d: unknown step "%s"' % (number, kind))
+        if not rest:
+            raise Mistake('step %d: "%s" needs something after it' % (number, kind))
+        if kind == "key" and rest not in KEYS:
+            raise Mistake('step %d: unknown key "%s"' % (number, rest))
+        steps.append((kind, rest))
+    return steps
+
+
+def read_arguments(arguments):
+    options = {"--limit": "60", "--exit": "0", "--size": "120x40"}
+    while arguments and arguments[0] in options:
+        if len(arguments) < 2:
+            raise Mistake("%s needs a value" % arguments[0])
+        options[arguments[0]] = arguments[1]
+        arguments = arguments[2:]
+    if not arguments:
+        raise Mistake("no program")
+    if arguments[0].startswith("-"):
+        raise Mistake('unknown option "%s"' % arguments[0])
+    try:
+        columns, rows = map(int, options["--size"].split("x"))
+        return arguments, int(options["--limit"]), int(options["--exit"]), columns, rows
+    except ValueError:
+        raise Mistake("--limit and --exit take a number, and --size takes COLUMNSxROWS") from None
+
+
+def end_early(*_):
+    # A second signal must not cut Program.stop short.
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(number, signal.SIG_IGN)
+    sys.exit(143)
+
+
+def main():
+    if sys.argv[1:] in (["-h"], ["--help"]):
+        print(__doc__.strip())
+        return 0
+    try:
+        command, limit, code, columns, rows = read_arguments(sys.argv[1:])
+        steps = read_steps(sys.stdin)
+    except Mistake as mistake:
+        print("drive-terminal: %s" % mistake, file=sys.stderr)
+        return 2
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(number, end_early)
+    program = Program(command, columns, rows, limit)
+    failure = None
+    try:
+        for kind, rest in steps:
+            if kind == "wait":
+                program.wait_for(rest)
+            else:
+                program.press(KEYS[rest] if kind == "key" else rest)
+        program.wait_for_end(code)
+    except Failed as failed:
+        failure = failed
+    finally:
+        program.stop()
+    print("\n".join(program.screen.text()).strip("\n"))
+    if failure:
+        print(failure)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

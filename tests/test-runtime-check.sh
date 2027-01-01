@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # tests/test-runtime-check.sh -- scripts/runtime-check.sh: what it reads as the
 # stack, where an answer is kept and who sees it, and when it says a check was
-# built, proved, or planned; and the SessionStart hook that tells the model of a
-# stack for which nothing was proposed (plan 2027-01-01-runtime-check, slices S1
-# and S2).
+# built, proved, or planned; the SessionStart hook that tells the model of a
+# stack for which nothing was proposed; and the samples of the runtime-check
+# skill, run with stand-in apps (plan 2027-01-01-runtime-check, slices S1 to S3).
 #
 # Every case works in a small repository of its own below one temporary
 # directory, so nothing is written to this repository or its git directory.
 # Each section is a function with a directory of its own, and the sections run
-# in eight lanes at a time (the end of this file), because starting processes is
-# what takes the time.
+# in twelve lanes at a time (the end of this file), because starting processes
+# is what takes the time.
 # The checks that `prove` runs are stand-ins (write_check): they say what the
 # file `app` in their repository tells them to.
 set -u
@@ -193,6 +193,14 @@ case "$(cat "$root/app")" in
 esac
 EOF
   chmod +x "$repo/${1:-$CHECK}"
+}
+
+# running_of <file> -- the process ids of the file that are still running.
+running_of() {
+  local pid
+  while IFS= read -r pid; do
+    if kill -0 "$pid" 2> /dev/null; then echo "$pid"; fi
+  done < "$1"
 }
 
 # new_checked_repo -- a Next.js app with the stand-in check, all committed.
@@ -606,14 +614,6 @@ fi
 
 section_E() {
 echo "E. prove"
-
-# running_of <file> -- the process ids of the file that are still running.
-running_of() {
-  local pid
-  while IFS= read -r pid; do
-    if kill -0 "$pid" 2> /dev/null; then echo "$pid"; fi
-  done < "$1"
-}
 
 proofs_of() { cat "$(git -C "$1" rev-parse --absolute-git-dir)/ralph/runtime-check-proofs" 2> /dev/null; }
 
@@ -1188,6 +1188,565 @@ run_hook
 silent "outside a repository"
 }
 
+# The samples of the skill. Each runs as it is, except for its time limits, with
+# a stand-in app that the file app tells what to do, as above. The apps write
+# their process ids into the file pids.
+
+SAMPLES="$REPO_ROOT/.claude/skills/runtime-check/samples"
+CLI_CHECK=.ralph/local/test.d/runtime-check-cli.sh
+
+# use_sample <sample> <script> [<sed argument>...] -- puts a copy of the sample
+# into the current repository, and its helpers next to it.
+use_sample() {
+  local sample="$1"
+  used="$2"
+  shift 2
+  mkdir -p "$repo/.ralph/local/test.d" "$repo/.ralph/local/runtime-check" "$area/tmp"
+  cp "$SAMPLES/drive-terminal" "$repo/.ralph/local/runtime-check/"
+  sed -e 's/^START_LIMIT=.*/START_LIMIT=30/' -e 's/^TOTAL_LIMIT=.*/TOTAL_LIMIT=60/' "$@" \
+    "$SAMPLES/$sample" > "$repo/$used"
+  chmod +x "$repo/$used"
+}
+
+# run_sample -- runs the sample in use. Sets out, rc, lines (what it says about
+# the run, without the seconds), and took.
+run_sample() {
+  local began
+  : > "$repo/pids"
+  began="$(date +%s)"
+  out="$(cd "$repo" && PATH="$repo/bin:$PATH" TMPDIR="$area/tmp" "./$used" 2>&1)"
+  rc=$?
+  took="$(($(date +%s) - began))"
+  # The log of an app may hold bytes that are not text.
+  lines="$(printf '%s\n' "$out" | LC_ALL=C sed -n -e 's/^\(runtime-check: passed\) in [0-9]*s$/\1/' -e 's/^runtime-check: //p')"
+}
+
+# leaves_nothing <name> -- no process of the app and no temporary file is left.
+leaves_nothing() {
+  local tries=0
+  while [ -n "$(running_of "$repo/pids")" ] && [ "$tries" -lt 20 ]; do
+    sleep 0.1
+    tries=$((tries + 1))
+  done
+  assert_eq "$section. $1: no process and no temporary file is left" "|" \
+    "$(running_of "$repo/pids")|$(command ls -A "$area/tmp")"
+}
+
+# sample_ends <name> <app> <exit code> <lines> -- one run from start to end.
+sample_ends() {
+  put app "$2"
+  run_sample
+  assert_eq "$section. $1" "$4|$3" "$lines|$rc"
+  leaves_nothing "$1"
+}
+
+# in_time <name> <seconds>
+in_time() {
+  if [ "$took" -le "$2" ]; then pass "$section. $1"; else fail "$section. $1: took ${took}s"; fi
+}
+
+# --- P. the sample server.sh -------------------------------------------------
+
+# new_server_repo [<sed argument>...] -- a server whose "npm start" starts the
+# app as its child, as npm does.
+new_server_repo() {
+  new_repo
+  use_sample server.sh "$CHECK" "$@"
+  mkdir -p "$repo/bin"
+  cat > "$repo/bin/npm" <<'EOF'
+#!/usr/bin/env sh
+root="$(cd "$(dirname "$0")/.." && pwd)"
+echo "$$" >> "$root/pids"
+python3 "$root/stand-in" "$root"
+EOF
+  chmod +x "$repo/bin/npm"
+  cat > "$repo/stand-in" <<'EOF'
+import http.server, os, signal, sys, time
+
+root = sys.argv[1]
+mode = open(root + "/app").read().strip()
+with open(root + "/pids", "a") as pids:
+    pids.write("%d\n" % os.getpid())
+if mode == "ends":
+    sys.stderr.buffer.write(b"\xff\xfe is not text\n")
+    sys.exit("no database")
+if mode == "stubborn":
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+items = []
+
+
+class App(http.server.BaseHTTPRequestHandler):
+    def answer(self, status, text):
+        self.send_response(status)
+        self.end_headers()
+        self.wfile.write(text.encode())
+
+    def do_GET(self):
+        if mode == "silent":
+            time.sleep(600)
+        if mode == "error":
+            self.answer(500, "no database")
+        elif self.path == "/items":
+            self.answer(200, "".join(item + "\n" for item in items))
+        else:
+            self.answer(200, "<h1>Items</h1>\n")
+
+    def do_POST(self):
+        item = self.rfile.read(int(self.headers["Content-Length"])).decode()
+        if mode == "hangs":
+            time.sleep(600)
+        if mode == "refuses":
+            self.answer(500, "no database")
+            return
+        if mode != "forgets":
+            items.append(item)
+        self.answer(201, "")
+
+
+address = (os.environ["HOST"], int(os.environ["PORT"]))
+http.server.HTTPServer(address, App).serve_forever()
+EOF
+}
+
+section_P() {
+echo "P. the sample server.sh"
+section=P
+
+new_server_repo
+sample_ends "the app works" ok 0 "ok: home
+ok: add-item
+passed"
+assert_eq "P. a run that passes changes nothing in the repository" "$(printf '?? %s\n' .ralph/ app bin/ pids stand-in)" \
+  "$(git -C "$repo" status --porcelain)"
+sample_ends "a feature gives the wrong answer" forgets 1 "ok: home
+broken: add-item: expected \"name=tea\" in the list of items, got \"\""
+sample_ends "a feature gives an error" refuses 1 "ok: home
+broken: add-item: expected the status of POST /items to be \"201\", got \"500\""
+assert_has "P. the end of the app's log is shown" "app.log | " "$out"
+assert_has "P. the app's log is kept" "POST /items" \
+  "$(cat "$repo/.harness/state/runtime-check/runtime-check-web/app.log" 2>&1)"
+sample_ends "the app ends at once" ends 3 "app did not start: it ended before it answered: no database"
+in_time "an app that ends at once is not waited for" 20
+rc_run prove "$CHECK" add-item
+assert_eq "P. an app that does not start proves nothing" 1 "$rc"
+put app forgets
+out="$(cd "$repo" && PATH="$repo/bin:$PATH" TMPDIR="$area/tmp" "$SCRIPT" prove "$CHECK" add-item 2>&1)"
+assert_eq "P. a broken feature is a proof" 0 "$?"
+leaves_nothing "prove"
+
+put app ok
+: > "$repo/pids"
+(cd "$repo" && PATH="$repo/bin:$PATH" TMPDIR="$area/tmp" "./$used" > "$area/first" 2>&1) &
+first=$!
+(cd "$repo" && PATH="$repo/bin:$PATH" TMPDIR="$area/tmp" "./$used" > "$area/second" 2>&1) &
+second=$!
+wait "$first"
+rc=$?
+wait "$second"
+assert_eq "P. two runs at the same time both pass" "0|0" "$rc|$?"
+leaves_nothing "two runs at the same time"
+
+# The script's own mistakes do not look like a pass or like a broken feature.
+new_server_repo -e 's/^serve .*/no-such-command/'
+sample_ends "the script fails before the app starts" ok 3 \
+  "app did not start: the check itself failed with exit code 127"
+
+new_server_repo -e '/^check home /a\
+no-such-command
+'
+sample_ends "the script fails between two features" ok 1 "ok: home
+broken: home: the check itself failed with exit code 127"
+}
+
+# --- Q. the sample server.sh: limits, signals, and tools ----------------------
+
+section_Q() {
+echo "Q. the sample server.sh: limits, signals, and tools"
+section=Q
+
+new_server_repo -e 's/^START_LIMIT=.*/START_LIMIT=2/'
+over="still not done at the time limit (2s to start, 60s in all)"
+sample_ends "the app starts and never answers" silent 3 "app did not start: $over"
+in_time "the limit for the start ends the wait" 20
+sample_ends "the app answers with errors only" error 3 "app did not start: $over"
+assert_has "Q. the last answer is shown" "500" "$(printf '%s\n' "$out" | grep 'answer.log |')"
+
+new_server_repo -e 's/^TOTAL_LIMIT=.*/TOTAL_LIMIT=6/'
+sample_ends "the app stops answering" hangs 1 "ok: home
+broken: add-item: still not done at the time limit (30s to start, 6s in all)"
+in_time "the limit for all ends the wait" 25
+
+new_server_repo
+sample_ends "the app ignores the request to end" stubborn 0 "ok: home
+ok: add-item
+passed"
+
+put app silent
+: > "$repo/pids"
+(cd "$repo" && PATH="$repo/bin:$PATH" TMPDIR="$area/tmp" exec "./$used" > "$area/out" 2>&1) &
+pid=$!
+waited=0
+while [ "$(wc -l < "$repo/pids" | tr -d ' ')" != 2 ] && [ "$waited" -lt 100 ]; do
+  sleep 0.1
+  waited=$((waited + 1))
+done
+kill -TERM "$pid"
+wait "$pid" 2> /dev/null
+assert_eq "Q. a check that gets TERM exits with 143" 143 "$?"
+leaves_nothing "a check that gets TERM"
+
+# Started in the background of a session that has a terminal, as with "&". There
+# dash stops for good when it is told to make process groups.
+put app ok
+: > "$repo/pids"
+(cd "$repo" && PATH="$repo/bin:$PATH" TMPDIR="$area/tmp" python3 - "./$used" "$area/out" << 'EOF'
+import os, pty, signal, subprocess, sys
+
+pid, terminal = pty.fork()
+if pid == 0:
+    with open(sys.argv[2], "w") as out:
+        check = subprocess.Popen(sys.argv[1], stdin=subprocess.DEVNULL, stdout=out, preexec_fn=os.setpgrp)
+        try:
+            code = check.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            os.killpg(check.pid, signal.SIGKILL)
+            code = 124
+    os._exit(code)
+try:
+    while os.read(terminal, 1024):
+        pass
+except OSError:
+    pass
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
+EOF
+)
+assert_eq "Q. a check in the background of a terminal ends" "0|passed" \
+  "$?|$(sed -n 's/^runtime-check: \(passed\) .*/\1/p' "$area/out")"
+leaves_nothing "a check in the background of a terminal"
+
+# A sandbox may refuse ps. Then the process groups are what is left to find the
+# app's own children by, and only bash makes them. The check still ends.
+printf '#!/bin/sh\nexit 1\n' > "$repo/bin/ps"
+chmod +x "$repo/bin/ps"
+put app ok
+run_sample
+assert_eq "Q. a check that cannot use ps still ends" 0 "$rc"
+in_time "a check that cannot use ps does not wait for the app" 20
+# shellcheck disable=SC2016 # for the other shell
+if [ -n "$(sh -c 'echo "${BASH_VERSION:-}"')" ]; then
+  leaves_nothing "a check that cannot use ps"
+else
+  skip "Q. sh is not bash here, so a child of npm may be left"
+fi
+while IFS= read -r pid; do kill -KILL "$pid" 2> /dev/null; done < "$repo/pids"
+mv "$repo/bin/ps" "$area/"
+
+# Only the tools that the frame needs, so curl is missing.
+mkdir -p "$area/tools"
+for tool in sh env dirname basename date mktemp mkdir cat ps awk sed tail sleep rm mv; do
+  ln -s "$(command -v "$tool")" "$area/tools/$tool"
+done
+put app ok
+out="$(cd "$repo" && PATH="$repo/bin:$area/tools" TMPDIR="$area/tmp" "./$used" 2>&1)"
+assert_eq "Q. a tool is missing" "runtime-check: cannot run: curl is missing; install curl|4" "$out|$?"
+leaves_nothing "a tool is missing"
+out="$(cd "$repo" && PATH="$repo/bin:$PATH" TMPDIR="$area/none" "./$used" 2> /dev/null)"
+assert_eq "Q. no temporary directory can be made" \
+  "runtime-check: cannot run: no directory can be made in $area/none; set TMPDIR to one that is writable|4" "$out|$?"
+
+# A feature in a browser. The stand-in says what Playwright would.
+new_server_repo -e '/^check /d' -e 's/^# \(check .* in_browser .*\)/\1/'
+no_browser="npx playwright install chromium"
+sample_ends "Playwright is missing" ok 4 \
+  "cannot run: @playwright/test is missing; run: npm install --save-dev @playwright/test"
+mkdir -p "$repo/node_modules/.bin"
+cat > "$repo/node_modules/.bin/playwright" <<'EOF'
+#!/usr/bin/env sh
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+printf '%s\n' "$*" > "$root/arguments"
+curl -fsS "$RUNTIME_CHECK_URL/" || exit 1
+mkdir -p "$RUNTIME_CHECK_EVIDENCE"
+case "$(cat "$root/browser")" in
+  ok) echo "  1 passed (1.0s)" ;;
+  broken)
+    : > "$RUNTIME_CHECK_EVIDENCE/screenshot.png"
+    cat <<'SAID'
+  1) feature.spec.mjs:9:1 > finds an item
+
+    Error: the search for tea lists one item
+
+    expect(locator).toHaveCount(expected) failed
+
+    Locator:  getByRole('listitem')
+    Expected: 1
+    Received: 0
+
+  1 failed
+SAID
+    exit 1
+    ;;
+  missing)
+    echo "    Error: browserType.launch: Executable doesn't exist at /cache/chrome"
+    exit 1
+    ;;
+esac
+EOF
+chmod +x "$repo/node_modules/.bin/playwright"
+put browser ok
+sample_ends "a feature works in the browser" ok 0 "ok: search
+passed"
+assert_has "Q. only the test of the feature runs" "--grep @search( |\$)" "$(cat "$repo/arguments")"
+put browser broken
+sample_ends "a feature is broken in the browser" ok 1 \
+  "broken: search: Error: the search for tea lists one item; Expected: 1; Received: 0"
+assert_eq "Q. the screenshot is kept" screenshot.png \
+  "$(command ls "$repo/.harness/state/runtime-check/runtime-check-web/search")"
+put browser missing
+sample_ends "the browser is missing" ok 4 "cannot run: the browser of Playwright is missing; run: $no_browser"
+}
+
+# --- R. the sample cli.sh ----------------------------------------------------
+
+# new_cli_repo [<sed argument>...] -- a program that a stand-in for go "builds":
+# a shell script, with what the file app says in it.
+new_cli_repo() {
+  new_repo
+  use_sample cli.sh "$CLI_CHECK" "$@"
+  mkdir -p "$repo/bin"
+  cat > "$repo/bin/go" <<'EOF'
+#!/usr/bin/env sh
+root="$(cd "$(dirname "$0")/.." && pwd)"
+if [ "$(cat "$root/app")" = no-build ]; then echo "main.go:3: syntax error" >&2; exit 1; fi
+[ "$1 $2" = "build -o" ] || exit 2
+sed -e "s|@MODE@|$(cat "$root/app")|" -e "s|@ROOT@|$root|" "$root/stand-in" > "$3"
+chmod +x "$3"
+EOF
+  chmod +x "$repo/bin/go"
+  cat > "$repo/stand-in" <<'EOF'
+#!/usr/bin/env sh
+mode="@MODE@"
+echo "$$" >> "@ROOT@/pids"
+echo "$HOME" > "@ROOT@/home"
+case "$mode $1" in
+  "no-version --version") echo "cannot read the settings" >&2; exit 1 ;;
+  "fails convert") echo "cannot read items.csv" >&2; exit 7 ;;
+  "fails4 convert") echo "cannot read items.csv" >&2; exit 4 ;;
+  "hangs convert") sleep 600 ;;
+  "silent setup") sleep 600 ;;
+esac
+case "$1" in
+  --version) echo "demo 1.0" ;;
+  convert)
+    if [ "$mode" = wrong ]; then echo '[]' > items.json; else echo '[{"name": "tea", "count": 3}]' > items.json; fi
+    ;;
+  setup)
+    printf 'Project name: '
+    read -r name
+    printf 'License (1: MIT, 2: none): '
+    read -r license
+    if [ "$mode" = forgets ]; then license=1; fi
+    printf 'name = "%s"\nlicense = "%s"\n' "$name" "$license" > demo.toml
+    ;;
+esac
+EOF
+}
+
+section_R() {
+echo "R. the sample cli.sh"
+section=R
+
+new_cli_repo
+sample_ends "the program works" ok 0 "ok: convert
+ok: setup
+passed"
+assert_eq "R. the program does not get the user's home" 1 "$(grep -c "^$area/tmp/" "$repo/home")"
+sample_ends "a feature writes the wrong thing" wrong 1 "broken: convert: expected \"\"tea\"\" in items.json, got \"[] \"
+ok: setup"
+sample_ends "a feature fails with the exit code 4" fails4 1 "broken: convert: cannot read items.csv
+ok: setup"
+sample_ends "a feature fails" fails 1 "broken: convert: cannot read items.csv
+ok: setup"
+sample_ends "the answers are not used" forgets 1 "ok: convert
+broken: setup: expected \"license = \"2\"\" in demo.toml, got \"name = \"demo\" license = \"1\" \""
+sample_ends "the build fails" no-build 3 "app did not start: main.go:3: syntax error"
+sample_ends "the program does not run" no-version 3 "app did not start: cannot read the settings"
+
+new_cli_repo -e 's/^TOTAL_LIMIT=.*/TOTAL_LIMIT=6/'
+over="still not done at the time limit (30s to start, 6s in all)"
+sample_ends "a feature does not end" hangs 1 "broken: convert: $over"
+sample_ends "the program does not ask" silent 1 "ok: convert
+broken: setup: $over"
+in_time "the limit for all ends the wait" 25
+
+new_cli_repo
+mv "$repo/bin/go" "$area/"
+mkdir -p "$area/tools"
+for tool in sh env dirname basename date mktemp mkdir cat ps awk sed tail sleep rm mv; do
+  ln -s "$(command -v "$tool")" "$area/tools/$tool"
+done
+out="$(cd "$repo" && PATH="$area/tools" TMPDIR="$area/tmp" "./$used" 2>&1)"
+assert_eq "R. a tool is missing" "runtime-check: cannot run: go is missing; install Go|4" "$out|$?"
+
+# The two samples share their frame, so a fix of one is a fix of both.
+frame_of() { sed -n '/^# --- frame/,/^# --- end of the frame/p' "$SAMPLES/$1"; }
+if [ -n "$(frame_of server.sh)" ] && [ "$(frame_of server.sh)" = "$(frame_of cli.sh)" ]; then
+  pass "R. server.sh and cli.sh have the same frame"
+else
+  fail "R. server.sh and cli.sh do not have the same frame"
+fi
+assert_eq "R. the samples start with the limits of the rules" "START_LIMIT=60
+TOTAL_LIMIT=300
+START_LIMIT=60
+TOTAL_LIMIT=300" "$(grep -h '^[A-Z]*_LIMIT=' "$SAMPLES/cli.sh" "$SAMPLES/server.sh")"
+
+# run-test.sh runs a check with the tests, and its failure is theirs.
+new_cli_repo
+mkdir -p "$repo/scripts"
+cp "$REPO_ROOT/scripts/run-test.sh" "$REPO_ROOT/scripts/run-verify.sh" \
+  "$REPO_ROOT/scripts/detect-languages.sh" "$REPO_ROOT/scripts/detect-changed-languages.sh" "$repo/scripts/"
+run_tests() {
+  out="$(cd "$repo" && PATH="$repo/bin:$PATH" TMPDIR="$area/tmp" ./scripts/run-test.sh 2>&1)"
+  rc=$?
+}
+put app ok
+run_tests
+assert_has "R. run-test.sh runs the check" "runtime-check: ok: setup" "$out"
+assert_eq "R. run-test.sh passes with it" 0 "$rc"
+put app wrong
+run_tests
+assert_has "R. run-test.sh shows what is broken" "runtime-check: broken: convert: " "$out"
+assert_eq "R. run-test.sh fails with it" 1 "$rc"
+}
+
+# --- S. the sample drive-terminal --------------------------------------------
+
+section_S() {
+echo "S. the sample drive-terminal"
+section=S
+new_repo
+: > "$repo/pids"
+
+# drive <steps> <argument>... -- runs drive-terminal. Sets out, last, and rc.
+drive() {
+  local steps="$1"
+  shift
+  out="$(cd "$repo" && printf '%s\n' "$steps" | python3 "$SAMPLES/drive-terminal" "$@" 2>&1)"
+  rc=$?
+  last="$(printf '%s\n' "$out" | tail -n 1)"
+}
+# drives <name> <exit code> <last line> <steps> <argument>...
+drives() {
+  local name="$1" want="$2|$3"
+  shift 3
+  drive "$@"
+  assert_eq "S. $name" "$want" "$rc|$last"
+}
+
+# A menu as a full-screen program draws it: it reads single keys, and after a
+# key it draws only the cells that changed.
+cat > "$repo/menu" <<'EOF'
+import os, sys, termios, tty
+
+def draw(text):
+    sys.stdout.write(text)
+    sys.stdout.flush()
+
+settings = termios.tcgetattr(0)
+tty.setraw(0)
+draw("\x1b[?1049h\x1b[2J\x1b[HWhich color\r\n> red\r\n  blue\x1b[3;1H")
+while True:
+    key = os.read(0, 16)
+    if key == b"\x1b[B":
+        draw("\x1b[2;1H \x1b[3;1H>")
+    elif key == b"\r":
+        break
+# "Which " stays on the screen, and only the end of the line is written.
+draw("\x1b[1;7Hsize\x1b[K\x1b[2;1H\x1b[J")
+size = b""
+while not size.endswith(b"\r"):
+    size += os.read(0, 16)
+draw("\x1b[?1049l")
+termios.tcsetattr(0, termios.TCSADRAIN, settings)
+print("color and size", size.decode().strip())
+EOF
+drives "a menu that redraws only what changed" 0 "color and size 12" "wait Which color
+key down
+wait > blue
+key enter
+wait Which size
+type 12
+key enter
+wait size 12" python3 menu
+drives "the text of the step before is gone" 1 \
+  'expected "> red" on the screen within 2s, got "> blue"' "wait > red
+key down
+wait > blue
+wait > red" --limit 2 python3 menu
+
+shows() { # <name> <text> <what a program writes, for printf>
+  drives "$1" 0 "$2" "wait $2" sh -c "printf '$3'"
+}
+shows "text written from the right to the left" "ab cd" '\033[1;4Hcd\033[1;1Hab'
+shows "text over other text" "abXY" 'abcd\b\bXY'
+shows "a line that was cleared and written again" "new" 'old text\r\033[Knew'
+shows "text between colors and titles" "red text" '\033]0;title\007\033[1;31mred\033[0m \033(Btext'
+shows "wide characters" "名前: 太郎" '名前: 次郎\b\b\b\b太'
+shows "text after a tab" "a       b" 'a\tb'
+shows "deleted and inserted characters" "abcd" 'aXXbd\033[1;2H\033[2P\033[C\033[@c'
+shows "a repeated character" "====" '=\033[3b'
+# Written at once, so that the first line is gone before anyone looks.
+drives "text that scrolled off the screen" 0 "line 60" "wait first
+wait line 60" awk 'BEGIN { text = "first"; for (i = 2; i <= 60; i++) text = text "\nline " i; print text }'
+# Lines 2 to 4 scroll, and line 1 stays.
+drives "a part of the screen that scrolls" 0 "d" "wait top
+wait d" --size 20x5 sh -c "printf 'top\n\033[2;4r\033[2;1Ha\nb\nc\nd\033[r\033[4;1H'"
+
+# A program that asks where the cursor is waits for the answer.
+cat > "$repo/asks" <<'EOF'
+import os, sys, tty
+
+tty.setraw(0)
+sys.stdout.write("ab\x1b[6n")
+sys.stdout.flush()
+answer = b""
+while not answer.endswith(b"R"):
+    answer += os.read(0, 16)
+print("\r\nat", answer[2:-1].decode())
+EOF
+drives "the cursor's place is answered" 0 "at 1;3" "wait at 1;3" --limit 20 python3 asks
+
+drives "the program ends too early" 1 \
+  'expected "Name" on the screen, but the program ended with exit code 5; it showed "no settings"' \
+  "wait Name" sh -c 'echo no settings; exit 5'
+drives "the exit code is not 0" 1 'expected the program to end with exit code 0, got 5; it showed "done"' \
+  "wait done" sh -c 'echo done; exit 5'
+drives "the exit code that was asked for" 0 "done" "wait done" --exit 5 sh -c 'echo done; exit 5'
+drives "the program is not there" 1 \
+  'expected "x" on the screen, but the program ended with exit code 127; it showed "cannot run no-such-program: No such file or directory"' \
+  "wait x" no-such-program
+drives "the program does not end" 1 'expected the program to end within 1s; it showed "ready"' \
+  "wait ready" --limit 1 sh -c 'echo ready; read -r line'
+drives "a step that does not exist" 2 'drive-terminal: step 2: unknown step "press"' "wait a
+press enter" sh -c 'echo started > started'
+drives "a key that does not exist" 2 'drive-terminal: step 1: unknown key "return"' "key return" \
+  sh -c 'echo started > started'
+drives "no program" 2 "drive-terminal: no program" "wait a"
+assert_eq "S. a mistake in the steps starts nothing" "" "$(command ls "$repo" | grep started)"
+drive "wait ready
+key ctrl-c" --exit 9 sh -c 'trap "exit 9" INT; echo ready; while :; do sleep 0.1; done'
+assert_eq "S. Ctrl-C reaches the program" 0 "$rc"
+
+# Programs that do not end when they are asked to.
+mkdir -p "$area/tmp"
+drive "wait ready" --limit 1 sh -c 'trap "" HUP TERM; echo $$ >> pids; sleep 600 & echo $! >> pids; echo ready; wait; wait'
+assert_eq "S. a stubborn program is a failure" 1 "$rc"
+leaves_nothing "a stubborn program and its child"
+: > "$repo/pids"
+drive "wait ready" sh -c 'sleep 600 & echo $! >> pids; echo ready'
+assert_eq "S. a program that leaves a child ends" 0 "$rc"
+leaves_nothing "a program that leaves a child"
+}
+
 # -----------------------------------------------------------------------------
 
 # lane <section>... -- runs sections one after the other and keeps their output.
@@ -1207,6 +1766,10 @@ lane E K &
 lane G H J &
 lane M &
 lane N &
+lane P &
+lane Q &
+lane R &
+lane S &
 wait
 
 cat "$workdir"/[A-Z].log > "$workdir/all.log"
