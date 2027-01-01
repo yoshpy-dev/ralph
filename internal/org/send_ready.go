@@ -288,10 +288,12 @@ func (w *sendWaiter) takePaneLock(ctx context.Context) (unlock func(), err error
 // herdr's path waits for idle/done once more (sendWaitUnderLock) and then
 // reads claude's own state, by which the seat is judged from here on. A busy
 // seat needs its screen typeable, and the same as at the second read before
-// the lock; one that was not busy then has no such read. The screen path
-// reads claude's own state first, so a seat that opened a dialog is refused
-// for that and not for its screen, and then the screen (sendScreenUnderLock);
-// herdr still reports that seat working, so busy refuses it.
+// the lock; one that was not busy then has no such read. When that read of
+// the state runs out of time and no earlier one told it, herdr's wait comes
+// once more after it. The screen path reads claude's own state first, so a
+// seat that opened a dialog is refused for that and not for its screen, and
+// then the screen (sendScreenUnderLock); herdr still reports that seat
+// working, so busy refuses it.
 //
 // ok is true when Send may type. Otherwise err is the error to end with, or
 // nil when claude's own state refuses the seat (w.refused).
@@ -306,7 +308,19 @@ func (w *sendWaiter) lookUnderLock(ctx context.Context, route *sendRoute) (ok bo
 		return false, err
 	}
 
+	off := w.off
 	state := w.claudeState(ctx, w.claudeReadLimit(ctx))
+	if route.screen == nil && w.off != nil && w.off != off {
+		// A new w.off: this read, and not only an earlier one, ran out of
+		// time, up to claudeAgentsCallTimeout after herdr's wait above. A
+		// turn may have started since, and with no state to go by nothing
+		// else would see it, so herdr's wait comes right before the typing,
+		// as it does with no such state (AC2). The state is not read again
+		// after it.
+		if err := w.o.sendWaitUnderLock(ctx, w.p, w.seat, w.name, w.timeoutMS); err != nil {
+			return false, err
+		}
+	}
 	refuse := func(verdict string) (bool, error) {
 		verdict = "under the lock of its pane " + verdict
 		if route.seen != "" && state.status == claudeStatusBusy {

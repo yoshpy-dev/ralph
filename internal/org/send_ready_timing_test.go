@@ -14,7 +14,7 @@ import (
 )
 
 // The tests of what a Send to a claude seat does with the time it has left
-// (send_ready.go; the findings M1, L1, and L2 of
+// (send_ready.go; the findings M1, L1, L2, and N1 of
 // docs/reports/review-2027-01-01-seat-claude-state-reviewer.md). Each runs in
 // a synctest bubble, where only the waits of Send and of the stubs take time.
 // So they use the default read gap, reserve, and pause before Enter, and
@@ -22,13 +22,16 @@ import (
 
 // sendSlowHerdr is a sendStateHerdr each call of which takes delay, and fails
 // when ctx ends before that, as herdr's CLI killed in the middle of a call
-// does. left is what ctx had left when the text was typed, 0 before that.
-// After workingAfter idle/done waits, when that is set, herdr reports the
-// seat working for good.
+// does. left is what ctx had left when the text was typed, 0 before that, and
+// sinceIdle how long before it herdr last reported the seat idle or done
+// (idleAt). After workingAfter idle/done waits, when that is set, herdr
+// reports the seat working for good.
 type sendSlowHerdr struct {
 	*sendStateHerdr
 	delay        time.Duration
 	left         time.Duration
+	idleAt       time.Time
+	sinceIdle    time.Duration
 	workingAfter int
 	waits        int
 }
@@ -49,7 +52,11 @@ func (h *sendSlowHerdr) AgentWait(ctx context.Context, target string, until []st
 			h.doneAfter = 0
 		}
 	}
-	return h.sendStateHerdr.AgentWait(ctx, target, until, timeoutMS)
+	out, err := h.sendStateHerdr.AgentWait(ctx, target, until, timeoutMS)
+	if err == nil && slices.Contains(until, "idle") {
+		h.idleAt = time.Now()
+	}
+	return out, err
 }
 
 func (h *sendSlowHerdr) AgentGet(ctx context.Context, target string) (string, error) {
@@ -77,6 +84,7 @@ func (h *sendSlowHerdr) PaneSendText(ctx context.Context, paneID, text string) e
 	if deadline, ok := ctx.Deadline(); ok {
 		h.left = time.Until(deadline)
 	}
+	h.sinceIdle = time.Since(h.idleAt)
 	if err := h.slow(ctx); err != nil {
 		return err
 	}
@@ -358,4 +366,75 @@ func TestOrgSendState_FirstReadTimedOut(t *testing.T) {
 			}
 		})
 	})
+}
+
+// TestOrgSendState_TurnDuringTheSecondRead (N1, AC2): when the read under the
+// pane lock runs out of time and no read has told the state, herdr reports
+// the seat idle or done once more right before the typing. So a turn that
+// starts while claude does not answer holds the message back until it ends,
+// and a seat with no such turn gets the message as before.
+func TestOrgSendState_TurnDuringTheSecondRead(t *testing.T) {
+	const (
+		noTurn    = time.Nanosecond
+		neverEnds = time.Duration(0)
+	)
+	for _, tt := range []struct {
+		name      string
+		first     string // the first read; the second never answers
+		timeoutMS int
+		turn      time.Duration // when, from the start of the send, the turn that starts in the second read ends
+		sent      bool
+		waits     int // herdr's idle/done waits
+		asked     int
+	}{
+		{"no turn", sendStateNeverAnswers, 30000, noTurn, true, 3, 2},
+		{"a turn that ends", sendStateNeverAnswers, 30000, 15 * time.Second, true, 3, 2},
+		{"a turn that does not end", sendStateNeverAnswers, 30000, neverEnds, false, 3, 2},
+		{"the first read failed, a turn that does not end", sendStateFails, 30000, neverEnds, false, 3, 2},
+		// No second read, so no time went by since herdr's second wait.
+		{"too little time to read again", sendStateNeverAnswers, 9500, noTurn, true, 2, 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				o, h, name := sendSlowOrg(t, 30*time.Millisecond, true, tt.first, sendStateNeverAnswers)
+				list, asked := o.ClaudeAgents, 0
+				o.ClaudeAgents = func(ctx context.Context) ([]driver.ClaudeAgent, error) {
+					if asked++; asked == 2 {
+						h.doneAfter = tt.turn
+					}
+					return list(ctx)
+				}
+				before := len(mustReadEvents(t, o))
+				start := time.Now()
+				res := sendStateSend(o, tt.timeoutMS)
+				if tt.sent {
+					if res.Err != nil {
+						t.Fatalf("Send = %+v; want the message sent", res)
+					}
+					if got := lastSentDetails(t, o, before); got != sendFallbackMsg {
+						t.Errorf("sent Details = %q, want the message alone", got)
+					}
+					if took := time.Since(start); h.sinceIdle != 0 || took < tt.turn {
+						t.Errorf("typed %v after herdr last reported the seat idle or done, in a send of %v; want it right after, and not before the turn ended at %v", h.sinceIdle, took, tt.turn)
+					}
+				} else {
+					want := `org: send: wait for seat "seat-1" idle/done again under the lock of its pane (pane-1); `
+					if res.Err == nil || !strings.HasPrefix(res.Err.Error(), want) || !strings.HasSuffix(res.Err.Error(), sendWaitDeadlineHint(tt.timeoutMS)) ||
+						res.Progress != SendProgressNothingSent || len(resumeSends(h.calls())) != 0 || len(mustReadEvents(t, o)) != before {
+						t.Errorf("Send = %+v, sends = %q; want nothing typed or recorded, and the error %q", res, resumeSends(h.calls()), want)
+					}
+				}
+				waits := 0
+				for _, c := range h.calls() {
+					if c == "wait "+name+" idle,done" {
+						waits++
+					}
+				}
+				if waits != tt.waits || sendAsked(h) != tt.asked {
+					t.Errorf("herdr waits = %d, claude asked %d times; want %d and %d: %q", waits, sendAsked(h), tt.waits, tt.asked, h.calls())
+				}
+				mustPaneLockFree(t, o, "pane-1")
+			})
+		})
+	}
 }

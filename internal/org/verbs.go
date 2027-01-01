@@ -458,7 +458,10 @@ func (e taskNotSentError) Unwrap() error { return e.refusal }
 // `claude_state=<state> `, right before `submit_unconfirmed=true `, when the
 // state was read. A first read that ran out of time is done again at the next
 // look when enough of --timeout-ms is left (timeToReadAgain), and otherwise
-// Send goes on with no such state. A Send that keeps no reserve, and to whose
+// Send goes on with no such state. When the read under the pane lock runs out
+// of time and no read has told the state, herdr's wait under the lock is run
+// once more after it, so Send types right after herdr reported the seat idle
+// or done, as with no such state. A Send that keeps no reserve, and to whose
 // seat herdr's wait ran to the --timeout-ms deadline, has not read the state
 // by then. It reads it once after that deadline, in at most
 // claudeAgentsCallTimeout (3 s), so that its error can name a waiting or busy
