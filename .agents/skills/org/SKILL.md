@@ -579,7 +579,9 @@ worktree のルート、git の toplevel、cwd の順で決まる。「前提」
   すぐに `ralph org inbox resolve <id> --note '人に伝えた(hook の承認の知らせ)'`
   で resolve する(note は件の本文を写さず、この決まった文にする)。件が
   resolve されないあいだ、見張りは leader が答えを待っているとみなし、leader が
-  止まっても知らせないため。あとで人が座席を使い続けるか止めるかを決めたら、
+  止まっても知らせないため(件が残っていても知らせるのは、leader が API
+  エラーで止まったときと、1 つの手番が `[org.watchdog].leader_turn_minutes` を
+  超えたときだけ)。あとで人が座席を使い続けるか止めるかを決めたら、
   `ralph org status --org-id <org>` を打つ。SEAT_ID が `leader` の行の STATE の
   欄に `(active)` が付いていれば、`TYPE: DECISION` の次の行に、QUESTION が
   名指した座席(spawn の行を出した座席で、`leader` ではない)を

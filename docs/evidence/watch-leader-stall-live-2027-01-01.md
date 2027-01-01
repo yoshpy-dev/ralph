@@ -1,6 +1,6 @@
 # 長い手番の leader に見張りが出す件の、実機の確かめ(issue #390)
 
-計画 `docs/plans/active/2027-01-01-watch-stall.md` の S6(AC12)の記録。2027-01-02 の 3:04 から 3:22(JST)に、分離した herdr の上で `ralph org watch --all` を動かして確かめた。`ralph` はコミット `30c866e9` から build した。
+計画 `docs/plans/active/2027-01-01-watch-stall.md` の S6(AC12)の記録。2027-01-02 の 3:04 から 3:22(JST)に、分離した herdr の上で `ralph org watch --all` を動かして確かめた。`ralph` はコミット `30c866e9`(件名 `fix: keep a usage-limited seat from silencing the leader stall`)から build した。
 
 ## 結果
 
