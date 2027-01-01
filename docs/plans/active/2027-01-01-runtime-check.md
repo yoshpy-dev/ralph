@@ -1,7 +1,7 @@
 # runtime-check
 
-- Status: Draft
-- Approved: TBD
+- Status: Approved
+- Approved: 2027-01-01 sha256:ccc9276d4d11
 - Owner: org runtime(org_id: runtime-check、leader 座席)
 - Date: 2027-01-01
 - Related request: 分割計画 flow-improve-2 の機能 runtime-check
