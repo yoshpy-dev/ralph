@@ -1117,6 +1117,8 @@ assert_eq "J. a usage error records nothing" "unanswered||" "$(value state)|$(va
 rc_run --help
 assert_eq "J. --help exits 0" 0 "$rc"
 assert_has "J. --help lists the verbs" "check-plan" "$out"
+assert_has "J. --help says that the note comes before the proposal" \
+  "note that the proposal is about to be written" "$out"
 }
 
 # --- K. a git directory that cannot be written -------------------------------

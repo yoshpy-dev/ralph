@@ -57,7 +57,10 @@ answered, and what was built. `--help` explains its commands. Its names, such as
    build, with "build nothing" always among the choices. The user may see only this
    message, and nothing that you thought or wrote before a command, so never point
    to a table "above". In Claude Code ask with `AskUserQuestion` and `multiSelect`,
-   right after the table; a question holds four options, so put at most three
+   right after the table. The table may be hidden while the question is open, so the
+   question says by itself what is being chosen and what comes with it (new
+   dependencies, the change to CI), and the description of each feature gives why it
+   is worth a check and the tool. A question holds four options, so put at most three
    features and "build nothing" into each. In Codex, or where that tool is missing,
    number the choices and wait for the numbers.
 6. Record the answer, for every name you proposed for:
@@ -119,7 +122,7 @@ the end of the logs, and `evidence:` names the directory with the rest.
 
 | Line | What it means | What to do |
 |------|---------------|------------|
-| `app did not start: ...` | No feature was checked | Read `app.log`, and start the app by hand the way the script does. Fix the app, or the start step when the way to start it has changed |
+| `app did not start: ...` | No feature was checked | Read the log that the output names, and start the app by hand the way the script does. Fix the app, or the start step when the way to start it has changed |
 | `broken: <feature>: ...` | The app runs, and this feature did something else than expected | Use the feature by hand. When the app is wrong, fix the app. When the feature was changed on purpose, change the check, and prove it again |
 | `cannot run: ...` | A tool is missing here, and nothing was checked | Install what the line names. In CI, add it to the workflow; ask first when the user did not agree to that yet |
 | `... still not done at the time limit ...` | The app, or a step, waits for something that does not come | Find out what it waits for. Raise a limit only when the work really takes longer |

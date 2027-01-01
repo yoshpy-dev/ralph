@@ -129,7 +129,7 @@ Usage: ./scripts/runtime-check.sh <verb> [<argument>...]
                                    unsaved     answered with none, and not yet
                                                in the repository's record
                                    checks      the scripts of the built checks
-  proposed <name>...             note that the proposal was shown
+  proposed <name>...             note that the proposal is about to be written
   answer <name>... none|chosen   note the user's answer: build nothing, or
                                  build what was chosen
   built <name> <script> <feature>...

@@ -203,6 +203,7 @@ func TestRuntimeCheckSkill_KeepsTheRulesOfAProposal(t *testing.T) {
 		"run neither `proposed` nor `answer`",
 		"`check-plan` does not see the check of such an app",
 		"Undo the break, and look at `git diff`",
+		"Read the log that the output names",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the text does not say %q", want)
@@ -228,6 +229,21 @@ func TestRuntimeCheckSkill_NotesAProposalBeforeItWritesIt(t *testing.T) {
 		" 6. Record the answer",
 		"`./scripts/runtime-check.sh answer <name>... none`",
 		" ## Tools ",
+	)
+}
+
+// TestRuntimeCheckSkill_TheQuestionStandsAlone: Claude Code may hide what was
+// written in the same turn while the question of AskUserQuestion is open, and
+// then the user has only the question and its choices to decide by.
+func TestRuntimeCheckSkill_TheQuestionStandsAlone(t *testing.T) {
+	wantInOrder(t, spacedText(t, runtimeCheckSkillDirs[0]+"/SKILL.md"),
+		" 5. Write the proposal as one message: the whole table, and the question",
+		"In Claude Code ask with `AskUserQuestion` and `multiSelect`, right after the table",
+		"The table may be hidden while the question is open",
+		"the question says by itself what is being chosen and what comes with it (new dependencies, the change to CI)",
+		"the description of each feature gives why it is worth a check and the tool",
+		"at most three features and \"build nothing\" into each",
+		" 6. Record the answer",
 	)
 }
 
