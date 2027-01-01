@@ -1401,6 +1401,9 @@ with open(root + "/pids", "a") as pids:
 if mode == "ends":
     sys.stderr.buffer.write(b"\xff\xfe is not text\n")
     sys.exit("no database")
+if mode == "crashes":
+    sys.stderr.write(open(root + "/last-words").read())
+    sys.exit(1)
 if mode == "stubborn":
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
 items = []
@@ -1465,6 +1468,46 @@ assert_eq "P. the logs of the broken feature and of the app are shown" "app.log 
 assert_has "P. the output of the broken feature is kept" "got \"<h1>Things</h1>" "$(kept step-home.log)"
 sample_ends "the app ends at once" ends 3 "app did not start: it ended before it answered: no database"
 in_time "an app that ends at once is not waited for" 20
+
+# The last line of what an app says when it crashes is often not the reason.
+crash_gives() { # <name> <reason>; the last words come from standard input
+  cat > "$repo/last-words"
+  sample_ends "$1" crashes 3 "app did not start: it ended before it answered: $2"
+}
+crash_gives "the reason of a crash of Node is its error" "Error: no database" <<'EOF'
+file:///app/server.mjs:1
+throw new Error("no database");
+      ^
+
+Error: no database
+    at file:///app/server.mjs:1:7
+    at ModuleJob.run (node:internal/modules/esm/module_job:561:25)
+
+Node.js v24.22.1
+EOF
+crash_gives "an error of Node with a code is found" \
+  "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'pg' imported from /app/server.mjs" <<'EOF'
+Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'pg' imported from /app/server.mjs
+    at packageResolve (node:internal/modules/esm/resolve:873:9) {
+  code: 'ERR_MODULE_NOT_FOUND'
+}
+
+Node.js v24.22.1
+EOF
+crash_gives "the last error is the one that ended the app" "sqlite3.OperationalError: unable to open database file" <<'EOF'
+ValueError: no cache, so the app starts without one
+Traceback (most recent call last):
+  File "/app/main.py", line 3, in <module>
+    raise OperationalError("unable to open database file")
+sqlite3.OperationalError: unable to open database file
+ERROR:    Application startup failed. Exiting.
+EOF
+crash_gives "without an error the last line is the reason" "no database" <<'EOF'
+starting
+no database
+
+EOF
+rm "$repo/last-words"
 rc_run prove "$CHECK" add-item
 assert_eq "P. an app that does not start proves nothing" 1 "$rc"
 put app forgets
@@ -1603,7 +1646,7 @@ cat > "$repo/node_modules/.bin/playwright" <<'EOF'
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 printf '%s\n' "$*" > "$root/arguments"
 curl -fsS "$RUNTIME_CHECK_URL/" || exit 1
-mkdir -p "$RUNTIME_CHECK_EVIDENCE"
+mkdir -p "$RUNTIME_CHECK_EVIDENCE" "${TMPDIR:-/tmp}/playwright-transform-cache"
 case "$(cat "$root/browser")" in
   ok) echo "  1 passed (1.0s)" ;;
   broken)

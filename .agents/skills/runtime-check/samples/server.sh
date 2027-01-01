@@ -256,9 +256,22 @@ free_port() {
     node -e 'const s = require("net").createServer(); s.listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); })'
 }
 
+# app_said -- why the app ended: the last line of its log that names an error, as
+# in "TypeError: ...", or else the last line. Node ends with its version.
+app_said() {
+  LC_ALL=C awk '
+    NF { last = $0 }
+    /(^|[ \t])[A-Za-z0-9_.]*(Error|Exception)( \[[A-Z0-9_]+\])?: / { error = $0 }
+    END {
+      sub(/^[ \t]+/, "", error)
+      print (error == "" ? last : error)
+    }
+  ' "$tmp/evidence/app.log"
+}
+
 app_runs() {
   if ! kill -0 "$app" 2> /dev/null; then
-    echo "it ended before it answered: $(tail -n 1 "$tmp/evidence/app.log")"
+    echo "it ended before it answered: $(app_said)"
     exit 1
   fi
 }
@@ -312,13 +325,14 @@ add_item() {
 }
 
 # in_browser <tag> -- for a web app: runs the test tagged @<tag> in
-# .ralph/local/runtime-check/*.spec.mjs with Playwright.
+# .ralph/local/runtime-check/*.spec.mjs with Playwright. Its temporary files go
+# below $work, because it leaves some behind.
 in_browser() {
   playwright="$root/node_modules/.bin/playwright"
   if [ ! -x "$playwright" ]; then
     missing @playwright/test "run: npm install --save-dev @playwright/test"
   fi
-  if RUNTIME_CHECK_URL="$url" RUNTIME_CHECK_EVIDENCE="$tmp/evidence/$1" \
+  if TMPDIR="$work" RUNTIME_CHECK_URL="$url" RUNTIME_CHECK_EVIDENCE="$tmp/evidence/$1" \
     "$playwright" test --config "$helpers/playwright.config.mjs" --grep "@$1( |\$)"; then
     return 0
   fi
