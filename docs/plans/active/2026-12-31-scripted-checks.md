@@ -168,16 +168,16 @@ scripts/run-checks.sh → /self-review → /sync-docs → /cross-review → /pr
 
 ## Acceptance criteria
 
-- [ ] 1つのコマンドで静的検査とテストが走り、報告書とinsight eventが残る
-- [ ] 静的検査かテストが落ちたら、コマンドが0以外で終わり、PRの作成に進まない
-- [ ] コードを直したあとは、スクリプトからやり直す。古い結果のままPRに進めない
-- [ ] verifierとtesterのエージェント定義が、Claude Code側とCodex側、ルートと `templates/base/` のすべてから消えている
-- [ ] `/self-review` が、計画の受け入れ条件を1件ずつ、根拠を付けて確かめる。満たしていない条件が残っていれば、PRの作成に進まない
-- [ ] `/sync-docs` が、変更で古くなった文書を探して直す
-- [ ] insight eventに指摘の種類が残り、`ralph insights` で種類ごとの件数を読める。種類のない古いeventも読める
-- [ ] `/verify` と `/test` を直接呼んだときの動きが決まっている。スキルを残して中身をスクリプトの実行にするか、消すかは計画で決める
-- [ ] 順番を書いた文書とテストが、新しい順番にそろっている
-- [ ] リリースノートの項目が、既存のプロジェクトで実際に `ralph upgrade` を打った結果と合う形で、この計画の Rollout に書いてある(人の決定で、PR の前に確かめられる形に直した。分割計画の文は「変化が、PRのリリースノートの項目に書いてある」)
+- [x] 1つのコマンドで静的検査とテストが走り、報告書とinsight eventが残る
+- [x] 静的検査かテストが落ちたら、コマンドが0以外で終わり、PRの作成に進まない
+- [x] コードを直したあとは、スクリプトからやり直す。古い結果のままPRに進めない
+- [x] verifierとtesterのエージェント定義が、Claude Code側とCodex側、ルートと `templates/base/` のすべてから消えている
+- [x] `/self-review` が、計画の受け入れ条件を1件ずつ、根拠を付けて確かめる。満たしていない条件が残っていれば、PRの作成に進まない
+- [x] `/sync-docs` が、変更で古くなった文書を探して直す
+- [x] insight eventに指摘の種類が残り、`ralph insights` で種類ごとの件数を読める。種類のない古いeventも読める
+- [x] `/verify` と `/test` を直接呼んだときの動きが決まっている。スキルを残して中身をスクリプトの実行にするか、消すかは計画で決める
+- [x] 順番を書いた文書とテストが、新しい順番にそろっている
+- [x] リリースノートの項目が、既存のプロジェクトで実際に `ralph upgrade` を打った結果と合う形で、この計画の Rollout に書いてある(人の決定で、PR の前に確かめられる形に直した。分割計画の文は「変化が、PRのリリースノートの項目に書いてある」)
 
 ## Implementation outline
 
@@ -269,11 +269,11 @@ S7 は S1、S2、S4〜S6 のあとに行う。S8 は S7 のあとに行う。途
 
 ## Progress checklist
 
-- [ ] Plan reviewed
-- [ ] Plan approved
+- [x] Plan reviewed
+- [x] Plan approved
 - [x] Branch created
-- [ ] Implementation started
-- [ ] Review artifact created
-- [ ] Verification artifact created
+- [x] Implementation started
+- [x] Review artifact created
+- [x] Verification artifact created
 - [ ] Test artifact created
 - [ ] PR created
