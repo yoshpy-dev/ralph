@@ -9,7 +9,7 @@
 # directory, so nothing is written to this repository or its git directory.
 # Each section is a function with a directory of its own, and the sections run
 # in twelve lanes at a time (the end of this file), because starting processes
-# is what takes the time.
+# is what takes the time. Arguments are letters of sections, to run only those.
 # The checks that `prove` runs are stand-ins (write_check): they say what the
 # file `app` in their repository tells them to.
 set -u
@@ -72,7 +72,8 @@ git config --global init.defaultBranch main
 git config --global advice.detachedHead false
 git config --global commit.gpgsign false
 
-ANSWERS=.ralph/local/runtime-check/answers
+CHECK_DIR=.ralph/local/runtime-check
+ANSWERS="$CHECK_DIR/answers"
 CHECK=.ralph/local/test.d/runtime-check-web.sh
 TAB="$(printf '\t')"
 today="$(date -u '+%Y-%m-%d')"
@@ -184,11 +185,21 @@ case "$(cat "$root/app")" in
     echo "runtime-check: cannot run: python3 is missing"
     exit 4
     ;;
+  broken-writes)
+    echo "one more run" >> "$root/.ralph/local/runtime-check/results.txt"
+    echo "runtime-check: broken: search: want 3 results, got 0"
+    exit 1
+    ;;
   hang)
     sleep 300 &
     echo "$!" > "$root/hang.pid"
     echo "$$" >> "$root/hang.pid"
     wait
+    ;;
+  hang-starts-more)
+    trap 'sleep 300 & echo "$!" >> "$root/hang.pid"' TERM
+    echo "$$" > "$root/hang.pid"
+    while :; do sleep 0.2; done
     ;;
 esac
 EOF
@@ -201,6 +212,17 @@ running_of() {
   while IFS= read -r pid; do
     if kill -0 "$pid" 2> /dev/null; then echo "$pid"; fi
   done < "$1"
+}
+
+# left_of <file> -- those that still run after up to two seconds: a process that
+# was killed needs a moment to go.
+left_of() {
+  local tries=0
+  while [ -n "$(running_of "$1")" ] && [ "$tries" -lt 20 ]; do
+    sleep 0.1
+    tries=$((tries + 1))
+  done
+  running_of "$1"
 }
 
 # new_checked_repo -- a Next.js app with the stand-in check, all committed.
@@ -394,6 +416,11 @@ version = "0.7"'
 stack_label="Cargo.toml with axum.workspace = true"
 stack_row api:axum Cargo.toml '[dependencies]
 axum.workspace = true'
+stack_label="Cargo.toml with [dependencies] after a table for one target"
+stack_row api:axum Cargo.toml "[target.'cfg(unix)'.dependencies]
+clap = \"4\"
+[dependencies] # for all targets
+axum = \"0.7\""
 stack_label="Cargo.toml with only src/main.rs"
 stack_row app:rust-bin Cargo.toml '[package]' src/main.rs 'fn main() {}'
 stack_label="Cargo.toml with only [[bin]]"
@@ -432,6 +459,16 @@ stack_row "" pyproject.toml '[project]
 dependencies = ["requests"]
 [project.optional-dependencies]
 web = ["django"]'
+stack_label="a dependency of one Rust target"
+stack_row "" Cargo.toml "[dependencies]
+serde = \"1\"
+[target.'cfg(unix)'.dev-dependencies]
+axum = \"0.7\"" src/lib.rs ''
+stack_label="a dependency of a Hatch environment"
+stack_row "" pyproject.toml '[project]
+name = "demo"
+[tool.hatch.envs."py{310,311}"]
+dependencies = ["flask"]'
 stack_label="names that only start like a known one"
 stack_row "" requirements.txt 'flask-cors
 django_extensions' package.json '{"dependencies": {"next-auth": "1", "express-session": "1"}}'
@@ -517,6 +554,44 @@ assert_eq "C. an answer changes nothing in the worktree" "?? package.json" \
 rc_run proposed web:next
 status_is "C. a later proposed keeps the answer" state answered
 
+# The clone's file as two sessions can leave it: one notes its proposal after
+# the other has noted the answer.
+new_web_repo
+put api/package.json '{"dependencies": {"express": "1"}}'
+clone_answers="$repo/.git/ralph/runtime-check-answers"
+mkdir -p "$repo/.git/ralph"
+printf '%s\t%s\t2026-01-02\n' web:next none api:express chosen \
+  web:next proposed api:express proposed > "$clone_answers"
+rc_run status
+assert_eq "C. a proposed line after an answer does not count" "answered|web:next|api:express" \
+  "$(value state)|$(value unsaved)|$(value pending)"
+
+# A file that was edited by hand may lack the last line end.
+printf 'web:next\tnone\t2026-01-02' > "$clone_answers"
+rc_run answer api:express cli:cobra none
+status_is "C. an answer after a line without a line end" unsaved "api:express cli:cobra web:next"
+rc_run answer cli:cobra chosen
+assert_eq "C. an answer adds its line and changes no other" "web:next${TAB}none${TAB}2026-01-02
+api:express${TAB}none${TAB}${today}
+cli:cobra${TAB}none${TAB}${today}
+cli:cobra${TAB}chosen${TAB}${today}" "$(cat "$clone_answers")"
+
+# Sessions that answer at the same time.
+new_web_repo
+pids=()
+for name in web:next web:nuxt api:express api:hono cli:cobra cli:clap; do
+  (cd "$repo" && exec "$SCRIPT" answer "$name" none) &
+  pids+=("$!")
+  (cd "$repo" && exec "$SCRIPT" proposed "$name") &
+  pids+=("$!")
+done
+wait "${pids[@]}"
+status_is "C. answers given at the same time are all kept" unsaved \
+  "api:express api:hono cli:clap cli:cobra web:next web:nuxt"
+
+new_web_repo
+rc_run answer web:next none
+
 put api/package.json '{"dependencies": {"express": "1"}}'
 rc_run status
 assert_eq "C. a stack that grew asks for the new name only" "unanswered|api:express|" \
@@ -598,6 +673,34 @@ assert_eq "D. save keeps a recorded line and sorts by name" \
 cli:cobra${TAB}none${TAB}${today}${TAB}${TAB}
 web:next${TAB}none${TAB}2026-01-02${TAB}${TAB}" "$(cat "$repo/$ANSWERS")"
 
+# Two lines with one name, as a merge by hand can leave them. The last one
+# counts, and it stays the last one when another name is written.
+new_checked_repo
+put "$ANSWERS" "web:next${TAB}none${TAB}2026-01-02${TAB}${TAB}
+web:next${TAB}built${TAB}2026-01-03${TAB}${CHECK}${TAB}search"
+status_is "D. of two lines with one name the last one counts" checks "$CHECK"
+rc_run answer cli:cobra none
+rc_run save
+status_is "D. it still counts after save" checks "$CHECK"
+assert_eq "D. save keeps the order of the two lines" "cli:cobra none
+web:next none
+web:next built" "$(cut -f 1,2 "$repo/$ANSWERS" | tr '\t' ' ')"
+
+if [ "$(id -u)" -eq 0 ]; then
+  skip "D. root can read everything"
+else
+  new_web_repo
+  put "$ANSWERS" "cli:cobra${TAB}none${TAB}2026-01-02${TAB}${TAB}"
+  rc_run answer web:next none
+  chmod u-r "$repo/$ANSWERS"
+  rc_run save
+  assert_eq "D. save with a record that cannot be read: refused" 1 "$rc"
+  assert_has "D. it says so" "cannot read $ANSWERS" "$err"
+  chmod u+r "$repo/$ANSWERS"
+  assert_eq "D. that record stays as it is" "cli:cobra${TAB}none${TAB}2026-01-02${TAB}${TAB}" \
+    "$(cat "$repo/$ANSWERS")"
+fi
+
 new_web_repo main
 rc_run answer web:next none
 rc_run save
@@ -637,11 +740,16 @@ refused_proof "a line without a colon after the feature" broken-no-colon "search
 refused_proof "such a line for another feature too" broken-other-no-colon "login"
 refused_proof "exit code 1 without a line" broken-silent "exit code 1"
 refused_proof "a broken line with exit code 0" broken-exit-0 "exit code 0"
+refused_proof "the check writes next to its own files" broken-writes "$CHECK_DIR/results.txt"
+rm "$repo/$CHECK_DIR/results.txt"
+put "$CHECK_DIR/a\"b.mjs" 'git writes the name of this file in quotes'
+refused_proof "a helper file whose name git quotes" broken-search "b.mjs"
+rm "$repo/$CHECK_DIR/a\"b.mjs"
 
 script_to_run="$area/scripts/runtime-check.sh"
 mkdir "$area/scripts"
 cp "$SCRIPT" "$REPO_ROOT/scripts/ralph-common.sh" "$area/scripts/"
-sed 's/^PROVE_LIMIT=.*/PROVE_LIMIT=1/' "$SCRIPT" > "$script_to_run"
+sed -e 's/^PROVE_LIMIT=.*/PROVE_LIMIT=1/' -e 's/^END_LIMIT=.*/END_LIMIT=3/' "$SCRIPT" > "$script_to_run"
 started="$(date +%s)"
 refused_proof "the check does not end" hang "stopped"
 ended="$(date +%s)"
@@ -650,10 +758,14 @@ if [ "$((ended - started))" -lt 20 ]; then
 else
   fail "E. a check that does not end took $((ended - started))s"
 fi
-assert_eq "E. no process of the stopped check is left" "" "$(running_of "$repo/hang.pid")"
+assert_eq "E. no process of the stopped check is left" "" "$(left_of "$repo/hang.pid")"
+refused_proof "the check starts more when it is asked to end" hang-starts-more "stopped"
+assert_eq "E. it did start one more" 2 "$(wc -l < "$repo/hang.pid" | tr -d ' ')"
+assert_eq "E. what it started late is not left either" "" "$(left_of "$repo/hang.pid")"
 script_to_run="$SCRIPT"
 
 rm "$repo/hang.pid"
+put app hang
 (cd "$repo" && exec "$SCRIPT" prove "$CHECK" search > /dev/null 2>&1) &
 prove_pid=$!
 waited=0
@@ -664,7 +776,7 @@ done
 kill -TERM "$prove_pid"
 wait "$prove_pid" 2> /dev/null
 assert_eq "E. prove that gets TERM exits with 143" 143 "$?"
-assert_eq "E. no process of its check is left" "" "$(running_of "$repo/hang.pid")"
+assert_eq "E. no process of its check is left" "" "$(left_of "$repo/hang.pid")"
 
 put app broken-search
 rc_run prove "$CHECK" search
@@ -691,12 +803,17 @@ assert_has "E. --in leaves the proof in this clone" "$CHECK${TAB}search${TAB}" "
 assert_eq "E. --in leaves nothing in the copy" "" "$(proofs_of "$area/copy")"
 rc_run prove --in ../copy "$CHECK" search
 assert_eq "E. --in takes a relative path" 0 "$rc"
+mkdir -p "$area/copy/$CHECK_DIR"
+printf 'broken-writes\n' > "$area/copy/app"
+rc_run prove --in "$area/copy" "$CHECK" search
+assert_eq "E. --in with a check that writes next to its own files: refused" 1 "$rc"
+assert_has "E. it names the file" "$CHECK_DIR/results.txt" "$err"
+rm "$area/copy/$CHECK_DIR/results.txt"
 printf '# changed\n' >> "$area/copy/$CHECK"
 rc_run prove --in "$area/copy" "$CHECK" login
 assert_eq "E. a copy with another check script: refused" 1 "$rc"
 assert_has "E. it says that they differ" "differ" "$err"
 git -C "$area/copy" checkout -q -- "$CHECK"
-mkdir -p "$area/copy/.ralph/local/runtime-check"
 printf 'x\n' > "$area/copy/.ralph/local/runtime-check/extra.mjs"
 rc_run prove --in "$area/copy" "$CHECK" search
 assert_eq "E. a copy with another helper file: refused" 1 "$rc"
@@ -799,6 +916,10 @@ put .ralph/local/runtime-check/feature.spec.mjs 'two'
 rc_run built web:next "$CHECK" search
 assert_eq "F. a helper file changed after the proof: refused" 1 "$rc"
 put .ralph/local/runtime-check/feature.spec.mjs 'one'
+put "$CHECK_DIR/a\"b.mjs" 'git writes the name of this file in quotes'
+rc_run built web:next "$CHECK" search
+assert_eq "F. a helper file whose name git quotes came after the proof: refused" 1 "$rc"
+rm "$repo/$CHECK_DIR/a\"b.mjs"
 rc_run built web:next "$CHECK" search
 assert_eq "F. README.md and answers changed after the proof: recorded" 0 "$rc"
 assert_eq "F. the other name keeps its line" "cli:cobra${TAB}none${TAB}2026-01-02${TAB}${TAB}" \
@@ -1223,20 +1344,22 @@ run_sample() {
 
 # leaves_nothing <name> -- no process of the app and no temporary file is left.
 leaves_nothing() {
-  local tries=0
-  while [ -n "$(running_of "$repo/pids")" ] && [ "$tries" -lt 20 ]; do
-    sleep 0.1
-    tries=$((tries + 1))
-  done
   assert_eq "$section. $1: no process and no temporary file is left" "|" \
-    "$(running_of "$repo/pids")|$(command ls -A "$area/tmp")"
+    "$(left_of "$repo/pids")|$(command ls -A "$area/tmp")"
 }
+
+# own_files -- the files of the check, with a sum of each. A check that changes
+# them cannot be proved.
+own_files() { (cd "$repo" && find .ralph -type f -exec cksum {} + | LC_ALL=C sort); }
 
 # sample_ends <name> <app> <exit code> <lines> -- one run from start to end.
 sample_ends() {
+  local own
   put app "$2"
+  own="$(own_files)"
   run_sample
   assert_eq "$section. $1" "$4|$3" "$lines|$rc"
+  assert_eq "$section. $1: the files of the check are as before" "$own" "$(own_files)"
   leaves_nothing "$1"
 }
 
@@ -1747,32 +1870,71 @@ assert_eq "S. a program that leaves a child ends" 0 "$rc"
 leaves_nothing "a program that leaves a child"
 }
 
+# --- T. this file ------------------------------------------------------------
+
+section_T() {
+echo "T. this file"
+
+copy="$area/copy.sh"
+sed "s|^REPO_ROOT=.*|REPO_ROOT='$REPO_ROOT'|" "$REPO_ROOT/tests/test-runtime-check.sh" > "$copy"
+out="$(bash "$copy" G 2>&1)"
+assert_eq "T. a section that runs to its end passes" 0 "$?"
+# An unset variable ends the section there, and no case of it fails.
+sed '/^assert_eq "G. no stack: nothing"/a\
+: "$no_such_variable"
+' "$copy" > "$area/stops.sh"
+out="$(bash "$area/stops.sh" G 2>&1)"
+assert_eq "T. a section that stops halfway fails the run" 1 "$?"
+assert_has "T. its cases before that passed" "PASS: G. no stack: nothing" "$out"
+}
+
 # -----------------------------------------------------------------------------
 
 # lane <section>... -- runs sections one after the other and keeps their output.
+# A section that stops halfway ends its lane, so neither it nor those after it
+# get their mark.
 lane() {
   local letter
   for letter in "$@"; do
+    declare -F "section_$letter" > /dev/null || continue
     area="$workdir/$letter"
     mkdir -p "$area"
     "section_$letter" > "$workdir/$letter.log" 2>&1
+    echo "$letter" > "$workdir/$letter.ended"
   done
 }
-lane A &
-lane L I &
-lane B C &
-lane D F &
-lane E K &
-lane G H J &
-lane M &
-lane N &
-lane P &
-lane Q &
-lane R &
-lane S &
+# One lane per line.
+lanes="A
+L I
+B C
+D F
+E K
+G H J
+M
+N T
+P
+Q
+R
+S"
+# The sections that have to run to their end: every function section_<letter>.
+sections="$(declare -F | sed -n 's/^declare -f section_//p')"
+if [ "$#" -gt 0 ]; then
+  lanes="$*"
+  sections="$(printf '%s\n' "$@" | sort)"
+fi
+while read -r letters; do
+  # shellcheck disable=SC2086 # a list of letters
+  lane $letters < /dev/null &
+done <<< "$lanes"
 wait
 
-cat "$workdir"/[A-Z].log > "$workdir/all.log"
+{
+  cat "$workdir"/[A-Z].log
+  echo "The sections"
+  # shellcheck disable=SC2086 # a list of letters
+  assert_eq "every section ran to its end" "$(echo $sections)" \
+    "$(cat "$workdir"/[A-Z].ended 2> /dev/null | tr '\n' ' ' | sed 's/ $//')"
+} > "$workdir/all.log"
 cat "$workdir/all.log"
 count() { grep -c "^  $1: " "$workdir/all.log"; }
 echo

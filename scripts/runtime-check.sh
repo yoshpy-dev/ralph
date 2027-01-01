@@ -20,17 +20,22 @@ set -eu
 #
 # An answer is kept in two places:
 #   the clone       ralph/runtime-check-answers in the git directory all
-#                   worktrees of the clone share. One line per name:
+#                   worktrees of the clone share. Lines are only ever added, so
+#                   two sessions can write at the same time:
 #                     <name> <tab> proposed|none|chosen <tab> <UTC date>
+#                   Of the lines with one name the last one counts, but proposed
+#                   never replaces none or chosen.
 #   the repository  .ralph/local/runtime-check/answers, committed, so the team
 #                   shares it. One line per name, sorted by name:
 #                     <name> <tab> none|built <tab> <UTC date> <tab> <script>
 #                     <tab> <features, separated by a blank>
-#                   The last two fields are empty for none.
+#                   The last two fields are empty for none. Should a name have
+#                   more than one line, the last one counts.
 # When both have a name, the line of the repository counts. A built line counts
 # only while its script exists in this worktree and is executable; without it
 # the name has no answer. A line that does not have this form is passed over,
-# and kept when the file is written. To change or remove a line, edit the file.
+# and kept when the file is written. To change or remove an answer, edit the
+# file.
 #
 # A check is a script .ralph/local/test.d/runtime-check-<kind>.sh, which
 # run-verify.sh runs with the tests. It ends with one of these, and prints the
@@ -48,7 +53,8 @@ set -eu
 # is broken on purpose. Proofs are in ralph/runtime-check-proofs, next to the
 # answers of the clone. Each holds a hash of the check's files: the script and
 # what git knows below .ralph/local/runtime-check/, except answers and
-# README.md. When one of them changes, the proof no longer counts.
+# README.md. When one of them changes, the proof no longer counts. So a check
+# writes its output somewhere else.
 #
 # Exit codes: 0 done; 1 refused, not found, or not written, with the reason on
 # stderr; 2 a usage error.
@@ -57,6 +63,8 @@ set -eu
 # (300 seconds unless it says otherwise); this one ends a check that ignores
 # them.
 PROVE_LIMIT=600
+# How long that check may then take to end its app, in seconds.
+END_LIMIT=10
 
 CHECK_DIR=.ralph/local/runtime-check
 ANSWERS_FILE="$CHECK_DIR/answers"
@@ -294,15 +302,19 @@ read_stack() {
       close(path)
     }
 
-    # toml_table(line) -- sets table when line is a header, and returns 1.
-    function toml_table(line,    name) {
+    # toml_table(line) -- sets table when line is a header, and returns 1. Each
+    # line that starts with "[" is one. A name with other characters in quotes,
+    # as in [target."cfg(unix)".dependencies], gives the table "".
+    function toml_table(line) {
+      if (line !~ /^[ \t]*\[/) return 0
       sub(/\r$/, "", line)
-      name = line
-      sub(/#.*/, "", name)
-      gsub(/["\047 \t]/, "", name)
-      if (name !~ /^\[\[?[A-Za-z0-9_.-]+\]\]?$/) return 0
-      gsub(/[][]/, "", name)
-      table = name
+      sub(/#.*/, "", line)
+      gsub(/["\047 \t]/, "", line)
+      table = ""
+      if (line ~ /^\[\[?[A-Za-z0-9_.-]+\]\]?$/) {
+        gsub(/[][]/, "", line)
+        table = line
+      }
       return 1
     }
     function toml_key(line) {
@@ -414,7 +426,7 @@ ANSWERS_AWK='
 '
 
 # read_answers <repo|clone> -- prints the readable lines of the file, the fields
-# separated by a blank. Of several lines with one name, the last one counts.
+# separated by a blank, and for each name only the line that counts.
 read_answers() {
   [ -n "$root" ] || return 0
   case "$1" in
@@ -423,35 +435,39 @@ read_answers() {
   esac
   [ -f "$answers_path" ] && [ -r "$answers_path" ] || return 0
   { known_names; echo --; cat "$answers_path"; } | LC_ALL=C awk -v kind="$1" "$ANSWERS_AWK"'
-    is_answer() { $1 = $1; line[$1] = $0 }
+    !is_answer() || ($2 == "proposed" && $1 in line) { next }
+    { $1 = $1; line[$1] = $0 }
     BEGIN { OFS = " " }
     END { for (name in line) print line[name] }
   ' | LC_ALL=C sort
 }
 
-# write_answers <repo|clone> <file> -- replaces <file>, with the lines on stdin
-# in place of the earlier ones of the same names. Returns 1 when it cannot.
-write_answers() {
+# write_record -- writes the repository's record again, with the lines on stdin
+# in place of the earlier ones of the same names.
+write_record() {
   new_lines="$(cat)"
-  new_file="$2.$$"
+  old_lines=""
+  if [ -e "$ANSWERS_FILE" ]; then
+    old_lines="$(cat "$ANSWERS_FILE" 2>/dev/null)" || refuse "cannot read $ANSWERS_FILE, so nothing was recorded"
+  fi
+  # Sorted by name. Lines with one name keep their order, because the last one
+  # counts, and lines that cannot be read come first, in their order.
   merged="$({
     known_names
-    echo --
-    printf '%s\n' "$new_lines"
-    echo --
-    if [ -f "$2" ]; then cat "$2"; fi
-  } | LC_ALL=C awk -v kind="$1" "$ANSWERS_AWK"'
+    printf -- '--\n%s\n--\n%s\n' "$new_lines" "$old_lines"
+  } | LC_ALL=C awk -v kind=repo "$ANSWERS_AWK"'
     !in_old && $0 == "--" { in_old = 1; next }
     $0 == "" || (in_old && $1 in is_new && is_answer()) { next }
     !in_old { is_new[$1] = 1 }
-    # Lines that cannot be read come first, in their order.
-    { print (is_answer() ? "1\t" $1 : sprintf("0\t%06d", NR)) "\t" $0 }
-  ')" && [ -n "$merged" ] || return 1
-  if printf '%s\n' "$merged" | LC_ALL=C sort | cut -f 3- > "$new_file" && mv -f "$new_file" "$2"; then
+    { printf "%s\t%06d\t%s\n", is_answer() ? "1" $1 : "0", NR, $0 }
+  ')"
+  new_file="$ANSWERS_FILE.$$"
+  if [ -n "$merged" ] && mkdir -p "$CHECK_DIR" &&
+    printf '%s\n' "$merged" | LC_ALL=C sort | cut -f 3- > "$new_file" && mv -f "$new_file" "$ANSWERS_FILE"; then
     return 0
   fi
   rm -f "$new_file"
-  return 1
+  refuse "cannot write $ANSWERS_FILE"
 }
 
 # --- writing to the clone -----------------------------------------------------
@@ -474,15 +490,21 @@ NEXT
   exit 1
 }
 
-# note_answers <proposed|none|chosen> <name>... -- writes the names to the
-# clone.
+# note_answers <proposed|none|chosen> <name>... -- adds a line for each name to
+# the answers of the clone. It only adds, so that nothing is lost when another
+# session does the same at this moment.
 note_answers() {
   answer="$1"
   shift
-  for name in "$@"; do
-    printf '%s\t%s\t%s\n' "$name" "$answer" "$(today)"
-  done | write_answers clone "$clone_dir/runtime-check-answers" ||
-    refuse "cannot write $clone_dir/runtime-check-answers"
+  noted="$clone_dir/runtime-check-answers"
+  lines="$(for name in "$@"; do printf '%s\t%s\t%s\n' "$name" "$answer" "$(today)"; done)"
+  if [ -s "$noted" ]; then
+    # A file that was edited by hand may lack the last line end.
+    last="$(tail -c 1 "$noted" 2>/dev/null)" || refuse "cannot read $noted, so nothing was noted"
+    if [ -n "$last" ]; then lines="
+$lines"; fi
+  fi
+  printf '%s\n' "$lines" >> "$noted" || refuse "cannot write $noted"
 }
 
 # need_branch <what was not done> -- refuses on the default branch, where no
@@ -494,12 +516,6 @@ need_branch() {
   if [ -n "$branch" ] && [ "$branch" = "$(default_branch 2>/dev/null || true)" ]; then
     refuse "on the default branch $branch, so $1. Run it in the worktree of a task"
   fi
-}
-
-# write_record -- writes the lines on stdin to the repository's record.
-write_record() {
-  mkdir -p "$CHECK_DIR" && write_answers repo "$ANSWERS_FILE" ||
-    refuse "cannot write $ANSWERS_FILE"
 }
 
 # --- status -------------------------------------------------------------------
@@ -571,13 +587,7 @@ cmd_proposed() {
   [ "$#" -gt 0 ] || usage_error
   need_names "$@"
   need_clone_dir "nothing was noted"
-  # An answer that is there already stays.
-  answered=" $(read_answers clone | cut -d ' ' -f 1 | tr '\n' ' ')"
-  for name in "$@"; do
-    shift
-    case "$answered" in *" $name "*) ;; *) set -- "$@" "$name" ;; esac
-  done
-  if [ "$#" -gt 0 ]; then note_answers proposed "$@"; fi
+  note_answers proposed "$@"
 }
 
 cmd_answer() {
@@ -633,7 +643,7 @@ cmd_built() {
   features="$(read_answers repo | while read -r name _ _ recorded_script recorded; do
     if [ "$name" = "$built_name" ] && [ "$recorded_script" = "$script" ]; then printf '%s' "$recorded"; fi
   done)"
-  digest="$(check_digest "$root" "$script")"
+  digest="$(check_files "$root" "$script" | git hash-object --stdin)"
   unproved=""
   for feature in "$@"; do
     case " $features " in *" $feature "*) continue ;; esac
@@ -655,18 +665,23 @@ need_runnable() {
   [ -x "$1" ] || refuse "not executable: $2"
 }
 
-# check_digest <tree> <script> -- a hash of the names and the contents of the
-# check's files in <tree>.
-check_digest() {
+# check_files <tree> <script> -- the check's files in <tree>, one per line: a
+# hash of the contents, and the name. A proof holds a hash of these lines. A
+# name that git writes in quotes, because of a quote, a backslash, or a control
+# character in it, has "?" for the hash: its file is not read.
+check_files() {
   (
     cd "$1"
     {
       printf '%s\n' "$2"
       git -c core.quotePath=false ls-files --cached --others --exclude-standard -- "$CHECK_DIR"
     } | LC_ALL=C sort -u | while IFS= read -r path; do
-      case "$path" in "$ANSWERS_FILE" | "$CHECK_DIR/README.md") continue ;; esac
-      if [ -f "$path" ]; then printf '%s %s\n' "$(git hash-object -- "$path")" "$path"; fi
-    done | git hash-object --stdin
+      case "$path" in
+        "$ANSWERS_FILE" | "$CHECK_DIR/README.md") ;;
+        '"'*) printf '? %s\n' "$path" ;;
+        *) if [ -f "$path" ]; then printf '%s %s\n' "$(git hash-object -- "$path")" "$path"; fi ;;
+      esac
+    done
   )
 }
 
@@ -679,28 +694,36 @@ has_proof() {
   ' "$clone_dir/runtime-check-proofs"
 }
 
-# stop_tree <pid> -- asks a check to end, so that it can clean up, and after ten
-# seconds kills it and what it started.
-stop_tree() {
-  below="$(ps -A -o pid= -o ppid= | awk -v top="$1" '
+# with_children <pid>... -- these processes and all that they started.
+with_children() {
+  ps -A -o pid= -o ppid= | awk -v given="$*" '
+    BEGIN { n = split(given, pid, " "); for (i = 1; i <= n; i++) within[pid[i]] = 1 }
     { parent[$1] = $2 }
     END {
-      within[top] = 1
       do {
         more = 0
-        for (pid in parent) if (!(pid in within) && parent[pid] in within) { within[pid] = 1; more = 1 }
+        for (p in parent) if (!(p in within) && parent[p] in within) { within[p] = 1; more = 1 }
       } while (more)
-      for (pid in within) if (pid != top) print pid
+      for (p in within) print p
     }
-  ')"
+  '
+}
+
+# stop_tree <pid> -- asks a check to end, so that it can clean up, and after
+# END_LIMIT seconds kills it and what it started. What it started is looked up
+# twice, because it can start more when it is asked to end. A process whose
+# parent ended before the lookup is not found: nothing says any more who started
+# it.
+stop_tree() {
+  tree_pids="$(with_children "$1")"
   kill -TERM "$1" 2>/dev/null || :
   waited=0
-  while kill -0 "$1" 2>/dev/null && [ "$waited" -lt 10 ]; do
+  while kill -0 "$1" 2>/dev/null && [ "$waited" -lt "$END_LIMIT" ]; do
     sleep 1
     waited=$((waited + 1))
   done
-  # shellcheck disable=SC2086 # a list of process ids
-  kill -KILL "$1" $below 2>/dev/null || :
+  # shellcheck disable=SC2046,SC2086 # lists of process ids
+  kill -KILL $(with_children "$1" $tree_pids) 2>/dev/null || :
 }
 
 # watch_limit <pid> -- stops the check when it runs longer than PROVE_LIMIT.
@@ -772,8 +795,10 @@ cmd_prove() {
   need_clone_dir "the check was not run"
   need_runnable "$script" "$script"
   need_runnable "$tree/$script" "$script in $tree"
-  digest="$(check_digest "$root" "$script")"
-  if [ "$tree" != "$root" ] && [ "$(check_digest "$tree" "$script")" != "$digest" ]; then
+  files="$(check_files "$root" "$script")"
+  quoted="$(printf '%s\n' "$files" | sed -n 's/^? //p' | sed 1q)"
+  [ -z "$quoted" ] || refuse "cannot tell when this file of the check changes, because of the characters in its name: $quoted. Rename it"
+  if [ "$tree" != "$root" ] && [ "$(check_files "$tree" "$script")" != "$files" ]; then
     refuse "the files of the check in $tree differ from those here. Make them the same ($script and $CHECK_DIR/), then run it again"
   fi
 
@@ -799,6 +824,11 @@ cmd_prove() {
     '') not_proved "exit code 1, but no line \"runtime-check: broken: $feature: ...\"" ;;
     *) not_proved "the broken lines are not all of the form \"runtime-check: broken: $feature: ...\". Break only $feature, in a smaller way" ;;
   esac
+  # A line that is in only one of the two lists is a file that changed.
+  changed="$(printf '%s\n%s\n' "$files" "$(check_files "$tree" "$script")" | LC_ALL=C sort | uniq -u |
+    cut -d ' ' -f 2- | LC_ALL=C sort -u | tr '\n' ' ' | sed 's/ $//')"
+  [ -z "$changed" ] || not_proved "files of the check changed while it ran: $changed. A check writes nothing into $CHECK_DIR/, because a proof counts only while the files there stay the same. Put its output below .harness/state/runtime-check/"
+  digest="$(printf '%s\n' "$files" | git hash-object --stdin)"
   if ! has_proof "$script" "$feature" "$digest"; then
     printf '%s\t%s\t%s\t%s\n' "$script" "$feature" "$digest" "$(today)" >> "$clone_dir/runtime-check-proofs" ||
       refuse "cannot write $clone_dir/runtime-check-proofs"
