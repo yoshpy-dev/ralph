@@ -50,6 +50,13 @@
 | 2027-01-01T11:38:34Z | implementer | sent | TYPE: TASK<br>TASK_ID: impl-6<br>PLAN: docs/plans/active/2027-01-01-resume-new-screen.md sha256:e3d14e6649c3<br><br>SUMMARY: impl-5 は受け入れました。1 コミットだけ追加をお願いします。計...(truncated) |
 | 2027-01-01T11:39:42Z | reviewer | sent | TYPE: TASK<br>TASK_ID: review-3<br><br>SUMMARY: origin/main(b9ad7ace、PR #397)への rebase のあとの確かめです。review-2 のあとに増えたのは、N1 の記録(f1c32870)と、実機の記録の...(truncated) |
 | 2027-01-01T11:41:38Z | reviewer | sent | TYPE: TASK<br>TASK_ID: xreview-resume-new-screen-c1<br><br>SUMMARY: cross-review の TASK。あなた(reviewer 座席)のモデルでこのブランチの差分を読み直し、triage した report を REPORT...(truncated) |
+| 2027-01-01T11:59:17Z | reviewer | sent | TYPE: TASK<br>TASK_ID: gate-1<br><br>SUMMARY: gate の TASK です。次の 2 つのコマンドを、この順にそのまま打ち、結果を GATE: の行で返してください。ほかの検査やレビ...(truncated) |
+| 2027-01-01T12:40:50Z | - | gate_failed | reason=test_failed head=7afbe2cf34b406599f04902b0bbadcbc65ec6350 base=b9ad7acee85c9a83e326160e57649fc7b11da37b base_ref=refs/remotes/origin/main branch=fix/resume-new-screen by=hiroki.yoshioka herdr_pane=set load_start=6.23 load_max=39.95 load_end=10.00 ncpu=12 tool_dirs=1 tool_python3=3.12.14 tool_go=go1.27.3 log="<repo>/.harness/state/org/gates/resume-new-screen-20270101T115925Z.log" |
+| 2027-01-01T12:42:28Z | implementer | sent | TYPE: TASK<br>TASK_ID: impl-7<br>PLAN: docs/plans/active/2027-01-01-resume-new-screen.md sha256:e3d14e6649c3<br><br>SUMMARY: gate が internal/cli の TestOrgHelp_ClaudesOwnState の 1 本で落ちました(REASO...(truncated) |
+| 2027-01-01T13:07:21Z | reviewer | sent | TYPE: TASK<br>TASK_ID: review-4<br><br>SUMMARY: gate-1 の失敗の直しのレビューです。見る差分は 4a9481e4 から HEAD(40a3abac)までのうち、直しの 2 コミット d5b1646c と 40a3abac...(truncated) |
+| 2027-01-01T13:12:11Z | implementer | sent | TYPE: TASK<br>TASK_ID: impl-8<br>PLAN: docs/plans/active/2027-01-01-resume-new-screen.md sha256:e3d14e6649c3<br><br>SUMMARY: impl-7 は受け入れ、review-4 も通りました。LOW の 2 件(docs/reports/revie...(truncated) |
+| 2027-01-01T13:17:02Z | reviewer | sent | TYPE: TASK<br>TASK_ID: review-5<br><br>SUMMARY: review-4 の M1 と M2 の直し、cd778b5c の 1 コミットだけを見てください(ほかは d18dfee6 のレポートだけ)。計画の digest は e3d14e...(truncated) |
+| 2027-01-01T13:18:31Z | reviewer | sent | TYPE: TASK<br>TASK_ID: xreview-resume-new-screen-c2<br><br>SUMMARY: cross-review の TASK。あなた(reviewer 座席)のモデルでこのブランチの差分を読み直し、triage した report を REPORT...(truncated) |
 
 ## Model receipts
 
@@ -63,6 +70,11 @@
 | reviewer | watchdog | claude | haiku | - | unknown |
 | leader | watchdog | claude | haiku | - | unknown |
 | implementer | watchdog | claude | haiku | - | unknown |
+| reviewer | watchdog | claude | haiku | - | unknown |
+| reviewer | watchdog | claude | haiku | - | unknown |
+| reviewer | watchdog | claude | haiku | - | unknown |
+| leader | watchdog | claude | haiku | - | unknown |
+| reviewer | watchdog | claude | haiku | - | unknown |
 
 ## Known residuals
 
