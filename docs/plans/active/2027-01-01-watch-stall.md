@@ -1,7 +1,7 @@
 # watch-stall
 
-- Status: Draft
-- Approved: TBD
+- Status: Approved
+- Approved: 2027-01-01 sha256:c87e180d3cdb
 - Owner: Claude Code
 - Date: 2027-01-01
 - Related request: issue #390(分割計画 flow-improve-2 の機能 watch-stall)
