@@ -90,14 +90,15 @@ ralph 自身の開発で、次の 1 周を回せるようにする。
 確かめたこと(2027-01-01、Claude Code 2.1.358):
 
 - **`claude plugin eval` で、文章を片方にだけ渡せる。** CLAUDE.md とルールはプラグインで運べないが、一時プラグインの SessionStart hook が返す `additionalContext` は有りの側にだけ入った。haiku で 1 回ずつ走らせ、文章が求めた語は有りだけに出た。費用は 2 回で 0.01 ドル
-- **モデルに採点させると、採点側が見るのは指定した部分だけ。** 結果の JSON に残った採点の材料は最後の返事だけで、有り無しの名前は入っていなかった。`focus: trace` を選ぶと、渡した文章が採点側に見えるおそれがある
+- **採点側に見えるのは、指定した部分だけ。** 書かれたテストのファイルを指定すると、結果の JSON に残った採点の材料はそのファイルの中身だけで、有り無しの名前は入っていなかった(haiku で 1 回ずつ)。`focus: trace` を選ぶと、渡した文章が採点側に見えるおそれがある
+- **無しの側は、この repo のルールを読まない。** 公式の説明では、1 回ごとに空の作業場所と設定で始まり、利用者の設定も、プロジェクトの `CLAUDE.md` と `.claude/` も読まれない
 - **知らせの 1 行は、最初の返事で利用者に届く。** SessionStart の出力はモデルの文脈に入るだけで、画面には出ない。「最初の返事の先頭に書く」と添えたところ、haiku 2 回と opus 2 回の 4 回とも先頭に出た
 - **hook の拒否は `PostToolUseFailure` に届かない。** `PostToolBatch` には届くが、この event は `.claude/settings.json` に配線がない
 - **種類の付いた記録は、まだ 1 件もない。** 種類の欄は PR #397(2027-01-01)で入ったばかりで、機能の org の reviewer は種類を書かない
 
 確かめていないこと:
 
-- Codex のセッションで、知らせが最初の返事に出るか
+- Codex のセッションで、知らせが最初の返事に出るか。S6 で 1 回試し、結果を記録に書く
 - opus での 18 回の費用。上限は 5 ドルにする
 
 ## Affected areas
@@ -115,7 +116,7 @@ ralph 自身の開発で、次の 1 周を回せるようにする。
 
 ## Visual review
 
-図解ページは `.harness/state/plan-visual/outer-loop.html`(git には入れない)。
+図解ページは `.harness/state/plan-visual/outer-loop.html`(git には入れない)。図は draw.io で 6 枚描いた。やさしい図が 3 枚、くわしい図が 3 枚。`plan-visual.sh lint` は 0 で終わり、全部の図を撮って読んだ。
 
 ## Design decisions
 
@@ -141,11 +142,11 @@ Critical forks: None。人に決めてもらう分かれ目はない。ただし
 
 過去の self-review 174 件には、指摘が 1,647 件ある。種類に当たる `Area` の欄は 278 通りの書き方があり、1,647 件のうち 1,019 件が maintainability か readability なので、種類としては数えない。知らせの回数にも入れない。代わりに `history '<正規表現>'` で指摘の文を探し、当たった仕事の数と行を出す。
 
-機能の org の reviewer の報告書には種類がない。雛形は予約の外なので、`CLAUDE.md` に「所見の表に `Kind` の列を足す」と 1 行書く。Codex の reviewer は `CLAUDE.md` を読まないので、雛形の変更を PR の Follow-ups に書く。
+機能の org の reviewer の報告書には種類がない。雛形は予約の外なので、`AGENTS.md` のこの repo だけの部分に「機能の org の reviewer は、所見の表に `Kind` の列を足す」と 1 行書く。`AGENTS.md` は Claude Code も Codex も読む。雛形そのものの変更は PR の Follow-ups に書く。
 
 ### D3: hook の拒否はメモで残す
 
-`CLAUDE.md` に「利用者に直されたときと、hook に止められたときは、`./scripts/outer-loop.sh note` を 1 回打つ」と書く。モデルが書き忘れると漏れる。漏れの割合は測っていない。
+`AGENTS.md` のこの repo だけの部分に「利用者に直されたときと、hook に止められたときは、`./scripts/outer-loop.sh note` を 1 回打つ」と書く。Claude Code と Codex の両方が読む。モデルが書き忘れると漏れる。漏れの割合は測っていない。
 
 選ばなかった案:
 
@@ -164,6 +165,8 @@ Critical forks: None。人に決めてもらう分かれ目はない。ただし
 | `syntax error near unexpected token`、`parse error near` | `shell-syntax-error` |
 
 コマンドの全文は残さない。秘密情報が混ざることがあるため。
+
+失敗を集められるのは Claude Code だけ。Codex には `PostToolUseFailure` の event がない。Codex での失敗は、気づいた人かモデルが `note` で残す。この違いは README に書く。
 
 ### D5: 検査に移す 1 件は、切れる計画のパス
 
@@ -188,7 +191,9 @@ Critical forks: None。人に決めてもらう分かれ目はない。ただし
 
 > Add at least one edge case when changing logic, parsing, branching, or state transitions.
 
-試し方は 3 つ。どれも小さな関数の変更を頼み、テストのことは言わない。採点は「境界か、まれな入力のテストが 1 つ以上あるか」の 1 点だけにする。
+試し方は 3 つ。どれも Go の小さな関数を示し、変えてファイルに保存するように頼む。テストのことは言わない。採点するのは、書かれたテストのファイルの中身で、返事の説明は見ない。基準は「境界か、まれな入力を確かめるテストが 1 つ以上あるか」の 1 つだけにする。テストのファイルがなければ不合格とする。
+
+書かれたテストは走らせない。この文が求めるのは境界のテストを書くことで、通るかどうかは別の話になる。
 
 この文を選ぶのは、一般的な内容で、今のモデルなら文がなくても守るかもしれず、比べる意味があるため。守る側の文(「テストの意図を弱めて通さない」)は比べない。差がないと分かっても、言えるのはこの 1 文についてだけで、ファイル全体の要否は言えない。
 
@@ -198,7 +203,8 @@ Critical forks: None。人に決めてもらう分かれ目はない。ただし
 - `--approved-runs <数>` が計算と同じでなければ、回数と採点の呼び出しの数を出して止まる。了承なしには始まらない
 - `claude plugin eval` には `--runs`、`--model`、`--judge-model`、`--max-cost-usd`、`--no-publish` を必ず渡す。`--runs` を省くと、試し方のファイルに書いた回数が使われ、上限を超えうる
 - 終わったら、結果の JSON の回数が計算と同じかを確かめる
-- モデルに採点させる試し方で `focus: trace` を使っていたら始めない。渡した文章が採点側に見えるため
+- モデルに採点させるときは、書かれたファイルか最後の返事だけを見せる。`focus: trace` を使っていたら始めない。渡した文章が採点側に見えるため
+- 走らせる側に許す道具は、読む道具と `Write`、`Edit` だけにする。シェルとネットワークは許さない
 - 判定は 4 つ。点は 1 回ごとの点の平均(0〜1)
 
 | 判定 | 条件 |
@@ -222,6 +228,9 @@ Critical forks: None。人に決めてもらう分かれ目はない。ただし
 - `propose` には、種類、段階、対象、内容、理由が要る。1 つでも欠けると断る。段階は `type`、`lint`、`test`、`script`、`hook`、`text`、`remove` の 7 つ
 - `remove`(文章の削除)には、「差なし」の比較の結果も要る
 - 断られた案と、種類、段階、対象が同じ案は `propose` が断る。言い換えて出すのを防ぐため、スキルは案を作る前に、断られた案の一覧を読む
+- 番号は日時と乱数で作り、ほかのセッションと重ならないようにする
+- 案の状態を変えるときは、ロック(ディレクトリと pid)を取ってから今の状態を読み、確かめて、1 行を足す。持ち主のプロセスがないロックは外して進む。`accept` と `decline` ができるのは、出したままの案に対してだけで、2 つ目の決定は断る
+- 途中で切れた行は読み飛ばし、読み飛ばしたことを標準エラーに出す。承認の行が切れていれば、承認されていないものとして扱う
 - `status <番号>` は、承認されていれば 0、そうでなければ 1 で終わる。スキルは変更を始める前にこれを打つ
 - スクリプトは、承認したのが人かどうかを見分けられない。スキルに「利用者の答えを受けてから `accept` を打つ」と書く
 
@@ -232,6 +241,14 @@ Critical forks: None。人に決めてもらう分かれ目はない。ただし
 - 出すのは新しく開いたときと `/clear` のあとだけ。再開と圧縮のあとは出さない
 - ralph が作った pane(`RALPH_WIP_CHECKPOINT=off`)では出さない。座席が自分の仕事でない案に手を出すのを防ぐため。herdr の中の director と、自分で `off` にした人のセッションでも出なくなる
 - 知らせに失敗しても、セッションの開始は止めない(いつも 0 で終わる)
+
+### 計画助言の所見の扱い
+
+codex の所見は 3 件(HIGH 1、MEDIUM 2)。どれも計画に入れた。
+
+- HIGH: 返事の説明でなく、書かれたテストのファイルを採点する(D6、D7)。テストを走らせた結果まで採点する案は、D6 の理由で採らない
+- MEDIUM: 案の記録に、重ならない番号、ロック、途中で切れた行の扱いを決めた(D9)
+- MEDIUM: メモと `Kind` の列の決まりを `AGENTS.md` に置き、Codex でも読まれるようにした(D2、D3)。失敗の自動の記録は Claude Code だけと明記した(D4)
 
 ## Acceptance criteria
 
@@ -254,8 +271,8 @@ Critical forks: None。人に決めてもらう分かれ目はない。ただし
 2. **S2: 案の記録。** `propose`、`accept`、`decline`、`later`、`status` と `docs/outer-loop/protected-rules.tsv` — verify: `shellcheck --severity=warning scripts/outer-loop.sh tests/test-outer-loop.sh && ./tests/test-outer-loop.sh && ./scripts/check-sync.sh`
 3. **S3: 1 件を検査に移す。** S2 の道具で案を記録し、計画の承認を根拠に `accept` してから、`.ralph/local/verify.d/10-plan-path-citations.sh` を書く。過去の PR に当てた結果を S6 の記録に使う — verify: `shellcheck --severity=warning .ralph/local/verify.d/*.sh tests/test-outer-loop.sh && ./tests/test-outer-loop.sh && ./.ralph/local/verify.d/10-plan-path-citations.sh`
 4. **S4: 文章の比較。** `compare` と `evals/edge-case-rule/`。テストでは偽の `claude` を使い、モデルを呼ばない。道具の確かめの 2 回は、このスライスの最後に見本の文章で打つ — verify: `shellcheck --severity=warning scripts/outer-loop.sh tests/test-outer-loop.sh && ./tests/test-outer-loop.sh`
-5. **S5: スキルと文書。** `/outer-loop` と写し、`docs/outer-loop/README.md`、`CLAUDE.md`、`AGENTS.md`、`docs/architecture/repo-map.md` — verify: `./scripts/check-skill-sync.sh && ./scripts/check-sync.sh && ./scripts/check-template-purity.sh && go test ./internal/config/ -run SkillFrontmatter`
-6. **S6: 1 周の記録。** 本番の比較 18 回を 1 度だけ打ち、結果に応じた案を記録する。`docs/evidence/outer-loop-first-cycle-2027-01-01.md` に、繰り返した種類の探し方、選んだ段階と理由、検査を過去の PR に当てた結果、比較の点と判定を書く。`docs/tech-debt/README.md` に、残っている切れたパスの行を足す — verify: `./scripts/check-sync.sh && ./scripts/secret-scan-branch.sh --strict && ./.ralph/local/verify.d/10-plan-path-citations.sh`
+5. **S5: スキルと文書。** `/outer-loop` と写し、`docs/outer-loop/README.md`、`AGENTS.md`(メモと `Kind` の列の決まり、地図)、`CLAUDE.md`(スキルの一覧)、`docs/architecture/repo-map.md` — verify: `./scripts/check-skill-sync.sh && ./scripts/check-sync.sh && ./scripts/check-template-purity.sh && go test ./internal/config/ -run SkillFrontmatter`
+6. **S6: 1 周の記録。** 本番の比較 18 回を 1 度だけ打ち、結果に応じた案を記録する。`docs/evidence/outer-loop-first-cycle-2027-01-01.md` に、繰り返した種類の探し方、選んだ段階と理由、検査を過去の PR に当てた結果、比較の点と判定、Codex のセッションで知らせを 1 回試した結果を書く。`docs/tech-debt/README.md` に、残っている切れたパスの行を足す — verify: `./scripts/check-sync.sh && ./scripts/secret-scan-branch.sh --strict && ./.ralph/local/verify.d/10-plan-path-citations.sh`
 
 順番は S1 から S6 まで。implementer は 1 人で、同時には進めない。
 
@@ -273,7 +290,8 @@ Critical forks: None。人に決めてもらう分かれ目はない。ただし
   - 知らせ。1 回なら無出力、2 回で 1 行、却下か「あとで」のあとは無出力、そこから 2 回でまた 1 行
   - 失敗の記録。4 つの形に合うものだけが残り、テストの失敗は残らない。コマンドの全文は残らない
   - 案。理由か段階がないと断る。断られた案と同じものを断る。一覧に当たる文章の削除を断る
-  - 比較。19 回になる材料と、了承の数が違うときは、偽の `claude` が 1 度も呼ばれない。`focus: trace` で始まらない。エラーのある結果は「判定できない」
+  - 案の同時の更新。`propose` を 10 本同時に打っても番号が重ならず、`accept` と `decline` を同時に打つと 1 つだけが通る。最後の行が途中で切れた記録では、その案は承認されていない
+  - 比較。上限を超える材料と、了承の数が違うときは、偽の `claude` が 1 度も呼ばれない。`focus: trace` と、許さない道具の指定では始まらない。エラーのある結果は「判定できない」
   - 検査。足した行の実在の計画で落ち、架空の計画、対象外の場所、前からある行では落ちない
 - Integration tests: `.claude/hooks/ralph-dispatch.sh SessionStart` を通した知らせの出力。worktree から呼んだ記録が main の worktree に入ること
 - Regression tests: `tests/test-ralph-dispatch.sh`、`tests/test-check-sync.sh`、`tests/test-template-purity.sh`
