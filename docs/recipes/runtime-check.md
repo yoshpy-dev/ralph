@@ -47,6 +47,10 @@ name the skill.
 
 They belong to your project: `ralph upgrade` does not change them.
 
+If your ESLint uses type information (`projectService` of typescript-eslint), add
+`.ralph/` to its `ignores`: TypeScript leaves out directories whose name starts
+with a dot, so ESLint would fail on the `.mjs` files of the check.
+
 Before a feature counts as built, the agent breaks the app on purpose, and
 `./scripts/runtime-check.sh prove` sees whether the check finds exactly that
 feature broken.

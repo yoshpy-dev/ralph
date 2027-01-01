@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -158,6 +159,47 @@ func TestTemplates_HoldNoJavaScript(t *testing.T) {
 	for _, name := range slices.Sorted(maps.Keys(filesBelow(t, "templates/base"))) {
 		if slices.Contains(extensions, strings.ToLower(filepath.Ext(name))) {
 			t.Errorf("templates/base/%s: a project's own test runner or linter may pick it up; give it a name without an extension", name)
+		}
+	}
+}
+
+// TestTemplates_ShebangMeansExecutable: ralph init gives the executable bit by the
+// name of a file (FilePerm). A file that starts with "#!" and does not get it
+// fails the check-shebang-scripts-are-executable of pre-commit in the project.
+func TestTemplates_ShebangMeansExecutable(t *testing.T) {
+	for _, dir := range []string{"templates/base", "templates/packs"} {
+		files := filesBelow(t, dir)
+		for _, name := range slices.Sorted(maps.Keys(files)) {
+			if strings.HasPrefix(files[name], "#!") && FilePerm(name)&0o111 == 0 {
+				t.Errorf("%s/%s starts with #!, but ralph init does not make it executable; drop that line, or end the name in .sh", dir, name)
+			}
+		}
+	}
+}
+
+// TestRuntimeCheckSkill_DriveTerminalRunsThroughPython: drive-terminal has no
+// first line that names its interpreter, so whoever runs it has to.
+func TestRuntimeCheckSkill_DriveTerminalRunsThroughPython(t *testing.T) {
+	sample := runtimeCheckSkillDirs[0] + "/samples/"
+	for _, check := range []string{sample + "cli.sh", ".ralph/local/test.d/runtime-check-cli.sh"} {
+		text := readRepoText(t, check)
+		calls := strings.Count(text, "$helpers/drive-terminal")
+		if calls == 0 || strings.Count(text, `"$python" "$helpers/drive-terminal"`) != calls {
+			t.Errorf("%s does not run drive-terminal through $python each time", check)
+		}
+	}
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 is not on PATH")
+	}
+	for _, copied := range []string{sample + "drive-terminal", ".ralph/local/runtime-check/drive-terminal"} {
+		if strings.HasPrefix(readRepoText(t, copied), "#!") {
+			t.Errorf("%s starts with #!, but it is not executable", copied)
+		}
+		cmd := exec.Command(python, filepath.Join(explainRepoRoot(t), copied), "echo", "it runs")
+		cmd.Stdin = strings.NewReader("wait it runs\n")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("python3 %s: %v\n%s", copied, err, out)
 		}
 	}
 }

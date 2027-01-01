@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """drive-terminal -- runs a program in a terminal of its own and operates it.
 
 Usage:

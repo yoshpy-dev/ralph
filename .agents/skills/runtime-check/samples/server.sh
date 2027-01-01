@@ -17,7 +17,9 @@ set -eu
 #
 # In "yours":
 #   - Two runs at the same time must not meet. Let the app write below $tmp only
-#     (its database, its HOME), and use a free port.
+#     (its database, its HOME), and use a free port. HOME alone is not enough:
+#     when the user has exported XDG_CONFIG_HOME and the like, they lead to the
+#     user's files all the same.
 #   - Wait for an answer or for a text, never for a number of seconds.
 #   - A step is a function. It fails when a command in it fails, and the last
 #     line it printed is the reason. Without a tool it needs, it calls missing.

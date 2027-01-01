@@ -17,7 +17,8 @@ set -eu
 #
 # In "yours":
 #   - Two runs at the same time must not meet. Let the app write below $tmp only
-#     (its files, its HOME).
+#     (its files, its HOME). HOME alone is not enough: when the user has exported
+#     XDG_CONFIG_HOME and the like, they lead to the user's files all the same.
 #   - Wait for an answer or for a text, never for a number of seconds.
 #   - A step is a function. It fails when a command in it fails, and the last
 #     line it printed is the reason. Without a tool it needs, it calls missing.
@@ -257,14 +258,20 @@ need python3 "install Python 3; drive-terminal needs it"
 # settings in HOME. This is the program behind it.
 python="$(python3 -c 'import sys; print(sys.executable)')"
 
-# in_work <command> [<argument>...] -- runs it in $work, which is empty at the
-# start of a feature, with a home of its own, so it reads nothing of the user's.
-in_work() {
-  (cd "$work" && HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/home/.config" "$@")
+# at_home <command> [<argument>...] -- runs it with a home of its own, so it
+# neither reads nor writes the user's files. Run the app in no other way, and add
+# the variables of your app that lead to such files.
+at_home() {
+  HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/home/.config" XDG_DATA_HOME="$tmp/home/.local/share" \
+    XDG_STATE_HOME="$tmp/home/.local/state" XDG_CACHE_HOME="$tmp/home/.cache" "$@"
 }
 
+# in_work <command> [<argument>...] -- the same in $work, which is empty at the
+# start of a feature.
+in_work() { (cd "$work" && at_home "$@"); }
+
 build() { go build -o "$tmp/app" ./cmd/app; }
-runs() { HOME="$tmp/home" "$tmp/app" --version; }
+runs() { at_home "$tmp/app" --version; }
 start build
 start runs
 

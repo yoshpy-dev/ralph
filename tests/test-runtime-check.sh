@@ -23,7 +23,8 @@ if [ ! -x "$SCRIPT" ]; then
 fi
 
 # Nothing comes from the caller's environment.
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX XDG_CONFIG_HOME
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX
+unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME
 unset CLAUDE_CODE_SESSION_ATTENDED RALPH_WIP_CHECKPOINT RALPH_PRIMARY_CLI
 
 # The end of this file counts these lines.
@@ -1794,6 +1795,13 @@ EOF
 mode="@MODE@"
 echo "$$" >> "@ROOT@/pids"
 echo "$HOME" > "@ROOT@/home"
+# It keeps a file in each place that is meant for the files of a program.
+for place in "$HOME" "${XDG_CONFIG_HOME:-$HOME/.config}" "${XDG_DATA_HOME:-$HOME/.local/share}" \
+  "${XDG_STATE_HOME:-$HOME/.local/state}" "${XDG_CACHE_HOME:-$HOME/.cache}"; do
+  mkdir -p "$place"
+  echo "$1" > "$place/demo$1"
+  echo "$place/demo$1" >> "@ROOT@/kept"
+done
 case "$mode $1" in
   "no-version --version") echo "cannot read the settings" >&2; exit 1 ;;
   "fails convert") echo "cannot read items.csv" >&2; exit 7 ;;
@@ -1843,6 +1851,21 @@ sample_ends "the build fails" no-build 3 "app did not start: main.go:3: syntax e
 assert_has "R. the output of the build is kept" "main.go:3: syntax error" "$(kept start-build.log)"
 sample_ends "the program does not run" no-version 3 "app did not start: cannot read the settings"
 assert_eq "R. only the log of the step that failed is shown" "start-runs.log " "$(logs_shown)"
+
+# The user may have exported the variables that say where a program keeps its
+# files. They win over HOME, so each run of the program needs its own.
+new_cli_repo
+export XDG_CONFIG_HOME="$area/user/config" XDG_DATA_HOME="$area/user/data"
+export XDG_STATE_HOME="$area/user/state" XDG_CACHE_HOME="$area/user/cache"
+mkdir -p "$area/user"
+sample_ends "the user has set the XDG variables" ok 0 "ok: convert
+ok: setup
+passed"
+unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME
+assert_eq "R. the program writes nothing where the user's XDG variables lead" "" \
+  "$(cd "$area/user" && find . -type f | LC_ALL=C sort | tr '\n' ' ')"
+assert_eq "R. each of its three runs kept five files, all in the temporary directory" "15 15" \
+  "$(wc -l < "$repo/kept" | tr -d ' ') $(grep -c "^$area/tmp/" "$repo/kept")"
 
 # A shim, such as that of mise, finds the python3 behind it through HOME, and a
 # step gives the program another one.
