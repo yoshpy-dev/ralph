@@ -1428,7 +1428,8 @@ ALERT の項のどちらか(leader に知らせるか、人に送るか)を済�
    許可を聞く画面かダイアログが開いている leader(`waiting`)には、herdr と
    画面が何と言っても打たない。`busy` の leader(手番の途中か、Monitor か
    バックグラウンドのコマンドを残して手番を終えた leader)には、herdr が
-   `idle` か `done` と報告し、画面が入力待ちのまま変わらないときだけ打つ。
+   `idle` か `done` と報告し、画面が入力待ち(手番の終わりの行がないだけの
+   画面も含む)のまま変わらないときだけ打つ。
    herdr が `working` のままの `busy` の leader には、画面が入力待ちでも
    打たない。打たない leader は `--timeout-ms` が尽きるまで見直す。どう判定
    されるかは `ralph org status --org-id <org> --live` の `CLAUDE` の列と
