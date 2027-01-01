@@ -18,7 +18,7 @@ type seatScreen struct {
 // with ClassifyResumeScreen. Claude Code shows a hint in the empty input box
 // of a seat that stopped on an API error, and a read as text cannot tell it
 // from a draft (docs/evidence/claude-error-screens-probe-2027-01-01.md,
-// section 3). So when the input box of a claude pane holds text, the pane is
+// section 1). So when the input box of a claude pane holds text, the pane is
 // read again with its styles (readWithoutSuggestion). Text that is not surely
 // claude's, by its styles or because they could not be read, keeps the screen
 // unknown, with why in its Reason. So does a hint on a screen that waits for

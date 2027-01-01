@@ -21,7 +21,7 @@ type usageLimitFixtureWant struct {
 
 // usageLimitFixtureWants holds an expectation for every file of
 // testdata/resume/ (TestUsageLimitScreen_EveryFixture fails on a file with
-// none). Only the ten usage limit screens are true.
+// none). Only the usage limit screens are true.
 var usageLimitFixtureWants = map[string]usageLimitFixtureWant{
 	// The usage limits. claude-5h-limit-continuing.txt is the real screen of
 	// Claude Code 2.1.316 waiting for its 5-hour limit to reset (evidence
@@ -112,10 +112,18 @@ var usageLimitFixtureWants = map[string]usageLimitFixtureWant{
 	"codex-network-waiting.txt":           {},
 	"claude-retrying-network-2.1.357.txt": {},
 	"claude-retrying-network-2.1.358.txt": {},
-	// The retry line names the limit, which UsageLimitScreen does not read.
-	"claude-retrying-5h-limit.txt":                {},
-	"claude-retrying-weekly-limit.txt":            {},
-	"claude-retrying-weekly-limit-after-tool.txt": {},
+	// The retry line of Claude Code 2.1.357 and later names the limit.
+	"claude-retrying-5h-limit.txt":                {line: limitRetry5hLine},
+	"claude-retrying-weekly-limit.txt":            {line: limitRetryWeeklyLine},
+	"claude-retrying-weekly-limit-after-tool.txt": {line: limitRetryWeeklyAfterToolLine},
+	// Its menu after a limit that resets more than 24 hours later, open and
+	// closed.
+	"claude-limit-menu-2-choices-2.1.358.txt":        {line: usageLimitLine(limitMenuLine519)},
+	"claude-limit-menu-2-choices-2.1.358-closed.txt": {line: usageLimitLine(limitMenuLine519)},
+	"claude-limit-menu-3-choices-2.1.358.txt":        {line: usageLimitLine(limitMenuLine517)},
+	"claude-limit-menu-3-choices-2.1.358-closed.txt": {line: usageLimitLine(limitMenuLine517)},
+	"claude-limit-menu-3-choices-2.1.357.txt":        {line: usageLimitLine(limitMenuLine519)},
+	"claude-limit-menu-3-choices-2.1.357-closed.txt": {line: usageLimitLine(limitMenuLine519)},
 
 	// A limit or an error quoted in a prompt, in a reply, or in a tool
 	// result, or an old one above a later reply: never a stop.
@@ -346,6 +354,12 @@ func TestUsageLimitScreen_EveryFixture(t *testing.T) {
 				}
 			}
 			assertUsageLimitLineShape(t, line)
+			if kind, ok := claudeLimitNewForms[name]; ok {
+				if got := ClassifyResumeScreen(driver, screen); got.Kind != kind {
+					t.Errorf("ClassifyResumeScreen says %q, want %q", got.Kind, kind)
+				}
+				return
+			}
 			switch got := ClassifyResumeScreen(driver, screen); got.Kind {
 			case ResumeScreenStopped:
 			case ResumeScreenWaiting:

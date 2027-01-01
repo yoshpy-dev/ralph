@@ -1,0 +1,17 @@
+❯ say hi wd
+  ⎿  You've hit your weekly limit · resets Jan 6 at
+     5:17pm (Asia/Tokyo)
+
+
+
+
+
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  What do you want to do?
+
+  ❯ 1. Stop and wait for limit to reset
+    2. Wait here, then continue automatically at Jan
+       6 at 5:17pm
+    3. Upgrade your plan
+
+  enter to confirm · esc to cancel

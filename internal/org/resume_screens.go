@@ -462,8 +462,7 @@ var (
 // driver is driver ("claude" or "codex"; any other value is unknown), with
 // the screen model and the sentence tables above.
 func ClassifyResumeScreen(driver, screen string) ResumeScreen {
-	table, ok := resumeScreenSentences[driver]
-	if !ok {
+	if _, ok := resumeScreenSentences[driver]; !ok {
 		return resumeUnknown(resumeReasonUnknownDriver)
 	}
 	lines := resumeScreenLines(screen)
@@ -474,8 +473,14 @@ func ClassifyResumeScreen(driver, screen string) ResumeScreen {
 	if !box.empty(driver, lines) {
 		return resumeUnknown(resumeReasonInputHasText)
 	}
+	return classifyResumeTurn(driver, resumeScreenBlocks(lines[:box.aboveEnd], driver), box.footerBlocks(driver, lines))
+}
 
-	above := resumeScreenBlocks(lines[:box.aboveEnd], driver)
+// classifyResumeTurn is step 4 of the screen model, for the blocks above and
+// below the empty input box of driver. claudeLimitMenu reads the blocks above
+// a menu with it, with no footer.
+func classifyResumeTurn(driver string, above, footer []resumeBlock) ResumeScreen {
+	table := resumeScreenSentences[driver]
 	var last, candidate resumeBlock
 	if n := len(above); n > 0 {
 		last, candidate = above[n-1], above[n-1]
@@ -486,8 +491,7 @@ func ClassifyResumeScreen(driver, screen string) ResumeScreen {
 			}
 		}
 	}
-	look := []resumeBlock{last, candidate}
-	look = append(look, box.footerBlocks(driver, lines)...)
+	look := append([]resumeBlock{last, candidate}, footer...)
 
 	if line, ok := findResumeSentence(look, table.EnterOnly); ok {
 		return ResumeScreen{Kind: ResumeScreenEnterOnly, Line: line}
@@ -800,10 +804,16 @@ func isResumePromptLine(t, marker string) bool {
 // isResumeRule reports whether line is a rule of claude's input box: only
 // ─ (U+2500) once trimmed, at least resumeRuleMinRunes of them.
 func isResumeRule(line string) bool {
+	return isRuleOf(line, '─')
+}
+
+// isRuleOf reports whether line, once trimmed, is at least
+// resumeRuleMinRunes of char and nothing else.
+func isRuleOf(line string, char rune) bool {
 	t := strings.TrimSpace(line)
 	n := 0
 	for _, r := range t {
-		if r != '─' {
+		if r != char {
 			return false
 		}
 		n++

@@ -1,0 +1,17 @@
+❯ say hi wd
+  ⎿  You've hit your weekly limit · resets Jan 6 at
+     5:17pm (Asia/Tokyo)
+
+❯ run echo wd
+
+  Ran 1 shell command
+  ⎿  You've hit your weekly limit · resets Jan 6 at
+     5:19pm (Asia/Tokyo)
+
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  What do you want to do?
+
+  ❯ 1. Stop and wait for limit to reset
+    2. Upgrade your plan
+
+  enter to confirm · esc to cancel

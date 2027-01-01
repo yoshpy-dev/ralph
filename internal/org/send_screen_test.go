@@ -160,6 +160,14 @@ var sendScreenFixtureWants = map[string]sendScreenWant{
 	"claude-error-draft-same-words.txt":              {SendScreenUnknown, sendScreenReasonInputHasText, claudeErrorHint},
 	"claude-error-draft-same-words-cursor-first.txt": {SendScreenUnknown, sendScreenReasonInputHasText, claudeErrorHint},
 	"claude-error-draft-one-character.txt":           {SendScreenUnknown, sendScreenReasonInputHasText, "S"},
+	// The menu after a usage limit that resets more than 24 hours later, and
+	// the same pane once it closed.
+	"claude-limit-menu-2-choices-2.1.358.txt":        {SendScreenChoice, sendScreenReasonChoiceDialog, "❯ 1. Stop and wait for limit to reset"},
+	"claude-limit-menu-2-choices-2.1.358-closed.txt": {SendScreenUnknown, sendScreenReasonNoTurnEnd, ""},
+	"claude-limit-menu-3-choices-2.1.358.txt":        {SendScreenChoice, sendScreenReasonChoiceDialog, "❯ 1. Stop and wait for limit to reset"},
+	"claude-limit-menu-3-choices-2.1.358-closed.txt": {SendScreenUnknown, sendScreenReasonNoTurnEnd, ""},
+	"claude-limit-menu-3-choices-2.1.357.txt":        {SendScreenChoice, sendScreenReasonChoiceDialog, "❯ 1. Stop and wait for limit to reset"},
+	"claude-limit-menu-3-choices-2.1.357-closed.txt": {SendScreenUnknown, sendScreenReasonNoTurnEnd, ""},
 	"codex-network-waiting.txt": {
 		SendScreenBusy, sendScreenReasonWaiting,
 		"• Reconnecting... waiting for network (2m 56s • esc t… └ Connection failed: error sending request └ Tip: Use /mcp to list configured MCP tools.",

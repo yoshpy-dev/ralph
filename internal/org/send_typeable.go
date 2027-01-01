@@ -81,7 +81,7 @@ const sendClaudePasteMark = "[Pastedtext"
 // pane with the focus the cursor stands on the first character, drawn in
 // reverse (`ESC[7m`) and not dim. That one is let pass when dim text follows
 // it, so a draft of one character with the cursor on it is none
-// (docs/evidence/claude-error-screens-probe-2027-01-01.md, section 3). ansi
+// (docs/evidence/claude-error-screens-probe-2027-01-01.md, section 1). ansi
 // without its styles must be the same screen (sendScreenComparable), or the
 // box may have changed between the two reads.
 //

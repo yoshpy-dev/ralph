@@ -1,6 +1,7 @@
 package org
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -14,7 +15,7 @@ import (
 // Before it raises that stall, the watch reads the seat's pane and asks
 // UsageLimitScreen whether the screen shows the seat stopped on a usage
 // limit. The answer rests on `ralph org resume`'s screen model and sentence
-// tables (resume_screens.go), and a screen counts in one of three ways. It is
+// tables (resume_screens.go), and a screen counts in one of five ways. It is
 // one ClassifyResumeScreen reads as stopped, and the stopped sentence that
 // decided it is one the driver's table marks in UsageLimit. Or it is one
 // ClassifyResumeScreen reads as waiting, and a block of the footer below the
@@ -34,7 +35,11 @@ import (
 // Claude Code 2.1.316 with CLAUDE_CODE_RETRY_WATCHDOG=1 at its weekly
 // limit). The time ties the retry to the limit: a retry after a network
 // error shows no reset time, so a limit sentence a tool printed earlier in
-// the turn does not count then.
+// the turn does not count then. Since Claude Code 2.1.357 that retry line
+// names the limit itself, and a turn that ends on a limit more than 24 hours
+// from its reset opens a menu in place of the input box. Those are the fourth
+// and the fifth way, for claude only (plan
+// docs/plans/active/2027-01-01-resume-new-screen.md; issue #389).
 
 // usageLimitLineMaxRunes is the most runes a line of UsageLimitScreen holds,
 // the "…" that marks a cut included. The watch puts one such line for each
@@ -45,7 +50,7 @@ const usageLimitLineMaxRunes = 300
 
 // UsageLimitScreen reports whether screen, the text of a pane of a seat
 // whose driver is driver ("claude" or "codex"; any other value is false),
-// shows the seat stopped on a usage limit, in one of three ways, tried in
+// shows the seat stopped on a usage limit, in one of five ways, tried in
 // this order:
 //
 //   - ClassifyResumeScreen reads it as stopped, and the stopped sentence
@@ -64,17 +69,24 @@ const usageLimitLineMaxRunes = 300
 //     screen of issue #353 the turn holds
 //     `⎿  You've hit your weekly limit · resets Nov 21 at 3pm (Asia/Tokyo)`
 //     and the status line, wrapped in two columns, reads
-//     `✻ Weekly    · Retrying in 29m (Nov 21 at 3pm) · attempt li…      1/55`.
+//     `✻ Weekly    · Retrying in 29m (Nov 21 at 3pm) · attempt li…      1/55`;
+//   - for claude only, the last block above the input box is the retry line of
+//     Claude Code 2.1.357 and later, and it names the limit and its reset
+//     time (claudeLimitRetryLine):
+//     `✻ Weekly limit reached · retrying in 11s (Jan 6 at 5:16pm) · attempt 1/3`;
+//   - for claude only, the screen shows the menu Claude Code opens after a
+//     limit that resets more than 24 hours later (claudeLimitMenu).
+//     ClassifyResumeScreen reads it as unknown, as any other choice.
 //
 // A stop on an API or network error (`API Error:`, `Connection lost before
 // a response was produced`) is false. A wait for an API retry
 // (`Retrying in`, `Waiting for API response`) is false too, unless the third
-// way holds, and so is a screen ClassifyResumeScreen reads as waiting only
-// because a block above the input box holds a marked waiting sentence: a
-// reply or a tool output that quotes it. Every other screen is false as
-// well: one that waits for Enter after the limit reset (enter_only), and
-// every unknown screen, a limit quoted in a prompt or in the middle of a
-// reply included.
+// or the fourth way holds, and so is a screen ClassifyResumeScreen reads as
+// waiting only because a block above the input box holds a marked waiting
+// sentence: a reply or a tool output that quotes it. Every other screen is
+// false as well: one that waits for Enter after the limit reset (enter_only),
+// and every unknown screen but the menu, a limit quoted in a prompt or in the
+// middle of a reply included.
 //
 // line is, for a stop, ResumeScreen.Line: the block that holds the
 // sentence, or, for a limit on the last result line of a tool call or a
@@ -88,8 +100,9 @@ const usageLimitLineMaxRunes = 300
 // them (`🤖 Haiku 5.5 | ⚡ low`) included. For a retry it is the block of the
 // turn that holds the limit, from the glyph before the limit sentence to the
 // block's end: the limit and its reset time, the time zone the pane's width
-// wrapped onto the next line included. Each is one line (usageLimitLine). It
-// is empty when ok is false.
+// wrapped onto the next line included. For a retry line that names the limit
+// it is that line, and for the menu the line of the stop above it. Each is one
+// line (usageLimitLine). It is empty when ok is false.
 func UsageLimitScreen(driver, screen string) (line string, ok bool) {
 	table, known := resumeScreenSentences[driver]
 	if !known {
@@ -98,8 +111,7 @@ func UsageLimitScreen(driver, screen string) (line string, ok bool) {
 	res := ClassifyResumeScreen(driver, screen)
 	switch res.Kind {
 	case ResumeScreenStopped:
-		s, found := matchedStopSentence(res.Line, table)
-		if !found || !slices.Contains(table.UsageLimit, s.Text) {
+		if !isUsageLimitStop(res.Line, table) {
 			return "", false
 		}
 		return usageLimitLine(res.Line), true
@@ -115,9 +127,28 @@ func UsageLimitScreen(driver, screen string) (line string, ok bool) {
 			return "", false
 		}
 		return usageLimitLine(text), true
+	case ResumeScreenUnknown:
+		if driver != "claude" {
+			return "", false
+		}
+		if text, found := claudeLimitMenu(screen); found {
+			return usageLimitLine(text), true
+		}
 	}
 	return "", false
 }
+
+// isUsageLimitStop reports whether line, the Line of a screen read as stopped,
+// is a usage limit's.
+func isUsageLimitStop(line string, table resumeSentenceTable) bool {
+	s, found := matchedStopSentence(line, table)
+	return found && slices.Contains(table.UsageLimit, s.Text)
+}
+
+// claudeLimitRetryLine matches a retry line (isClaudeRetryBlock) that names a
+// usage limit and when it resets. The time keeps out a retry after any other
+// error, which shows none.
+var claudeLimitRetryLine = regexp.MustCompile(`^\S+ \S.* limit reached · retrying in [^()]+ \([^()]+\) · attempt \d+/\d+`)
 
 // usageLimitRetryWords are the words claude's retry status line holds
 // (`✻ Can't reach the… · Retrying in 4s · attempt 13/300`, evidence
@@ -135,11 +166,13 @@ var usageLimitRetryWords = []string{"Retrying in", "attempt"}
 // limit sentences (`You've hit your weekly limit · resets Nov 21 at 3pm`).
 const usageLimitResetsWord = "resets "
 
-// usageLimitRetryingTurn is the third way of UsageLimitScreen (plan
-// docs/plans/archive/2026-11-20-watch-usage-limit-retry.md), which
-// UsageLimitScreen calls for claude only. It returns the text of a block of
-// the current turn from the glyph before a usage limit sentence to the
-// block's end, when all of these hold:
+// usageLimitRetryingTurn is the third and the fourth way of UsageLimitScreen,
+// which calls it for claude only. When the last block above driver's input box
+// is a retry line that names the limit (claudeLimitRetryLine), it returns that
+// line. Otherwise (the third way; plan
+// docs/plans/archive/2026-11-20-watch-usage-limit-retry.md) it returns the
+// text of a block of the current turn from the glyph before a usage limit
+// sentence to the block's end, when all of these hold:
 //
 //   - the last block above driver's input box in screen starts like
 //     claude's status line: one of claudeStatusSymbols, then white space or
@@ -177,6 +210,9 @@ func usageLimitRetryingTurn(driver, screen string, table resumeSentenceTable) (s
 		return "", false
 	}
 	retry := above[len(above)-1]
+	if line := claudeLimitRetryLine.FindString(retry.text); line != "" && isClaudeRetryBlock(retry) {
+		return line, true
+	}
 	if !claudeStatusLineStart(retry.text) {
 		return "", false
 	}
