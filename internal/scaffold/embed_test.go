@@ -1,6 +1,7 @@
 package scaffold
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -239,11 +240,10 @@ func TestTemplateBaseCodexAssetsExist(t *testing.T) {
 // files that `ralph init` ships, which TestTemplateBaseCodexAssetsExist only
 // checks for presence: a syntax error in the template config or a custom agent
 // would otherwise reach a scaffolded project and surface only in
-// `ralph doctor`. The config must also keep a top-level `model` key. The
-// literal slug is deliberately not pinned, because it changes whenever the
-// model is retired. The meta-repo root copies under .codex/ are not parsed
-// here: scripts/check-sync.sh keeps the config and agents byte-identical to
-// the template.
+// `ralph doctor`. The config must also pin no model and pass the skills'
+// descriptions to the model (codexConfigProblems). The meta-repo root copies
+// under .codex/ are not parsed here: scripts/check-sync.sh keeps the config
+// and agents byte-identical to the template.
 func TestTemplateBaseCodexTomlFilesParse(t *testing.T) {
 	_, thisFile, _, ok := runtime.Caller(0)
 	if !ok {
@@ -281,9 +281,82 @@ func TestTemplateBaseCodexTomlFilesParse(t *testing.T) {
 	if !ok {
 		return // already reported above
 	}
-	model, ok := doc["model"].(string)
-	if !ok || strings.TrimSpace(model) == "" {
-		t.Errorf("%s: top-level `model` must be a non-empty string, got %#v", configPath, doc["model"])
+	for _, problem := range codexConfigProblems(doc) {
+		t.Errorf("%s: %s", configPath, problem)
+	}
+}
+
+// codexConfigProblems lists what a parsed .codex/config.toml breaks of the
+// contract for the shipped one:
+//   - no `model` at the top level or in any [profiles.*] table, because a
+//     pinned name stops Codex once the model is retired (issue #391)
+//   - features.omit_skill_descriptions is the boolean false and
+//     skills.max_context_tokens is the integer 10000, so that the skills'
+//     descriptions reach the model (issue #388)
+func codexConfigProblems(doc map[string]any) []string {
+	var problems []string
+	if model, ok := doc["model"]; ok {
+		problems = append(problems, fmt.Sprintf("top-level `model` must not be set, got %#v", model))
+	}
+	profiles, _ := doc["profiles"].(map[string]any)
+	for name, table := range profiles {
+		profile, _ := table.(map[string]any)
+		if model, ok := profile["model"]; ok {
+			problems = append(problems, fmt.Sprintf("[profiles.%s] `model` must not be set, got %#v", name, model))
+		}
+	}
+	features, _ := doc["features"].(map[string]any)
+	if got := features["omit_skill_descriptions"]; got != false {
+		problems = append(problems, fmt.Sprintf("features.omit_skill_descriptions must be the boolean false, got %#v", got))
+	}
+	skills, _ := doc["skills"].(map[string]any)
+	if got := skills["max_context_tokens"]; got != int64(10000) {
+		problems = append(problems, fmt.Sprintf("skills.max_context_tokens must be the integer 10000, got %#v", got))
+	}
+	return problems
+}
+
+// TestCodexConfigProblems feeds codexConfigProblems the edits that must not
+// come back to the shipped config, each made to a config that has no problem.
+func TestCodexConfigProblems(t *testing.T) {
+	const (
+		features = "[features]\nomit_skill_descriptions = false\n"
+		skills   = "[skills]\nmax_context_tokens = 10000\n"
+		profile  = "[profiles.review]\nsandbox_mode = \"read-only\"\n"
+	)
+	tests := []struct {
+		name string
+		toml string
+		want string // substring of the only problem; empty means none
+	}{
+		{"no problem", features + skills + profile, ""},
+		{"no profiles", features + skills, ""},
+		{"top-level model", "model = \"m\"\n" + features + skills + profile, "top-level `model`"},
+		{"model in a profile", features + skills + profile + "model = \"m\"\n", "[profiles.review] `model`"},
+		{"quoted false", "[features]\nomit_skill_descriptions = \"false\"\n" + skills, "omit_skill_descriptions"},
+		{"true", "[features]\nomit_skill_descriptions = true\n" + skills, "omit_skill_descriptions"},
+		{"no features table", skills, "omit_skill_descriptions"},
+		{"quoted number", features + "[skills]\nmax_context_tokens = \"10000\"\n", "max_context_tokens"},
+		{"another number", features + "[skills]\nmax_context_tokens = 0\n", "max_context_tokens"},
+		{"no skills table", features, "max_context_tokens"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var doc map[string]any
+			if err := toml.Unmarshal([]byte(tt.toml), &doc); err != nil {
+				t.Fatalf("parse the case's TOML: %v", err)
+			}
+			got := codexConfigProblems(doc)
+			if tt.want == "" {
+				if len(got) != 0 {
+					t.Errorf("problems = %q, want none", got)
+				}
+				return
+			}
+			if len(got) != 1 || !strings.Contains(got[0], tt.want) {
+				t.Errorf("problems = %q, want exactly one containing %q", got, tt.want)
+			}
+		})
 	}
 }
 
