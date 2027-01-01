@@ -155,6 +155,18 @@ const (
 	limitRetryWeeklyAfterToolLine = "✻ Weekly limit reached · retrying in 11s (Jan 6 at 5:19pm) · attempt 1/3"
 )
 
+// TestDefaultLimitMenuWait_IsTheTenSecondsTheDocsSay: nothing else ties the
+// wait to the documents that tell its seconds.
+func TestDefaultLimitMenuWait_IsTheTenSecondsTheDocsSay(t *testing.T) {
+	if defaultLimitMenuWait != 10*time.Second {
+		t.Errorf("defaultLimitMenuWait = %s, want 10s. These say 10 seconds, so change them with it, then this test: "+
+			"the help of ralph org resume (internal/cli/org_resume.go), README.md, "+
+			"docs/specs/2026-11-07-org-seat-resume.md (FR-5b), docs/specs/2026-08-01-org-runtime.md, "+
+			"and the /org and /director skills (.claude/skills/{org,director}/SKILL.md and their copies in .agents/ and templates/base/)",
+			defaultLimitMenuWait)
+	}
+}
+
 // TestUsageLimitScreen_RetryLineNamesTheLimit (AC4): a retry line that names
 // the limit and when it resets is a usage limit, with no line of the limit in
 // the turn. One after a network error is not, and neither are the words
