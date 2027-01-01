@@ -222,3 +222,24 @@ gate-1 で落ちた `TestOrgHelp_ClaudesOwnState` は、review-1 の時点の差
 ## 確かめていないこと
 
 - フルのテスト。gate の TASK で走る。implementer が全部打ったという報告は、leader の TASK の文で読んだだけで、出力は見ていない。
+
+# review-5: M1 と M2 の直し
+
+- HEAD: cd778b5c6af90da32fb4d3ee815ad7645ea55aeb
+- BASE: b9ad7acee85c9a83e326160e57649fc7b11da37b(origin/main)
+- GATE: pass(`./scripts/run-static-verify.sh`、終了コード 0、記録は `docs/evidence/verify-2027-01-01-131709.log`)
+- 所見: CRITICAL 0、HIGH 0、MEDIUM 0、LOW 0
+- Merge: merge してよい(もう一度の gate が通ることが前提)
+
+見たのは cd778b5c の 1 コミット。計画の digest は `e3d14e6649c3` のまま。
+
+1. **M1 と M2**: どちらも直っている。
+   - 10 秒のテストの失敗の文に `docs/tech-debt/README.md` が入った。定数を 5 秒に変えて打つと、テストは落ち、その文が出る。
+   - `/org` skill の終了コードの文は、3 つの条件を並べる形になり、写し 3 つも同じ内容である。
+   - `internal/org/resume.go` が `Errs` に足すのは 2 か所で、3 つの条件と合う。1 つは manifest を読めないとき(310 行目)。もう 1 つは `resumeOne` がエラーを返したとき(324 行目)で、中身は `failed` の座席か、`resumed` の記録の失敗である。記録に失敗した座席の結果は `resumed` のままなので、`failed` と分けて書くのは正しい。CLI は `Errs` が空でなければ終了コード 1 を返す。
+   - 「台帳を読めない」は manifest を指す。`director.jsonl` を読めないときは警告だけで、終了コードは変わらない。この書き方は前からあり、今回の変更ではない。
+2. **仕様の 2 つの文**: どちらもコードと合う。
+   - `docs/specs/2026-11-07-org-seat-resume.md` の FR-7 の改訂は、上の 3 つの条件と同じことを言い、Esc のあと何も打たずに終わった座席を `failed` に含めている。元の文は残してある。
+   - `docs/specs/2026-08-01-org-runtime.md` の表の `failed`(終了コード 1)も、同じ経路である。
+
+関係するテスト(`internal/org` 260 件、`internal/cli` 21 件、shell 4 本)は全部通った。件数はサブテストを含む。フルのテストは打っていない。
