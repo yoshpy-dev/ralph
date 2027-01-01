@@ -395,6 +395,14 @@ type Org struct {
 	// defaultDirectorCheckInPollInterval" (200ms) -- tests set a tiny value
 	// so a check-in is seen fast.
 	DirectorCheckInPollInterval time.Duration
+	// ClaudeAgents reads the rows of `claude agents --json`, from which
+	// readClaudeState (claude_state.go) takes a claude seat's own state. It
+	// must return once its ctx ends, as driver.ListClaudeAgents does; the
+	// deadline of one call is claudeAgentsCallTimeout (3 s), or
+	// DriverCallTimeout when that is shorter. nil (the field's default)
+	// means the state cannot be read, and then neither claude nor herdr is
+	// called for it.
+	ClaudeAgents func(ctx context.Context) ([]driver.ClaudeAgent, error)
 	// directorCheckAfterRead is a test-only seam that CheckDirector
 	// (director_check.go) runs after each read of the registration it
 	// checks (version A, plan 2026-10-18-org-director-liveness, D3) and

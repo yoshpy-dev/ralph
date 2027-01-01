@@ -291,7 +291,8 @@ func readReseatProgress(events []ManifestEvent, orgID string, items []InboxItem)
 // sentDetailsText returns the text of the message the Details of a `sent`
 // event hold. Details are the words `key=value ` that send writes before the
 // text (`raw=true `, `via=screen herdr_state=<state> `,
-// `submit_unconfirmed=true `), then the text cut to sendDetailsMaxLen bytes.
+// `claude_state=<state> `, `submit_unconfirmed=true `), then the text cut to
+// sendDetailsMaxLen bytes.
 // Every leading word with an `=` and no line break is dropped, up to the
 // first one that has none. reseatProgressSentTask reads a TASK from it, and
 // the watch's result_missing condition a STOP (watch_result_missing.go).

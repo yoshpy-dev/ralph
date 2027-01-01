@@ -236,7 +236,8 @@ func checkApprovalDecision(events []ManifestEvent, orgID, id string) approvalDec
 // sentSubmitUnconfirmed reports whether a `sent` event's Details carry
 // submit_unconfirmed=true among the `key=value ` words Send writes before the
 // text (`raw=true `, `via=screen herdr_state=<state> `,
-// `submit_unconfirmed=true `), read up to the first word with no `=`, as
+// `claude_state=<state> `, `submit_unconfirmed=true `), read up to the first
+// word with no `=`, as
 // reseatProgressSentTask reads them.
 func sentSubmitUnconfirmed(details string) bool {
 	text := details

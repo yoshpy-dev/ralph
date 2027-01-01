@@ -158,6 +158,40 @@ Ralph Loop(/loop)の自律実行系を撤去し、Lead LLM が herdr(実行・�
 - (d) implementer と reviewer の雛形は、leader に RESULT・BLOCKED・QUESTION を送るコマンド(agmsg の skill の `send.sh`)を名指し、終了コードを確かめる。0 でなければ 1 回だけ送り直し、それでも失敗すれば画面に `SEND FAILED: <TYPE> <TASK_ID> <ファイル>: <要点>` の 1 行を書いて止まる。終了コードが 0 なら `history.sh` で自分から leader への最後の行にその TYPE と TASK_ID があることを確かめ、なければ同じ行を書く。TASK を受けたら、結果を送って確かめるか、その行を書くまで手番を終えない。leader の雛形は、`result_missing` の ALERT を受けたら座席の画面を読み、`SEND FAILED:` の行か送っていない結果があれば、DECISION で送り直しを頼み(TASK は送り直さない)、座席がバックグラウンドのコマンドを待っていれば待ち、わからなければ BLOCKED を上げる。ほかの理由で読んだ画面の `SEND FAILED:` の行も同じく扱う。調べ(`docs/evidence/org-result-missing-hook-probe-2026-11-22.md`)では、codex の座席の `Hook failed` は送信を止めておらず、agmsg の保存先に座席の sandbox から書けないと、`send.sh` が何も出さずに exit 1 で終わり、何も保存しないことが分かった。issue の環境でこれが起きていたかは確かめていない。
 - 本文の記述は書き換えない。FR-8 の行には改訂の印を付けた。
 
+### 2027-01-01 改訂(feat/seat-claude-state)
+
+- (a) `ralph org send`・`ralph org resume`・`ralph org status --live` は、driver が claude の座席について、Claude Code 自身が報告する状態(`claude agents --json`。この節では公式の状態と呼ぶ)も読むようにした(issue #386 の段階 1、計画 `2026-12-31-seat-claude-state`)。人が `/config` を開いた座席を herdr は `done` と報告することがあり、`idle` か `done` なら画面を読まずに打つ send は、そのダイアログに打つところだった(`docs/evidence/claude-agents-state-probe-2026-12-31.md`)。公式の状態は `idle`、`busy`、`waiting`(理由が付く。`permission prompt`、`dialog open` など)のどれかで、読めないときは理由を付けて `unreadable` とする。`busy` は、手番の途中の座席のほか、手番が終わって Monitor・バックグラウンドのコマンド・バックグラウンドの subagent が残った座席にも出るので、`busy` だけで手番の途中とはみなさない。公式の状態は打たない理由にだけ使い、これまで打たなかった座席に打つ理由にはしない。codex の座席の判定は変えていない。
+- (b) 座席と一覧の行の対応。まず、`herdr agent get` の `agent_session` の session ID と `sessionId` が同じ行を探す。herdr が ID を返さないか、合う行がちょうど 1 行でなければ、`herdr pane process-info` が返す pane の前面のプロセスグループの ID と `pid` が同じ行を探す。どちらも、合う行がちょうど 1 行のときだけ採る。cwd は org の座席どうしが共有するので使わない。コマンドがない、失敗した、時間切れ、JSON でない、合う行がない、知らない `status` のどれかなら `unreadable` とし、判定はこの改訂の前と同じになる。
+- (c) 一覧は、動いている herdr のサーバーの `CLAUDE_CONFIG_DIR` で読む(座席はサーバーの環境を継ぎ、別の設定ディレクトリのセッションは一覧に出ないため)。サーバーに値があれば、絶対パスで、実在するディレクトリのときだけ渡す。そうでなければ読めないとする(claude は、ないディレクトリを渡されると作り、空の一覧を返すため)。サーバーに変数がなければ、変数を外して打つ。サーバーの環境を読めなければ、ralph 自身の環境で打つ(値があって実在するディレクトリでなければ、読めないとする)。サーバーの環境は 1 回のコマンドにつき 1 度読んで使い回す。環境の読み(約 0.5 秒)と一覧(約 0.2 秒)は同じ 3 秒の枠に入る。初めの読みが時間切れになった send は、次に座席を見るとき(ロックの下)に読み直す。ただし、Enter の前の待ちを引いた残りの半分が 3 秒以上あるとき(既定で、残りが 6.75 秒以上のとき)に限る。答えない claude のために、今まで届いていた送信を時間切れにしないためである。残りが足りないときと、読み直しても読めないときは、公式の状態を見ずに、この改訂の前の判定で動く。画面の道は、既定では残りがこの線に届かないので読み直さず、打つ直前の画面の読みでダイアログを見分ける。send の herdr の道では、ロックの下の読みが失敗し、保つ `waiting` か `busy` もないときは、打つ前に herdr の `idle` / `done` をもう一度待つ(読みに数秒かかるあいだに手番が始まることがあるためで、claude に尋ねなかったときは待たない)。`status --live` は、時間切れのあとの座席では一覧を読まない。resume は座席ごとに読み直す。send と resume は、`waiting` か `busy` を読んだあとの読みが失敗したとき、その状態を保つ(`idle` は保たない)。
+- (d) send は、pane のロックを取る前に 1 回、ロックの下でもう 1 回、公式の状態を読む。「herdr」の列の `working` は、herdr の待ちが確かめの分を残して時間切れになったことを指す。
+
+  | 公式の状態 | herdr | send | この改訂の前 |
+  | --- | --- | --- | --- |
+  | `unreadable` | どれでも | 前と同じ | - |
+  | `idle` | `idle`、`done` | 打つ。画面は読まない | 同じ |
+  | `idle` | `working` | 画面の確かめで入力待ちなら打つ | 同じ |
+  | `busy` | `idle`、`done` | (e) の「打てる画面」なら打つ | 画面を読まずに打った |
+  | `busy` | `working` | 打たない | 画面が入力待ちなら打った |
+  | `waiting` | どれでも | 打たない | herdr が `idle` か `done` なら、画面を読まずに打った |
+
+  公式の状態のために打たない座席は、`--timeout-ms` が尽きるまで見直し、そのあいだロックは外しておく。herdr が `idle` か `done` なら 3 秒の間隔で見直し、そうでなければ herdr の待ちに戻る。尽きたら、何も打たず、何も記録せず、終了コード 1 で終わる。
+- (e) 「打てる画面」は、`ClassifySendScreen` が入力待ちと読む画面か、判断できない理由が「最後の入力のあとに手番の終わりの行がない」だけの画面である。後者を入れたのは、Monitor の知らせに短い手番で答えた leader と、終わりの行の下に `※ recap:` が出た leader の画面がこの形だったためである。3 秒あけて 2 回と、ロックの下の 1 回が、すべて同じ中身でなければ打たない。入力欄の文が全部薄い字なら、Claude Code が出す入力の候補とみなして、ないものとして扱う(色の付いた読み `herdr pane read --format ansi` で見分ける)。薄くない文字が 1 つでもあるか、`[Pasted text …` の印があれば、下書きとみなして打たない。最後のかたまりが動作中の行の形(記号で始まり `…` を含む)のときも打たない。ロックの下で初めて `busy` になった座席には、比べる画面がないので打たない。
+- (f) 公式の状態のために打たずに終わったときのエラーは、`was not ready for a message within the --timeout-ms deadline` か、herdr の待ちが切れたときの `the seat's turn did not end within the --timeout-ms deadline` を含み、公式の状態、herdr の状態、画面の判定、次に打つコマンドが続く。herdr の待ちが切れたときは、その待ちの前に読んだ状態なので、`as last read before that wait (it may have changed since):` が前に付く(待ちが切れたあとに初めて読んだ状態には付かない)。どちらも何も打っていないので、そのまま送り直せる。`busy` の座席に打つときは、残り時間に herdr の呼び出しの余裕として、読みの間隔の 3 分の 1(既定で 1 秒)も求める。画面を 2 回読む前は、読みの間隔、Enter の前の待ち、余裕の和(既定で 4.75 秒)、本文を打つ前は、Enter の前の待ちと余裕の和(既定で 1.75 秒)より多く残っていなければ、何も打たずに終わる。余裕がないと、本文を打ったあとに時間が尽き、Enter を押せずに終わることがあった。ほかの座席では、残り時間の条件は変えていない。`busy` の座席に打つときは、画面の道と同じく、Enter の前に本文が入力欄に入ったことを確かめる(なければ Enter を押さず、`(text typed but not submitted)` で終わる)。Enter のあとは、herdr の状態の変化と、入力欄に本文が残っていないことの両方を確かめ、どちらかが確かめられなければ `submit_unconfirmed=true` を残す。公式の状態を読めた send の `sent` の Details には `claude_state=<状態>` が入る(`via=screen herdr_state=…` のあと、`submit_unconfirmed=true` の前)。`--no-screen-fallback` が切るのは herdr が `working` のままのときの画面の確かめだけで、`busy` の座席の画面は読む。`--no-screen-fallback` か短い `--timeout-ms` のために公式の状態を一度も読まずに時間切れになったときは、エラーに書くために 1 回だけ読むので、send は `--timeout-ms` より最大で約 3 秒遅く終わりうる。
+- (g) resume は、画面が「止まった」(`stopped`)か「Enter だけを求める」(`enter_only`)の claude の座席と director についてだけ、公式の状態を読む。herdr の状態か画面で外れた座席では読まない。
+
+  | 公式の状態 | 画面 | resume |
+  | --- | --- | --- |
+  | `unreadable`、`idle` | どちらでも | 前と同じ |
+  | `waiting` | `stopped` | 打たない(`skipped`) |
+  | `waiting` | `enter_only` | 前と同じ(Enter だけを押す) |
+  | `busy` | どちらでも | 3 秒あけた 2 回とロックの下の 1 回で画面が同じなら続ける。違えば `skipped` |
+
+  `busy` を一律に断らないのは、Monitor を残したまま API エラーで止まった leader も `busy` と出るはずだからである。ロックの下で初めて `busy` になった座席は `skipped` にする。公式の状態で外れた座席の理由は `claude agents --json:` で始まる。`--dry-run` も公式の状態と 3 秒あけた画面を読み、打たずに終わる。
+- (h) `ralph org status --live` の表に `CLAUDE`(公式の状態。claude でない座席は `-`)と `JUDGED_BY`(send と resume が座席を何で判定するか。`claude agents` か `screen`)の列を足した。`--json` の `live` には `claude_state`・`claude_reason`・`judged_by`・`claude_mismatch` が入る(空なら省く)。公式の状態が herdr か画面と食い違う座席の `mismatch:` の行は、何が食い違い、send がその座席をどう扱うかを言う。Monitor を残して手番を終えた座席にも出る(公式は `busy`、herdr は `idle` か `done`)ので、この行があるだけでは異常ではない。
+- (i) `ralph doctor` に `Claude seat state (claude agents --json)` の行を足した。send と同じ読み方で一覧を 1 回読み、読めれば pass(セッションの数と、どの `CLAUDE_CONFIG_DIR` で読んだか)、読めなければ warn で、send・resume・`status --live` が herdr と画面だけで判定することを言う。`--strict` でも fail にはしない。期限は 3 秒。`[org].driver_pool` に `claude` がなければ行は出ない。
+- (j) 実機の確かめは `docs/evidence/claude-agents-state-live-2026-12-31.md` にある(Claude Code 2.1.358 と 2.1.357、herdr 0.7.5、macOS)。Monitor を残した座席には 15 回すべて届き、下書きのある `busy` の座席、`/config` か許可の画面の座席、手番の途中の座席などには 14 回とも何も打たなかった。残る穴は 3 つある。公式が `idle` の座席は画面を読まないので、人の下書きがあれば、この改訂の前と同じく下書きのあとに打ち、1 つの文として送る。手番の終わりの行が出ない画面は、短い手番を 11 回試して再現しなかった。API エラーで止まった `busy` の座席への resume と、herdr が `working` のままの場面は、実機で確かめていない(`docs/tech-debt/README.md` の「Known gaps of feat/seat-claude-state」)。
+- 本文の記述は書き換えない。2026-11-07 改訂 (a) の resume の判定は (g) を、同じ改訂の (b) のロックの下の確かめは (d) と (e) を足して読む。2026-11-12 改訂(fix/send-screen-fallback)の (a) の「`--no-screen-fallback` を付けると、今までの動きに戻る」は、claude の座席では (f) を足して読み、同じ改訂の (b) と (c) は (d) を、(e) の `mismatch:` の行は (h) を足して読む。FR-3 の「追加指示は `send` 動詞経由」と FR-9 の send の記録は、(d) から (f) を足して読む。
+
 ### 運用ノート: 既定 codex スラッグの更新手順(2026-09-18、issue #156)
 
 **(2026-11-05 改訂: 既定の `model_pool` はなくなった。既定の codex スラッグは `[org.role_models]` の codex の組(`driver_pool` に claude がないときに使う)にあり、(a) の同時に変える面は `internal/config/role_models.go` の `DefaultRoleModels` と `templates/base/ralph.toml` の `[org.role_models]` のコメントの 2 か所になった。`internal/config/defaults_sync_role_models_test.go` が 2 か所の一致を検査し、下流の直し方は `/org` skill の「役割ごとのモデル」節に書いた。(b) の検証、(c) の 2 段階の配布、(d) の観測の手順は、そのスラッグにもそのまま使える(下流の advisory diff には `model_pool` ではなく `[org.role_models]` の既定のコメントが出る)。(e) は `model_pool` があったころの記録)**

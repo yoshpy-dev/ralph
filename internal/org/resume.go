@@ -17,8 +17,9 @@ import (
 // turn on an API error (a network failure or a usage limit), and types the
 // resume sentence into each, or presses Enter where the CLI asks for it after
 // a usage limit reset. It decides with herdr's agent status and the screen
-// (ClassifyResumeScreen, resume_screens.go) only, never with a model, and
-// types nothing into a screen it does not know.
+// (ClassifyResumeScreen, resume_screens.go), never with a model, and types
+// nothing into a screen it does not know. The state Claude Code itself
+// reports (claude_state.go) can hold it back from a claude target.
 
 // ResumeText is the sentence Resume types into a stopped seat's input box
 // (spec FR-5). It names where it comes from, since a seat's role prompt
@@ -230,23 +231,37 @@ func (t resumeTarget) label() string {
 //     screen UsageLimitScreen reads as a usage limit (claude retrying in its
 //     turn until the limit resets, or continuing automatically at the reset
 //     time) has the reason of 2, and any other waiting screen
-//     `the CLI is retrying or waiting`. DryRun stops here with
-//     ResumeOutcomeWouldResume or ResumeOutcomeWouldEnter.
-//  4. Resume takes the pane's lock (pane_lock.go), the one Send and a
+//     `the CLI is retrying or waiting`.
+//  4. For a claude target, with ClaudeAgents set, the state Claude Code
+//     itself reports (resumeClaude; plan 2026-12-31-seat-claude-state, issue
+//     #386), read in at most claudeAgentsCallTimeout. A target that waits for
+//     a person (a permission prompt, an open dialog) is skipped when its
+//     screen is stopped. The pane of a busy one is read again the read gap
+//     later (sendScreenReadGap), and it is skipped unless its screen is the
+//     same: Claude Code also calls a seat busy whose turn ended with a
+//     Monitor or a background command left, and such a seat can be stopped
+//     on an API error. An idle one, and one whose state cannot be read, goes
+//     on as with no such state, and so does a waiting one that is
+//     enter_only. DryRun stops here with ResumeOutcomeWouldResume or
+//     ResumeOutcomeWouldEnter.
+//  5. Resume takes the pane's lock (pane_lock.go), the one Send and a
 //     headless director's push wake take, waiting up to LockWait; a lock
-//     still held then is skipped. Holding it, it runs 2 and 3 again, and a
-//     target that is no longer idle or done, or whose screen is no longer
-//     of the kind 3 found, is skipped as changed, with nothing typed.
-//  5. A stopped screen gets ResumeText, the pause Send waits before Enter
+//     still held then is skipped. Holding it, it reads the state of 4 again
+//     (a waiting or busy one is kept when that read fails) and runs 2 and 3
+//     again. A target that is no longer idle or done, or whose screen is no
+//     longer of the kind 3 found, is skipped as changed, with nothing typed,
+//     and so is one 4 skips for the state read here. A busy one needs the
+//     very screen of 4, so one that was not busy in 4 is skipped.
+//  6. A stopped screen gets ResumeText, the pause Send waits before Enter
 //     (sendEnterDelay), and then a pane read whose input box must hold the
 //     start of ResumeText (ResumeInputHolds); only then Enter, once. An
 //     enter_only screen gets Enter once and no text. Then confirmSubmitted,
 //     as Send does, and the lock is released. typeAndSubmit, which Send
 //     uses too, runs these steps on one deadline (resumeSubmitBudget).
-//  6. A seat gets a `resumed` event (EventResumed) once Enter was pressed;
+//  7. A seat gets a `resumed` event (EventResumed) once Enter was pressed;
 //     a director gets none, as it is not a seat of the manifest.
 //
-// A failed herdr call in 5 and the check before Enter refusing make the
+// A failed herdr call in 6 and the check before Enter refusing make the
 // target ResumeOutcomeFailed and add an error to Errs. A failed `resumed`
 // append, after Enter was pressed, keeps the outcome ResumeOutcomeResumed or
 // ResumeOutcomeEntered, puts the error in the target's Reason, and adds it to
@@ -344,7 +359,7 @@ func resumeDirectorTargets(regs []DirectorRegistration) []resumeTarget {
 	return targets
 }
 
-// resumeOne is steps 1 to 6 of Resume's doc comment for one target. The
+// resumeOne is steps 1 to 7 of Resume's doc comment for one target. The
 // error is the target's ResumeOutcomeFailed error (or the failed append of
 // its `resumed` event), nil otherwise.
 func (o *Org) resumeOne(t resumeTarget, p ResumeParams, ownPane string) (ResumeTargetResult, error) {
@@ -364,11 +379,15 @@ func (o *Org) resumeOne(t resumeTarget, p ResumeParams, ownPane string) (ResumeT
 		return skip(resumeReasonNoAgentGet)
 	}
 
-	screen, outcome, reason := o.resumeLook(probe, t)
+	text, screen, outcome, reason := o.resumeLook(probe, t)
 	res.Line = screen.Line
 	if outcome != "" {
 		res.Outcome, res.Reason = outcome, reason
 		return res, nil
+	}
+	claude := resumeClaude{o: o, t: t}
+	if refusal := claude.beforeLock(screen.Kind, text); refusal != "" {
+		return skip(refusal)
 	}
 	if p.DryRun {
 		res.Outcome = ResumeOutcomeWouldResume
@@ -395,14 +414,20 @@ func (o *Org) resumeOne(t resumeTarget, p ResumeParams, ownPane string) (ResumeT
 	defer unlock()
 
 	// The look again, holding the lock: a Send or another resume that held
-	// it may have typed, or the screen changed since the first look.
-	again, outcome, reason := o.resumeLook(probe, t)
+	// it may have typed, or the screen changed since the first look. It comes
+	// after the read of claude's own state, which can take a while, so that
+	// what Resume types into is what it just saw.
+	claude.read()
+	text, again, outcome, reason := o.resumeLook(probe, t)
 	res.Line = again.Line
 	if outcome != "" || again.Kind != screen.Kind {
 		if reason == "" {
 			reason = "now " + string(again.Kind)
 		}
 		return skip(resumeReasonScreenChanged + " (" + reason + ")")
+	}
+	if refusal := claude.underLock(again.Kind, text); refusal != "" {
+		return skip(refusal)
 	}
 
 	confirmed, err := o.resumeSubmit(t, again.Kind)
@@ -437,39 +462,111 @@ func (o *Org) resumeOne(t resumeTarget, p ResumeParams, ownPane string) (ResumeT
 
 // resumeLook is steps 2 and 3 of Resume's doc comment: herdr's agent status
 // and the screen's classification. outcome is empty when the screen is
-// stopped or enter_only on an idle or done agent (go on); otherwise it is
-// ResumeOutcomeWaiting or ResumeOutcomeSkipped, with reason.
-func (o *Org) resumeLook(probe watchHerdrProbe, t resumeTarget) (screen ResumeScreen, outcome ResumeOutcome, reason string) {
+// stopped or enter_only on an idle or done agent (go on), and text is then
+// the pane as it was read; otherwise it is ResumeOutcomeWaiting or
+// ResumeOutcomeSkipped, with reason.
+func (o *Org) resumeLook(probe watchHerdrProbe, t resumeTarget) (text string, screen ResumeScreen, outcome ResumeOutcome, reason string) {
 	status, err := o.resumeAgentStatus(probe, t.agentName)
 	if err != nil {
-		return ResumeScreen{}, ResumeOutcomeSkipped, err.Error()
+		return "", ResumeScreen{}, ResumeOutcomeSkipped, err.Error()
 	}
 	switch status {
 	case "idle", "done":
 	case "working":
-		return ResumeScreen{}, ResumeOutcomeWaiting, o.resumeWorkingReason(t)
+		return "", ResumeScreen{}, ResumeOutcomeWaiting, o.resumeWorkingReason(t)
 	case "blocked":
-		return ResumeScreen{}, ResumeOutcomeSkipped, resumeReasonHerdrBlocked
+		return "", ResumeScreen{}, ResumeOutcomeSkipped, resumeReasonHerdrBlocked
 	default:
-		return ResumeScreen{}, ResumeOutcomeSkipped, "herdr reports " + strconv.Quote(status)
+		return "", ResumeScreen{}, ResumeOutcomeSkipped, "herdr reports " + strconv.Quote(status)
 	}
 
-	text, err := o.resumeReadPane(t)
+	text, err = o.resumeReadPane(t)
 	if err != nil {
-		return ResumeScreen{}, ResumeOutcomeSkipped, "herdr pane read " + t.paneID + " failed: " + err.Error()
+		return "", ResumeScreen{}, ResumeOutcomeSkipped, resumePaneReadFailed(t, err)
 	}
 	screen = ClassifyResumeScreen(t.driver, text)
 	switch screen.Kind {
 	case ResumeScreenStopped, ResumeScreenEnterOnly:
-		return screen, "", ""
+		return text, screen, "", ""
 	case ResumeScreenWaiting:
 		if line, ok := UsageLimitScreen(t.driver, text); ok {
-			return screen, ResumeOutcomeWaiting, ResumeReasonUsageLimitWait + line
+			return "", screen, ResumeOutcomeWaiting, ResumeReasonUsageLimitWait + line
 		}
-		return screen, ResumeOutcomeWaiting, screen.Reason
+		return "", screen, ResumeOutcomeWaiting, screen.Reason
 	default:
-		return screen, ResumeOutcomeSkipped, "unknown screen: " + screen.Reason
+		return "", screen, ResumeOutcomeSkipped, "unknown screen: " + screen.Reason
 	}
+}
+
+func resumePaneReadFailed(t resumeTarget, err error) string {
+	return "herdr pane read " + t.paneID + " failed: " + err.Error()
+}
+
+// resumeClaude judges one target by the state Claude Code itself reports
+// (step 4 of Resume's doc comment). It only ever makes Resume skip a target.
+// state is the one to go by: hold keeps a waiting or busy one when a later
+// read fails. seen is the pane of a target that was busy before the pane's
+// lock, the same on two reads then. A target whose driver is not claude, and
+// an Org with no ClaudeAgents, are unreadable without a call.
+type resumeClaude struct {
+	o     *Org
+	t     resumeTarget
+	hold  claudeStateHold
+	state claudeState
+	seen  string
+}
+
+func (c *resumeClaude) read() {
+	c.state = c.hold.next(c.o.readClaudeStateNow(claudeSeat{driver: c.t.driver, agentName: c.t.agentName, paneID: c.t.paneID}))
+}
+
+// refusal is a skipped target's reason: claude's own state and, when there is
+// more to say, why it keeps Resume from typing.
+func (c *resumeClaude) refusal(why string) string {
+	text := "claude agents --json: " + c.hold.text(c.state)
+	if why != "" {
+		text += "; " + why
+	}
+	return text
+}
+
+// beforeLock reads the state of a target whose pane, text, is of kind
+// (stopped or enter_only), and returns why Resume skips it, or "". It takes
+// the read gap for a busy one.
+func (c *resumeClaude) beforeLock(kind ResumeScreenKind, text string) string {
+	c.read()
+	switch {
+	case c.state.status == claudeStatusWaiting && kind == ResumeScreenStopped:
+		return c.refusal("")
+	case c.state.status == claudeStatusBusy:
+		gap := c.o.sendScreenReadGap()
+		time.Sleep(gap)
+		again, err := c.o.resumeReadPane(c.t)
+		if err != nil {
+			return c.refusal(resumePaneReadFailed(c.t, err))
+		}
+		if again != text {
+			return c.refusal("the screen changed between two reads " + gap.String() + " apart")
+		}
+		c.seen = text
+	}
+	return ""
+}
+
+// underLock is beforeLock for the look under the pane's lock, by the state
+// read right before it. A busy target needs the screen it had before the
+// lock. One that was not busy then has no two reads the read gap apart to go
+// by, so it is skipped, as Send's lookUnderLock refuses such a seat.
+func (c *resumeClaude) underLock(kind ResumeScreenKind, text string) string {
+	switch {
+	case c.state.status == claudeStatusWaiting && kind == ResumeScreenStopped:
+		return c.refusal("")
+	case c.state.status == claudeStatusBusy && c.seen == "":
+		return c.refusal("it was not read as busy before the pane's lock was taken, so there is no earlier screen to compare")
+	case c.state.status == claudeStatusBusy && text != c.seen:
+		return c.refusal("the screen was not the one read before the pane's lock was taken")
+	}
+	return ""
 }
 
 // resumeWorkingReason is the reason of a target herdr reports working (step
@@ -550,7 +647,7 @@ func herdrAgentStatus(out string) (string, error) {
 	return reply.Result.Agent.AgentStatus, nil
 }
 
-// resumeSubmit is step 5 of Resume's doc comment for a target whose screen,
+// resumeSubmit is step 6 of Resume's doc comment for a target whose screen,
 // read again under the pane's lock, is kind (stopped or enter_only), and
 // reports whether the submit was confirmed. The error says what is known of
 // what reached the pane.

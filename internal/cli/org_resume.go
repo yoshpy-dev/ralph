@@ -48,6 +48,17 @@ func newOrgResumeCmd(orgID, stateDir, configPath *string) *cobra.Command {
 			"skips the pane it runs in (HERDR_PANE_ID). Each seat it typed into gets a\n" +
 			"resumed event in the manifest.\n" +
 			"\n" +
+			"For a claude seat whose screen it would type into, it also reads the state\n" +
+			"Claude Code itself reports (`claude agents --json`, run with the running\n" +
+			"herdr server's CLAUDE_CONFIG_DIR), and again under the pane's lock. That\n" +
+			"state only ever keeps it from typing. It skips a seat that waits for a\n" +
+			"person (a permission prompt, an open dialog), unless the screen asks for\n" +
+			"Enter alone, and a busy one unless its screen stays the same, on two reads\n" +
+			"3 seconds apart and under the lock: Claude Code also calls a seat busy\n" +
+			"whose turn ended with a Monitor or a background command left. The reason\n" +
+			"of such a seat starts with \"claude agents --json:\". When the state cannot\n" +
+			"be read, it goes by herdr and the screen alone.\n" +
+			"\n" +
 			"It prints one line per seat: what it did (resumed, entered, waiting,\n" +
 			"skipped, or failed), the seat (<org_id>/<seat_id>, or director <id>), its\n" +
 			"driver, and the screen line it matched or the reason. A usage limit's\n" +
@@ -77,6 +88,7 @@ func newOrgResumeCmd(orgID, stateDir, configPath *string) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			wireOrgClaudeAgents(rt)
 			result := rt.Resume(org.ResumeParams{OrgID: *orgID, DryRun: dryRun})
 			hintStateDir := orgInboxHintStateDir(cmd, filepath.Dir(rt.Manifest.Path()))
 			return printResumeResult(cmd.OutOrStdout(), cmd.ErrOrStderr(), result, dryRun, hintStateDir)
