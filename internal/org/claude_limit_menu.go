@@ -1,6 +1,11 @@
 package org
 
-import "strings"
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+)
 
 // The menu Claude Code opens when a turn of a seat ended on a usage limit
 // that resets more than 24 hours later (plan
@@ -81,4 +86,118 @@ func claudeLimitMenuOffersWait(blocks []resumeBlock) bool {
 		}
 	}
 	return false
+}
+
+// resumeScreenLimitMenu is the kind Resume gives a screen with the menu
+// (resumeLook). ClassifyResumeScreen reads it as unknown.
+const resumeScreenLimitMenu ResumeScreenKind = "limit_menu"
+
+// claudeWaitsForDialog is what Claude Code says a seat with the menu open
+// waits for.
+const claudeWaitsForDialog = "dialog open"
+
+// defaultLimitMenuWait is how long Resume waits after its Esc when
+// ResumeParams.MenuWait is unset. In the probe the menu was gone after 0.35 s,
+// and herdr reported the seat idle after 0.67 s. A busy seat takes the read
+// gap (3 s) more.
+const defaultLimitMenuWait = 5 * time.Second
+
+// resumePastLimitMenu is step 6 of Resume's doc comment for a target whose
+// screen, read under the pane's lock, is the menu below line: it closes the
+// menu and then types as into any stopped screen. readCommand is the command
+// that reads the pane, for the error.
+func (c *resumeClaude) resumePastLimitMenu(probe watchHerdrProbe, line string, wait time.Duration, readCommand string) (confirmed bool, err error) {
+	if err := c.closeLimitMenu(probe, line, wait); err != nil {
+		return false, fmt.Errorf("%w; read the pane with %s", err, readCommand)
+	}
+	confirmed, err = c.o.resumeSubmit(c.t, ResumeScreenStopped)
+	if err != nil {
+		return false, fmt.Errorf("pressed Esc once, which closed the usage limit menu, and then %w; read the pane with %s", err, readCommand)
+	}
+	return confirmed, nil
+}
+
+// closeLimitMenu presses Esc once and returns nil as soon as all of these
+// hold, or, when wait is over, an error that says what was missing:
+//
+//   - herdr reports the agent idle or done, and the screen is stopped on line;
+//   - Claude Code itself reports the seat idle, or busy while the screen stays
+//     the same on two reads the read gap apart. Only what is read after the
+//     Esc counts: the waiting state from before it says nothing any more. A
+//     seat whose state was never readable goes by the first condition alone.
+//
+// It presses no other key, and no second Esc: one that reaches a closed menu
+// would act on the input box.
+func (c *resumeClaude) closeLimitMenu(probe watchHerdrProbe, line string, wait time.Duration) error {
+	err := c.o.callWithTimeout(func(ctx context.Context) error {
+		return c.o.Herdr.PaneSendKeys(ctx, c.t.paneID, "Escape")
+	})
+	if err != nil {
+		return fmt.Errorf("herdr pane send-keys %s Escape failed: %w; the Esc that closes the usage limit menu may or may not have reached the pane; nothing was typed and Enter was not pressed", c.t.paneID, err)
+	}
+	if wait <= 0 {
+		wait = defaultLimitMenuWait
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+
+	askClaude := c.hold.last.readable()
+	c.hold = claudeStateHold{}
+	gap := c.o.sendScreenReadGap()
+	var missing, steady string
+	var steadySince time.Time
+	for {
+		if askClaude {
+			c.state = c.o.readClaudeState(ctx, c.seat())
+		}
+		lookedAt := time.Now()
+		text, why := c.stoppedOn(ctx, probe, line)
+		if text != steady {
+			steady, steadySince = text, time.Now()
+		}
+		if why == "" && askClaude {
+			why = c.notReady(lookedAt.Sub(steadySince) >= gap, gap)
+		}
+		if why == "" {
+			return nil
+		}
+		// A read the end of the wait cut short says less than the one before.
+		if missing == "" || ctx.Err() == nil {
+			missing = why
+		}
+		if waitOrCtxDone(ctx, gap/6) != nil {
+			return fmt.Errorf("pressed Esc once to close the usage limit menu, but %s later it was not safe to type: %s; nothing was typed and Enter was not pressed", wait, missing)
+		}
+	}
+}
+
+// stoppedOn looks at the target and returns its pane when herdr reports it
+// idle or done and the screen is stopped on line, and otherwise why not.
+func (c *resumeClaude) stoppedOn(ctx context.Context, probe watchHerdrProbe, line string) (text, why string) {
+	text, screen, outcome, reason := c.o.resumeLook(ctx, probe, c.t)
+	switch {
+	case outcome != "":
+		return "", reason
+	case screen.Kind == resumeScreenLimitMenu:
+		return "", "the menu is still open"
+	case screen.Kind != ResumeScreenStopped || screen.Line != line:
+		return "", "the screen is " + string(screen.Kind) + " on another line (" + screen.Line + ")"
+	}
+	return text, ""
+}
+
+// notReady is why Claude Code's own state, read after the Esc, keeps Resume
+// from typing, or "". steady reports whether the screen stayed the same over
+// gap.
+func (c *resumeClaude) notReady(steady bool, gap time.Duration) string {
+	switch c.state.status {
+	case claudeStatusIdle:
+		return ""
+	case claudeStatusBusy:
+		if steady {
+			return ""
+		}
+		return c.refusal("the screen was not the same on two reads " + gap.String() + " apart")
+	}
+	return c.refusal("")
 }

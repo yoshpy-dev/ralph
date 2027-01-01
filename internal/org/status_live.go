@@ -235,7 +235,7 @@ func (o *Org) liveHerdrState(name string) (state, errText string) {
 	if !ok {
 		return sendHerdrStateUnknown, resumeReasonNoAgentGet
 	}
-	status, err := o.resumeAgentStatus(probe, name)
+	status, err := o.resumeAgentStatus(context.Background(), probe, name)
 	if err != nil {
 		return sendHerdrStateUnknown, liveShortText(err.Error())
 	}

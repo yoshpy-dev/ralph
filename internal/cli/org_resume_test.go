@@ -40,7 +40,9 @@ import (
 //   - `pane send-text <pane> ...` fails when fail-text-<pane> exists, and
 //     otherwise marks <pane> typed.
 //   - `pane send-keys <pane> ...` marks <pane> entered, and the stub
-//     answers it.
+//     answers it. An Escape does not mark it: it puts escaped-screen-<pane> in
+//     place of screen-<pane> and makes the agent named in escaped-agent-<pane>
+//     idle, or fails when there is no escaped-screen-<pane>.
 const resumeHerdrScript = `#!/bin/sh
 s="${ORG_RESUME_STUB:?set by stubResumeHerdr}"
 case "$1 $2" in
@@ -94,7 +96,16 @@ case "$1 $2" in
     : > "$s/typed-$3"
     exit 0 ;;
   "pane send-keys")
-    : > "$s/entered-$3" ;;
+    if [ "$4" != Escape ]; then
+      : > "$s/entered-$3"
+    elif [ -f "$s/escaped-screen-$3" ]; then
+      cp "$s/escaped-screen-$3" "$s/screen-$3"
+      printf idle > "$s/status-$(cat "$s/escaped-agent-$3")"
+    else
+      printf '%s\n' "$*" >> "$ORG_HERDR_LOG"
+      echo "stub failure: pane send-keys $3 Escape" >&2
+      exit 1
+    fi ;;
 esac
 exec @STUB@ "$@"
 `
@@ -158,6 +169,14 @@ func (s resumeStub) keepsWorking(t *testing.T, name string) {
 func (s resumeStub) entered(t *testing.T, pane, screen string) {
 	t.Helper()
 	writeTestFile(t, filepath.Join(s.dir, "entered-screen-"+pane), screen)
+}
+
+// escaped makes `herdr pane read <pane>` print screen and herdr report the
+// agent name idle once an Escape reached pane.
+func (s resumeStub) escaped(t *testing.T, pane, name, screen string) {
+	t.Helper()
+	writeTestFile(t, filepath.Join(s.dir, "escaped-screen-"+pane), screen)
+	writeTestFile(t, filepath.Join(s.dir, "escaped-agent-"+pane), name)
 }
 
 // The screens of the tests, in the shape of the real ones in
@@ -454,6 +473,60 @@ func TestOrgResume_DryRunResumesASeatStoppedOnALimitUnderAToolOrANotice(t *testi
 	}
 	if events := resumedEvents(t, stateDir); len(events) != 0 {
 		t.Errorf("resumed events = %+v; want none", events)
+	}
+}
+
+// Plan docs/plans/active/2027-01-01-resume-new-screen.md, AC6 (issue #389),
+// through the CLI: a claude seat on the menu after its weekly limit, which
+// herdr reports blocked, gets one Esc, the sentence, and Enter, and its event
+// says the menu was closed. A dry run before it says would_resume and sends
+// nothing. A seat whose Esc fails is failed, with the command that reads its
+// pane, and gets nothing more.
+func TestOrgResume_ClosesTheUsageLimitMenu(t *testing.T) {
+	const limit = "⎿ \u00a0You've hit your weekly limit · resets Jan 6 at 5:17pm (Asia/Tokyo)"
+	herdrLog, s := stubResumeHerdr(t)
+	stateDir := t.TempDir()
+	menu := liveStatusScreen(t, "claude-limit-menu-3-choices-2.1.358.txt")
+	for _, pane := range []string{"pane-a", "pane-b"} {
+		seat := strings.TrimPrefix(pane, "pane-")
+		name := seedResumeSeat(t, stateDir, "org-a", seat, "worker", "claude", pane)
+		s.agent(t, name, "blocked")
+		s.screen(t, pane, menu, claudeResumeScreen(resumeTestLimit, org.ResumeText, resumeTestClaudeFooter))
+		if seat == "a" {
+			s.escaped(t, pane, name, liveStatusScreen(t, "claude-limit-menu-3-choices-2.1.358-closed.txt"))
+		}
+	}
+
+	stdout, stderr, err := runOrgCmdStreams(t, "resume", "--dry-run", "--state-dir", stateDir)
+	want := "would_resume  org-a/a  claude  " + limit + "\n" +
+		"would_resume  org-a/b  claude  " + limit + "\n" +
+		"resume (dry run): 2 would resume, 0 would enter, 0 waiting, 0 skipped\n"
+	if err != nil || stdout != want || stderr != "" {
+		t.Fatalf("resume --dry-run: err %v, stderr %q, stdout =\n%s\nwant\n%s", err, stderr, stdout, want)
+	}
+	if sends := resumeSendCalls(t, herdrLog); len(sends) != 0 {
+		t.Fatalf("the dry run sent %q; want nothing", sends)
+	}
+
+	stdout, stderr, err = runOrgCmdStreams(t, "resume", "--state-dir", stateDir)
+	if err == nil || ExitCode(err) != 1 {
+		t.Errorf("resume: err %v; want exit 1 for org-a/b", err)
+	}
+	lines := outputLines(stdout)
+	if len(lines) != 3 || lines[0] != "resumed  org-a/a  claude  "+limit || lines[2] != "resume: 1 resumed, 0 entered, 0 waiting, 0 skipped, 1 failed" {
+		t.Errorf("stdout =\n%s\nwant org-a/a resumed on %q, org-a/b, and the summary", stdout, limit)
+	}
+	readIt := "nothing was typed and Enter was not pressed; read the pane with ralph org read --org-id org-a --seat b --state-dir " + org.ShellWord(stateDir)
+	if !strings.HasPrefix(stderr, "error: org-a/b: herdr pane send-keys pane-b Escape failed: ") || !strings.HasSuffix(stderr, readIt+"\n") || strings.Count(stderr, "\n") != 1 {
+		t.Errorf("stderr = %q\nwant one error: line for org-a/b that ends with %q", stderr, readIt)
+	}
+	if got, want := resumeSendCalls(t, herdrLog), []string{
+		"pane send-keys pane-a Escape", "pane send-text pane-a", "pane send-keys pane-a Enter", "pane send-keys pane-b Escape",
+	}; !slices.Equal(got, want) {
+		t.Errorf("sends = %q; want %q", got, want)
+	}
+	if events := resumedEvents(t, stateDir); len(events) != 1 || events[0].SeatID != "a" || events[0].Details != "kind=stopped limit_menu_closed=true line="+limit {
+		t.Errorf("resumed events = %+v; want one for a that says the menu was closed", events)
 	}
 }
 
@@ -755,6 +828,9 @@ func TestOrgResume_HelpNamesTheSentenceAndDryRun(t *testing.T) {
 			"Only when herdr reports the agent idle or done and the screen ends with a known API error sentence above an empty input box does it type this sentence and press Enter once",
 			"(Press enter to continue), it presses Enter once and types nothing",
 			"It never types into a seat that is working, retrying or waiting on its own, or shows an approval, a choice, or any screen it does not know",
+			"One choice is the exception, the menu Claude Code opens when a usage limit resets more than 24 hours later (What do you want to do? with Stop and wait for limit to reset), which herdr reports blocked.",
+			"It presses Esc once to close that menu and types the sentence once herdr, the screen, and Claude Code's own state all say the seat is stopped.",
+			"When they do not all say so within 5 seconds, it types nothing, and the seat is listed as failed (exit 1) with the command that reads its pane. It never presses Esc twice, and presses nothing in any other choice.",
 			`A seat that waits for a usage limit to reset (Claude Code retrying in its turn until the limit resets, or continuing automatically at the reset time) is listed as waiting, and its reason is "waiting for the usage limit to reset:" followed by the limit's line as the screen shows it.`,
 			"It goes through the seats that are not leaders first, then the leaders, then the headless directors, and skips the pane it runs in (HERDR_PANE_ID)",
 			"--dry-run looks at every seat the same way but types and records nothing (would_resume, would_enter)",
