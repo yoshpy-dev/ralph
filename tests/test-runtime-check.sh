@@ -1695,6 +1695,19 @@ broken: setup: expected \"license = \"2\"\" in demo.toml, got \"name = \"demo\" 
 sample_ends "the build fails" no-build 3 "app did not start: main.go:3: syntax error"
 sample_ends "the program does not run" no-version 3 "app did not start: cannot read the settings"
 
+# A shim, such as that of mise, finds the python3 behind it through HOME, and a
+# step gives the program another one.
+new_cli_repo
+cat > "$repo/bin/python3" <<EOF
+#!/bin/sh
+if [ "\$HOME" != "$HOME" ]; then echo "no version is set for python3" >&2; exit 1; fi
+exec "$(python3 -c 'import sys; print(sys.executable)')" "\$@"
+EOF
+chmod +x "$repo/bin/python3"
+sample_ends "python3 is a shim that needs the user's home" ok 0 "ok: convert
+ok: setup
+passed"
+
 # A step that has ended gets no signal at the end, because another process may
 # have its number by then. The process group of a step counts as long as
 # something runs in it.
@@ -1734,11 +1747,21 @@ out="$(cd "$repo" && PATH="$area/tools" TMPDIR="$area/tmp" "./$used" 2>&1)"
 assert_eq "R. a tool is missing" "runtime-check: cannot run: go is missing; install Go|4" "$out|$?"
 
 # The two samples share their frame, so a fix of one is a fix of both.
-frame_of() { sed -n '/^# --- frame/,/^# --- end of the frame/p' "$SAMPLES/$1"; }
-if [ -n "$(frame_of server.sh)" ] && [ "$(frame_of server.sh)" = "$(frame_of cli.sh)" ]; then
-  pass "R. server.sh and cli.sh have the same frame"
+frame_of() { sed -n '/^# --- frame/,/^# --- end of the frame/p' "$1"; }
+same_frame() {
+  if [ -n "$(frame_of "$2")" ] && [ "$(frame_of "$2")" = "$(frame_of "$SAMPLES/cli.sh")" ]; then
+    pass "R. $1 has the frame of cli.sh"
+  else
+    fail "R. $1 does not have the frame of cli.sh"
+  fi
+}
+same_frame server.sh "$SAMPLES/server.sh"
+# This repository's own check is made from the sample, and gets its fixes too.
+same_frame "$CLI_CHECK" "$REPO_ROOT/$CLI_CHECK"
+if cmp -s "$SAMPLES/drive-terminal" "$REPO_ROOT/$CHECK_DIR/drive-terminal"; then
+  pass "R. $CHECK_DIR/drive-terminal is the sample"
 else
-  fail "R. server.sh and cli.sh do not have the same frame"
+  fail "R. $CHECK_DIR/drive-terminal is not the sample"
 fi
 assert_eq "R. the samples start with the limits of the rules" "START_LIMIT=60
 TOTAL_LIMIT=300

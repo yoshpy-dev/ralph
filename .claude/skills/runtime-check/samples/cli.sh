@@ -244,6 +244,9 @@ want_text() {
 
 need go "install Go"
 need python3 "install Python 3; drive-terminal needs it"
+# The python3 on PATH may be a shim, such as that of mise, which looks for its
+# settings in HOME. This is the program behind it.
+python="$(python3 -c 'import sys; print(sys.executable)')"
 
 # in_work <command> [<argument>...] -- runs it in $work, which is empty at the
 # start of a feature, with a home of its own, so it reads nothing of the user's.
@@ -266,7 +269,7 @@ convert() {
 
 # A feature that asks questions or draws a screen: wait for a text, then press.
 setup() {
-  in_work python3 "$helpers/drive-terminal" "$tmp/app" setup << 'STEPS'
+  in_work "$python" "$helpers/drive-terminal" "$tmp/app" setup << 'STEPS'
 wait Project name
 type demo
 key enter
