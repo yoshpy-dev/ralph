@@ -390,7 +390,9 @@ func isResultMissingAlert(alertID string) bool {
 //   - a cycle in which the condition does not hold clears the key's record,
 //     as raiseOrClear does;
 //   - while the key is Active for the TASK of the last ALERT
-//     (snap.ResultMissingTask), nothing is sent: dedupe;
+//     (snap.ResultMissingTask), nothing is sent: dedupe, until 30 minutes
+//     after that ALERT has ended (repeatDue; plan 2027-01-01-watch-stall,
+//     Scope 4), when it rises again as below;
 //   - a rise for that TASK (the key was cleared since, say by a cycle in
 //     which the seat worked) is a recurrence of that ALERT's episode when
 //     there is one (recordResultMissingRecurrence), as raiseOrClear's
@@ -430,13 +432,25 @@ func (w *watchRun) raiseResultMissing(status *watchStatusFile, orgID, seatID str
 	}
 	sameTask := snap.ResultMissingTask == taskKey
 	if rec != nil && rec.Active && sameTask {
-		return // already alerted for this TASK and still holds: dedupe
+		itemOfAlert := func(items []InboxItem) (InboxItem, bool) {
+			i := slices.IndexFunc(items, func(item InboxItem) bool { return item.AlertID == snap.ResultMissingAlert })
+			if i < 0 {
+				return InboxItem{}, false
+			}
+			return items[i], true
+		}
+		if !w.repeatDue(rec, status.PendingAlerts[snap.ResultMissingAlert], itemOfAlert, now) {
+			return // already alerted for this TASK and still holds: dedupe
+		}
+		rec = nil // raised again: the wait for the next time counts from now
 	}
-	status.Conditions[key] = &watchConditionRecord{Active: true, FirstTS: now.UTC().Format(time.RFC3339)}
+	rec = risenCondition(rec, now)
+	status.Conditions[key] = rec
 	if sameTask && w.recordResultMissingRecurrence(status, orgID, seatID, snap.ResultMissingAlert, now) {
 		return
 	}
 	pending := w.sendAlert(status, orgID, seatID, condResultMissing, found.Message, now)
+	rec.AlertTS = pending.TS
 	snap.ResultMissingTask, snap.ResultMissingAlert = taskKey, pending.AlertID
 	if w.hooks.OnSemanticTrigger != nil {
 		w.hooks.OnSemanticTrigger(orgID, seatID, condResultMissing, found.Message)

@@ -226,10 +226,21 @@ type WatchHooks struct {
 // cycle it is no longer observed true, so a later re-occurrence is a new
 // rising edge. That edge sends a new ALERT only when the key's earlier
 // ALERT has ended; while it is open, the edge is a recurrence of it
-// (raiseOrClear; plan 2026-11-12-watch-alert-dedupe, D1).
+// (raiseOrClear; plan 2026-11-12-watch-alert-dedupe, D1). A stall or a
+// result_missing that stays Active is raised again 30 minutes after that
+// ALERT has ended (repeatDue, watch_recurrence.go; plan
+// 2027-01-01-watch-stall, Scope 4).
+//
+// AlertTS is the time of the key's last ALERT, which that wait counts from,
+// and Cause the cause of the leader's stall while it is Active
+// (leaderStallRises, watch_leader_stall.go). A status file written before
+// them has neither: the wait then counts from FirstTS, and the cause is taken
+// as unchanged.
 type watchConditionRecord struct {
 	Active  bool   `json:"active"`
 	FirstTS string `json:"first_ts"`
+	AlertTS string `json:"alert_ts,omitempty"`
+	Cause   string `json:"cause,omitempty"`
 }
 
 // watchPendingAlert is the AC-5 deadman bookkeeping recorded when an ALERT
@@ -1253,12 +1264,22 @@ type watchOrgCycle struct {
 	// this cycle about the seat's last TASK (lastTaskReply), so that it is
 	// read once for the seat's result_missing and the leader's stall.
 	taskReplies map[string]seatTaskReply
+	// lastSeatLine is what the leader's agmsg history said this cycle about
+	// the last line of a seat (lastSeatLineTS), nil while it was not read.
+	lastSeatLine *watchLastSeatLine
 }
 
 // watchAnsweredSeat is an entry of watchOrgCycle's answered.
 type watchAnsweredSeat struct {
 	seatID string
 	snap   *watchSeatSnapshot
+}
+
+// watchLastSeatLine is watchOrgCycle's lastSeatLine: the results of
+// lastSeatLineTS.
+type watchLastSeatLine struct {
+	ts string
+	ok bool
 }
 
 // leaderIsWaiting reports whether the leader of orgID is waiting this
@@ -1410,7 +1431,9 @@ func (w *watchRun) evaluateSeat(status *watchStatusFile, orgID string, s SeatSta
 // its stall is decided as before (plan 2026-11-22-org-result-missing, S2 and
 // AC4). A TASK whose history did not reach back to it with the last limit
 // holds the stall in no later cycle either, even after the seat works and
-// waits again: its clock does not run again (resultMissingNo).
+// waits again: its clock does not run again (resultMissingNo). A stall that
+// stays up is raised again 30 minutes after its last ALERT has ended
+// (stallRepeatDue), as raiseResultMissing raises a result_missing again.
 func (w *watchRun) evaluateSeatStall(status *watchStatusFile, orgID string, s SeatStatus, snap *watchSeatSnapshot, agentGetOut string, now time.Time, events []ManifestEvent, cycle *watchOrgCycle) {
 	// (c) heartbeat stall: last manifest event time AND herdr raw probe
 	// text both unchanged since the previous cycle. lastEventTS (self-
@@ -1463,6 +1486,10 @@ func (w *watchRun) evaluateSeatStall(status *watchStatusFile, orgID string, s Se
 		stalled = false
 	}
 	w.raiseResultMissing(status, orgID, s.SeatID, snap, found, now)
+	if stalled && w.stallRepeatDue(status, orgID, s.SeatID, now) {
+		// Without its record the stall is a new rise for raiseOrClear.
+		delete(status.Conditions, conditionKey(orgID, s.SeatID, condStall))
+	}
 	w.raiseOrClear(status, orgID, s.SeatID, condStall, stalled, now,
 		fmt.Sprintf("TYPE: ALERT\nORG_ID: %s\nSEAT: %s\nCONDITION: %s\n\nseat %s heartbeat stalled for over %dm%s",
 			orgID, s.SeatID, condStall, s.SeatID, w.cfg.Watchdog.StallMinutes, usageLimitUnreadNote(unread)), true, "")
@@ -1480,7 +1507,10 @@ func (w *watchRun) evaluateSeatStall(status *watchStatusFile, orgID string, s Se
 // recurNote as the note of an inbox item's recurred event), and no ALERT is
 // sent to the leader, no pending alert is made, and OnSemanticTrigger is
 // not fired. The key is still recorded as Active, so the cycles after the
-// edge are deduped as before. semantic, when true and an ALERT is sent,
+// edge are deduped as before. The record keeps the time of the key's last
+// ALERT (AlertTS), from which evaluateSeatStall and leaderStallRises tell when
+// a stall that stays up is to be raised again; they make it an edge here by
+// taking back the key's record. semantic, when true and an ALERT is sent,
 // also fires WatchHooks.OnSemanticTrigger (the Slice 4 on-demand-watcher
 // seam) -- liveness intentionally passes semantic=false: a dead/unreachable
 // pane gives a watcher nothing useful to judge. It returns the pending alert of
@@ -1493,11 +1523,13 @@ func (w *watchRun) raiseOrClear(status *watchStatusFile, orgID, seatID, condType
 		if rec != nil && rec.Active {
 			return nil // already alerted and still active: dedupe
 		}
-		status.Conditions[key] = &watchConditionRecord{Active: true, FirstTS: now.UTC().Format(time.RFC3339)}
+		rec = risenCondition(rec, now)
+		status.Conditions[key] = rec
 		if w.recordRecurrence(status, orgID, seatID, condType, now, recurNote) {
 			return nil // the key's earlier ALERT is still open: a recurrence of it
 		}
 		pending := w.sendAlert(status, orgID, seatID, condType, message, now)
+		rec.AlertTS = pending.TS
 		if semantic && w.hooks.OnSemanticTrigger != nil {
 			w.hooks.OnSemanticTrigger(orgID, seatID, condType, message)
 		}
@@ -1888,8 +1920,8 @@ func filterLeaderHistoryLines(raw string) string {
 }
 
 // checkDeadman implements AC-5: for every still-pending ALERT, look for
-// leader activity (any of the 3 information sources changed since the ALERT
-// was sent) and either clear the pending record (activity found, and the
+// leader activity since the ALERT was sent (leaderActedSinceAlert) and
+// either clear the pending record (activity found, and the
 // anomaly subject is not leader itself) or escalate (deadman_minutes elapsed
 // with no activity, OR the anomaly subject is leader itself -- escalates
 // without waiting for the timeout, since leader cannot be expected to
@@ -1957,11 +1989,13 @@ func (w *watchRun) flushDeadmanAlertNotifications(batch *alertNotifyBatch) {
 }
 
 // leaderActedSinceAlert reports whether the leader of orgID shows activity
-// since pending was sent, by the 3 information sources: a count of the
+// since pending was sent, by 4 information sources: a count of the
 // leader's manifest events in events (leaderActivityEventCount) beyond
 // pending.ManifestLen, the leader's herdr `agent get` text
-// (leaderProbeSnapshot) differing from a valid baseline, or the count of the
+// (leaderProbeSnapshot) differing from a valid baseline, the count of the
 // leader's agmsg history lines (historyLeaderLineCount) beyond a valid
+// baseline, or, for an ALERT about another seat, a line the leader sent the
+// watchdog after the ALERT's time (leaderWroteToWatchdogSince), which needs no
 // baseline. It asks a probe only when the sources before it show nothing.
 // checkDeadman clears a pending alert whose subject is not the leader when
 // it holds, and foldIntoPendingAlert does not fold a rising edge into such
@@ -1995,6 +2029,33 @@ func (w *watchRun) leaderActedSinceAlert(orgID string, pending *watchPendingAler
 	if pending.HistoryLeaderLines >= 0 {
 		if cur := w.historyLeaderLineCount(orgID); cur >= 0 && cur > pending.HistoryLeaderLines {
 			return true
+		}
+	}
+	return pending.Subject != LeaderIdentity && w.leaderWroteToWatchdogSince(orgID, pending.TS)
+}
+
+// leaderWroteToWatchdogSince reports whether the leader of orgID sent
+// watchdogIdentity a line over agmsg after alertTS, to the second: the answer
+// of a leader that looked at the seat and decided to wait (plan
+// 2027-01-01-watch-stall, Scope 4). It reads the watchdog's own history back
+// to alertTS, so the traffic of the seats does not push the line out, as it
+// does for historyLeaderLineCount. A history that cannot be read, or that does
+// not reach back to alertTS with the last limit, shows no such line.
+func (w *watchRun) leaderWroteToWatchdogSince(orgID, alertTS string) bool {
+	since, err := time.Parse(time.RFC3339, alertTS)
+	if err != nil {
+		return false
+	}
+	for _, limit := range resultMissingHistoryLimits {
+		records, ok := w.agmsgHistory(orgID, watchdogIdentity, limit)
+		if !ok {
+			return false
+		}
+		if slices.ContainsFunc(records, func(r agmsgHistoryRecord) bool { return r.From == LeaderIdentity && r.At.After(since) }) {
+			return true
+		}
+		if historyReachesBack(records, limit, since) {
+			return false
 		}
 	}
 	return false

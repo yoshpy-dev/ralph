@@ -1,6 +1,7 @@
 package org
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -17,7 +18,9 @@ import (
 // raiseOrClear and escalateToInbox (watch.go) call these. result_missing's
 // raiseResultMissing records its recurrences with its own copy,
 // recordResultMissingRecurrence (watch_result_missing.go; see
-// recordRecurrence).
+// recordRecurrence). A stall or a result_missing that stays up after its
+// episode has ended is raised again after watchRepeatAfter (repeatDue; plan
+// 2027-01-01-watch-stall, Scope 4).
 
 // alertIDKey returns the conditionKey part of an alert_id of watchAlertID's
 // shape, everything before its last "@", or "" when alertID has no "@". The
@@ -261,6 +264,95 @@ func (w *watchRun) foldIntoPendingAlert(status *watchStatusFile, orgID, seatID, 
 		pending.Recurrences++
 		return true
 	}
+}
+
+// watchRepeatAfter is how long a stall or a result_missing that stays up goes
+// without a new ALERT once its last one has ended (plan
+// 2027-01-01-watch-stall, Scope 4 and D3): a condition is raised once until it
+// clears, so without a repeat nothing would tell of a seat that stays stopped
+// after the leader answered its ALERT or the item of it was resolved. For the
+// leader's stall it is also how long the state that item was closed in is not
+// raised again when the stall clears and rises (leaderStallAsClosed).
+// Liveness, scope_change, and usage_limited are not repeated.
+const watchRepeatAfter = 30 * time.Minute
+
+// repeatWaitOver reports whether watchRepeatAfter has passed at now since ts.
+// A ts that is not RFC3339, which only a hand edit writes, does not hold an
+// ALERT back.
+func repeatWaitOver(ts string, now time.Time) bool {
+	at, err := time.Parse(time.RFC3339, ts)
+	return err != nil || now.Sub(at) >= watchRepeatAfter
+}
+
+// risenCondition returns the record of a condition that rises at now, after
+// rec, its record until now (nil for none). AlertTS stays that of rec, or is
+// now without one; a caller that sends an ALERT for the rise puts its time
+// there.
+func risenCondition(rec *watchConditionRecord, now time.Time) *watchConditionRecord {
+	ts := now.UTC().Format(time.RFC3339)
+	risen := &watchConditionRecord{Active: true, FirstTS: ts, AlertTS: ts}
+	if rec != nil && rec.AlertTS != "" {
+		risen.AlertTS = rec.AlertTS
+	}
+	return risen
+}
+
+// repeatDue reports whether a condition that has stayed up is to be raised
+// again at now: watchRepeatAfter has passed since its last ALERT (AlertTS of
+// rec, or FirstTS in a record an earlier ralph wrote) and since the inbox item
+// of that ALERT was resolved, if it became one. pending is that ALERT while it
+// waits for the leader, and itemOf finds its item in the inbox: while either
+// is open, it stands for the condition and nothing is due. An inbox that
+// cannot be read counts as one without the item, toward an ALERT (D4 of the
+// plan).
+//
+// The caller drops rec when it raises the condition again, so the wait counts
+// from now even if the firing ends as a recurrence: otherwise the next cycle
+// would find it due again.
+func (w *watchRun) repeatDue(rec *watchConditionRecord, pending *watchPendingAlert, itemOf func([]InboxItem) (InboxItem, bool), now time.Time) bool {
+	if rec == nil || !rec.Active || pending != nil || !repeatWaitOver(cmp.Or(rec.AlertTS, rec.FirstTS), now) {
+		return false
+	}
+	item, ok := w.alertItem(itemOf)
+	return !ok || (item.State == InboxStateResolved && repeatWaitOver(item.ResolvedAt, now))
+}
+
+// stallRepeatDue is repeatDue for the stall of seatID of orgID. A stall's
+// ALERT and its item go by the key, as in recordRecurrence.
+func (w *watchRun) stallRepeatDue(status *watchStatusFile, orgID, seatID string, now time.Time) bool {
+	key := conditionKey(orgID, seatID, condStall)
+	_, pending := pendingAlertForKey(status, key)
+	return w.repeatDue(status.Conditions[key], pending, func(items []InboxItem) (InboxItem, bool) {
+		return lastAlertItemForKey(items, orgID, key)
+	}, now)
+}
+
+// alertItem returns the item find picks from the inbox, and whether there is
+// one. ok is false too when there is no inbox store or it cannot be read.
+func (w *watchRun) alertItem(find func([]InboxItem) (InboxItem, bool)) (item InboxItem, ok bool) {
+	if w.org.Inbox == nil {
+		return InboxItem{}, false
+	}
+	inbox, err := w.org.Inbox.Read()
+	if err != nil {
+		return InboxItem{}, false
+	}
+	return find(inbox.Items)
+}
+
+// lastAlertItemForKey returns the ALERT item of orgID for key that is not
+// resolved (openAlertItemForKey), or else the latest resolved one, and whether
+// there is either.
+func lastAlertItemForKey(items []InboxItem, orgID, key string) (InboxItem, bool) {
+	if item, ok := openAlertItemForKey(items, orgID, key); ok {
+		return item, true
+	}
+	for _, item := range slices.Backward(items) {
+		if item.Type == protocol.TypeAlert && item.OrgID == orgID && alertIDKey(item.AlertID) == key {
+			return item, true
+		}
+	}
+	return InboxItem{}, false
 }
 
 // escalateAsRecurrence is escalateToInbox for an alert whose (org, seat,

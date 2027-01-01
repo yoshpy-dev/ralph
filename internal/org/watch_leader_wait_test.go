@@ -91,6 +91,7 @@ func (f *leaderWaitFixture) stalls(t *testing.T, last int, reply string, steps m
 const (
 	leaderIdleScreen    = "claude-idle-after-reply.txt"
 	leaderWorkingScreen = "claude-working-tool.txt"
+	leaderErrorScreen   = "claude-enotfound.txt"
 	codexWorkingScreen  = "codex-working-tool.txt"
 )
 
@@ -433,11 +434,12 @@ func TestLastSeatLineTS(t *testing.T) {
 	}
 	alerts := func(n int) []line { return slices.Repeat([]line{{20, watchdogIdentity, LeaderIdentity}}, n) }
 	for _, tc := range []struct {
-		name   string
-		lines  []line
-		err    error
-		want   int // minute, -1 for none
-		limits []int
+		name    string
+		lines   []line
+		err     error
+		want    int // minute, -1 for none
+		unknown bool
+		limits  []int
 	}{
 		{name: "no history", want: -1, limits: []int{50}},
 		{name: "the last of two seats", lines: []line{{3, "implementer", LeaderIdentity}, {7, "reviewer", LeaderIdentity}, {5, "implementer", LeaderIdentity}}, want: 7, limits: []int{50}},
@@ -445,8 +447,8 @@ func TestLastSeatLineTS(t *testing.T) {
 		{name: "the leader's own lines and the watch's do not count", lines: append([]line{{3, "implementer", LeaderIdentity}, {9, LeaderIdentity, watchdogIdentity}, {9, LeaderIdentity, LeaderIdentity}, {9, LeaderIdentity, "implementer"}}, alerts(1)...), want: 3, limits: []int{50}},
 		{name: "only the watch's", lines: alerts(49), want: -1, limits: []int{50}},
 		{name: "behind 50 of the watch's", lines: append(alerts(50), line{3, "implementer", LeaderIdentity}), want: 3, limits: []int{50, 200}},
-		{name: "behind 1000 of the watch's", lines: append(alerts(1000), line{3, "implementer", LeaderIdentity}), want: -1, limits: []int{50, 200, 1000}},
-		{name: "the history cannot be read", lines: []line{{3, "implementer", LeaderIdentity}}, err: errors.New("no answer"), want: -1, limits: []int{50}},
+		{name: "behind 1000 of the watch's", lines: append(alerts(1000), line{3, "implementer", LeaderIdentity}), want: -1, unknown: true, limits: []int{50, 200, 1000}},
+		{name: "the history cannot be read", lines: []line{{3, "implementer", LeaderIdentity}}, err: errors.New("no answer"), want: -1, unknown: true, limits: []int{50}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newUsageLimitFixture(t)
@@ -459,8 +461,8 @@ func TestLastSeatLineTS(t *testing.T) {
 			if tc.want >= 0 {
 				want = t0.Add(time.Duration(tc.want) * time.Minute).UTC().Format(time.RFC3339)
 			}
-			if got := f.run.lastSeatLineTS("org-a"); got != want {
-				t.Errorf("lastSeatLineTS = %q; want %q", got, want)
+			if got, ok := f.run.lastSeatLineTS(&watchOrgCycle{}, "org-a"); got != want || ok == tc.unknown {
+				t.Errorf("lastSeatLineTS = %q, %t; want %q, %t", got, ok, want, !tc.unknown)
 			}
 			var limits []int
 			for _, r := range hist.reads {

@@ -35,15 +35,18 @@ type resultMissingRead struct {
 // "No message history." for none, and the output trimmed as the driver trims
 // it. A read with no agent (the deadman's) is fakeWatchAgmsg's. err, when
 // set, fails every read with an agent; raw, when set, is the output of every
-// such read.
+// such read. The reads of the watchdog's history, which the deadman makes in
+// each cycle with a pending ALERT, are in watchdogReads (their limits), not in
+// reads.
 type resultMissingAgmsg struct {
 	*fakeWatchAgmsg
 
-	histMu  sync.Mutex
-	records []agmsgHistoryRecord
-	raw     *string
-	err     error
-	reads   []resultMissingRead
+	histMu        sync.Mutex
+	records       []agmsgHistoryRecord
+	raw           *string
+	err           error
+	reads         []resultMissingRead
+	watchdogReads []int
 }
 
 func (f *resultMissingAgmsg) History(ctx context.Context, team, agentID string, limit int) (string, error) {
@@ -52,7 +55,11 @@ func (f *resultMissingAgmsg) History(ctx context.Context, team, agentID string, 
 	}
 	f.histMu.Lock()
 	defer f.histMu.Unlock()
-	f.reads = append(f.reads, resultMissingRead{agent: agentID, limit: limit})
+	if agentID == watchdogIdentity {
+		f.watchdogReads = append(f.watchdogReads, limit)
+	} else {
+		f.reads = append(f.reads, resultMissingRead{agent: agentID, limit: limit})
+	}
 	if f.err != nil {
 		return "", f.err
 	}

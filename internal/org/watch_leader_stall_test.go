@@ -64,15 +64,17 @@ func (f *usageLimitFixture) leaderStalls(t *testing.T) []protocol.Message {
 }
 
 // leaderStallsAt runs one cycle a minute, from minute 0 (the clock's time) to
-// last, with the leader's reply of each minute, and returns "<minute> <CAUSE>"
-// for each stall ALERT about the leader.
+// last, with the leader's reply of each minute, asked for at that minute, and
+// returns "<minute> <CAUSE>" for each stall ALERT about the leader.
 func (f *usageLimitFixture) leaderStallsAt(t *testing.T, last int, reply func(m int) string) []string {
 	t.Helper()
 	t0 := f.clk.Now()
 	var out []string
 	for m := 0; m <= last; m++ {
+		at := t0.Add(time.Duration(m) * time.Minute)
+		f.clk.Advance(at.Sub(f.clk.Now()))
 		f.reply(LeaderIdentity, reply(m))
-		f.cycleAt(t, t0.Add(time.Duration(m)*time.Minute))
+		f.cycleAt(t, at)
 		for _, a := range f.leaderStalls(t)[len(out):] {
 			out = append(out, fmt.Sprintf("%d %s", m, a.Fields["CAUSE"]))
 		}

@@ -6,7 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
+
+	"github.com/yoshpy-dev/ralph/internal/org/protocol"
 )
 
 // The leader's stall in the cross-org watch (plan 2027-01-01-watch-stall;
@@ -29,6 +32,10 @@ import (
 //  4. Anything else (leaderStallIdle): raised once nothing has moved for
 //     [org.watchdog].stall_minutes, unless the leader waits for a seat that
 //     works, for the result of a TASK, or for an inbox item it raised.
+//
+// Once its inbox item is resolved, the same state is not raised again for 30
+// minutes (watchRepeatAfter), and is raised again then even if the stall
+// never cleared (leaderStallRises).
 
 // The causes of the leader's stall: the CAUSE header of its ALERT and of the
 // inbox item of that ALERT (watchPendingAlert.Cause).
@@ -51,16 +58,123 @@ type leaderStallFinding struct {
 // evaluateLeaderStall raises, keeps, or clears the stall of s, the leader of
 // orgID, from out, its `herdr agent get` reply of this cycle. evaluateSeat
 // calls it in place of evaluateSeatStall, before it puts out into snap. A new
-// ALERT's pending alert keeps the cause, for the body of its inbox item.
+// ALERT's pending alert keeps the cause, for the body of its inbox item, and
+// the condition's record keeps it while the stall is up (leaderStallRises).
 func (w *watchRun) evaluateLeaderStall(status *watchStatusFile, orgID string, s SeatStatus, snap *watchSeatSnapshot, out string, now time.Time, events []ManifestEvent, cycle *watchOrgCycle) {
 	updateLeaderClocks(snap, out, now)
 	found := w.leaderStall(orgID, s, snap, out, now, events, cycle)
+	if found.cause == "" {
+		w.raiseOrClear(status, orgID, s.SeatID, condStall, false, now, "", true, "")
+		return
+	}
+	note, rises := w.leaderStallRises(status, orgID, snap, found.cause, now, events, cycle)
+	if !rises {
+		return
+	}
 	message := fmt.Sprintf("TYPE: ALERT\nORG_ID: %s\nSEAT: %s\nCONDITION: %s\nCAUSE: %s\n\n%s%s",
 		orgID, s.SeatID, condStall, found.cause, leaderStallText(found.cause, found.minutes), usageLimitUnreadNote(found.unread))
-	pending := w.raiseOrClear(status, orgID, s.SeatID, condStall, found.cause != "", now, message, true, "")
+	pending := w.raiseOrClear(status, orgID, s.SeatID, condStall, true, now, message, true, note)
+	status.Conditions[conditionKey(orgID, s.SeatID, condStall)].Cause = found.cause
 	if pending != nil {
 		pending.Cause, pending.CauseMinutes = found.cause, found.minutes
 	}
+}
+
+// leaderStallCauseNote is the start of the note of a recurred event that says
+// the leader's stall fired again for another cause than the item last named;
+// the cause follows it.
+const leaderStallCauseNote = "CAUSE: "
+
+// leaderStallRises decides whether the leader's stall, found in this cycle
+// with cause, goes to raiseOrClear as a rising edge, and with which note for a
+// recurrence (plan 2027-01-01-watch-stall, Scope 4). When it does not, the
+// condition's record is left as this cycle found it: up, with cause.
+//
+//   - A stall that was up with the same cause rises again only when it is due
+//     again (stallRepeatDue), whatever came after the resolve of its item: a
+//     DECISION does not end a long turn at once. A record of an earlier ralph
+//     has no cause, and counts as the same.
+//   - A stall that was not up, or was up with another cause, is a rise, with
+//     two exceptions. While the last ALERT item of the stall is resolved and
+//     the leader is in the state it was closed in (leaderStallAsClosed), it
+//     stays silent. While that item is not resolved, a stall that only changed
+//     its cause to one the item names already (leaderStallCauses) adds
+//     nothing, so a cause that goes back and forth is recorded once.
+//   - The note names cause when the item that takes the recurrence last named
+//     another one.
+func (w *watchRun) leaderStallRises(status *watchStatusFile, orgID string, snap *watchSeatSnapshot, cause string, now time.Time, events []ManifestEvent, cycle *watchOrgCycle) (note string, rises bool) {
+	key := conditionKey(orgID, LeaderIdentity, condStall)
+	rec := status.Conditions[key]
+	up := rec != nil && rec.Active
+	if up && (rec.Cause == "" || rec.Cause == cause) {
+		rec.Cause = cause
+		if !w.stallRepeatDue(status, orgID, LeaderIdentity, now) {
+			return "", false
+		}
+		delete(status.Conditions, key)
+		return "", true
+	}
+	item, ok := w.alertItem(func(items []InboxItem) (InboxItem, bool) { return lastAlertItemForKey(items, orgID, key) })
+	if ok {
+		causes := leaderStallCauses(item)
+		switch {
+		case item.State == InboxStateResolved:
+			if w.leaderStallAsClosed(orgID, item, snap, cause, now, events, cycle) {
+				status.Conditions[key] = &watchConditionRecord{Active: true, FirstTS: now.UTC().Format(time.RFC3339), AlertTS: item.EscalatedAt, Cause: cause}
+				return "", false
+			}
+		case up && slices.Contains(causes, cause):
+			rec.Cause = cause
+			return "", false
+		case causes[len(causes)-1] != cause:
+			note = leaderStallCauseNote + cause
+		}
+	}
+	if up {
+		rec.Active = false
+	}
+	return note, true
+}
+
+// leaderStallAsClosed reports whether the leader, stalled with cause, is at
+// now still in the state item, the last ALERT item of its stall, was resolved
+// in less than watchRepeatAfter ago: the cause is the one item last named, and
+// after the resolve, to the second, the ledger has no event of the leader and
+// no message sent in the org, no seat sent the leader a line, and, for a
+// leader stopped on an error, its agent get has not changed, as it does when
+// the leader goes on and stops again. An item of an earlier ralph names no
+// cause, and a history that cannot be read tells nothing: neither is the same
+// state (D4 of the plan).
+func (w *watchRun) leaderStallAsClosed(orgID string, item InboxItem, snap *watchSeatSnapshot, cause string, now time.Time, events []ManifestEvent, cycle *watchOrgCycle) bool {
+	causes := leaderStallCauses(item)
+	if repeatWaitOver(item.ResolvedAt, now) || causes[len(causes)-1] != cause {
+		return false
+	}
+	if cause == leaderStallStoppedOnError && snap.MovedAt > item.ResolvedAt {
+		return false
+	}
+	if slices.ContainsFunc(events, func(ev ManifestEvent) bool {
+		return ev.OrgID == orgID && !ev.DryRun && ev.TS > item.ResolvedAt && (ev.SeatID == LeaderIdentity || ev.Event == EventSent)
+	}) {
+		return false
+	}
+	line, ok := w.lastSeatLineTS(cycle, orgID)
+	return ok && line <= item.ResolvedAt
+}
+
+// leaderStallCauses returns the causes that item, an ALERT item of the
+// leader's stall, names, in order: the CAUSE header of its body, which is ""
+// in an item of an earlier ralph, and those in the notes of its recurred
+// events (leaderStallCauseNote).
+func leaderStallCauses(item InboxItem) []string {
+	body, _ := protocol.Parse(item.Body) // a body it cannot read has no fields
+	causes := []string{body.Fields["CAUSE"]}
+	for _, ev := range item.Events {
+		if cause, ok := strings.CutPrefix(ev.Note, leaderStallCauseNote); ok && ev.Event == InboxEventRecurred {
+			causes = append(causes, cause)
+		}
+	}
+	return causes
 }
 
 // updateLeaderClocks keeps the two times of the leader in snap, which still
@@ -164,7 +278,8 @@ func (w *watchRun) leaderStall(orgID string, s SeatStatus, snap *watchSeatSnapsh
 		// them.
 		since = max(lastEvent, snap.MovedAt)
 		if isStallByTime(since, now, w.cfg.Watchdog.StallMinutes) && !w.leaderIsWaiting(cycle, orgID, events) {
-			since = max(since, w.lastSeatLineTS(orgID))
+			line, _ := w.lastSeatLineTS(cycle, orgID)
+			since = max(since, line)
 			stalled = isStallByTime(since, now, w.cfg.Watchdog.StallMinutes)
 		}
 	}
@@ -205,27 +320,39 @@ func (w *watchRun) leaderAwaitsResult(cycle *watchOrgCycle, orgID string, events
 
 // lastSeatLineTS returns the time of the last line a seat sent the leader of
 // orgID over agmsg, in RFC3339 as the ledger has its times, or "" when there
-// is none or the history cannot be read. It reads the leader's own history,
-// where every line the leader did not send was sent to it, so one read covers
-// every seat, one that has ended since included. The ALERTs of the watch are
-// in it too and do not count; when a read holds no line of a seat, the next
-// limit of resultMissingHistoryLimits is tried.
-func (w *watchRun) lastSeatLineTS(orgID string) string {
+// is none. ok is false, with "", when the history cannot tell: it cannot be
+// read, or its latest lines hold none of a seat with the last limit either. It
+// reads the leader's own history, where every line the leader did not send was
+// sent to it, so one read covers every seat, one that has ended since
+// included. The ALERTs of the watch are in it too and do not count; when a
+// read holds no line of a seat, the next limit of resultMissingHistoryLimits
+// is tried. The answer is kept in cycle, for a leader whose idle stall and
+// closed item both ask for it.
+func (w *watchRun) lastSeatLineTS(cycle *watchOrgCycle, orgID string) (ts string, ok bool) {
+	if cycle.lastSeatLine == nil {
+		ts, ok = w.readLastSeatLineTS(orgID)
+		cycle.lastSeatLine = &watchLastSeatLine{ts: ts, ok: ok}
+	}
+	return cycle.lastSeatLine.ts, cycle.lastSeatLine.ok
+}
+
+// readLastSeatLineTS is lastSeatLineTS without the cycle's answer.
+func (w *watchRun) readLastSeatLineTS(orgID string) (ts string, ok bool) {
 	for _, limit := range resultMissingHistoryLimits {
-		records, ok := w.agmsgHistory(orgID, LeaderIdentity, limit)
-		if !ok {
-			return ""
+		records, read := w.agmsgHistory(orgID, LeaderIdentity, limit)
+		if !read {
+			return "", false
 		}
 		for _, r := range slices.Backward(records) {
 			if r.From != LeaderIdentity && r.From != watchdogIdentity {
-				return r.At.Format(time.RFC3339)
+				return r.At.Format(time.RFC3339), true
 			}
 		}
 		if len(records) < limit {
-			return ""
+			return "", true
 		}
 	}
-	return ""
+	return "", false
 }
 
 // leaderStallCause is the cause a stall of a leader with driver would have,
