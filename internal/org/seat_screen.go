@@ -14,6 +14,11 @@ type seatScreen struct {
 	resume ResumeScreen
 }
 
+// resumeReasonEnterMaySubmit follows resumeReasonInputHasText on a screen that
+// waits for Enter when the text is claude's own, so that nobody looks for a
+// draft.
+const resumeReasonEnterMaySubmit = "and it is a suggestion of Claude Code's, which the Enter this screen waits for may submit"
+
 // readSeatScreen reads the pane paneID, whose CLI is driver, and judges it
 // with ClassifyResumeScreen. Claude Code shows a hint in the empty input box
 // of a seat that stopped on an API error, and a read as text cannot tell it
@@ -41,9 +46,12 @@ func (o *Org) readSeatScreen(ctx context.Context, driver, paneID string) (seatSc
 		s.resume.Reason += ", " + reason
 		return s, nil
 	}
-	if judged := ClassifyResumeScreen(driver, without); judged.Kind != ResumeScreenEnterOnly {
-		s.text, s.resume = without, judged
+	judged := ClassifyResumeScreen(driver, without)
+	if judged.Kind == ResumeScreenEnterOnly {
+		s.resume.Reason += ", " + resumeReasonEnterMaySubmit
+		return s, nil
 	}
+	s.text, s.resume = without, judged
 	return s, nil
 }
 

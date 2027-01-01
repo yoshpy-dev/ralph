@@ -243,7 +243,8 @@ func TestOrgResume_PressEnter_SuggestionInTheInputBox(t *testing.T) {
 	}
 	o, h := styledResumeOrg(t, sendStateIdle, styledOf(strings.Replace(screen, "\n❯\n", "\n❯\u00a0"+claudeHintFocused+"\n", 1)))
 	before := len(mustReadEvents(t, o))
-	mustSkipResume(t, o, h.fakeResumeHerdr, o.Resume(ResumeParams{}), before, "unknown screen: "+resumeReasonInputHasText)
+	mustSkipResume(t, o, h.fakeResumeHerdr, o.Resume(ResumeParams{}), before,
+		"unknown screen: input box has text, and it is a suggestion of Claude Code's, which the Enter this screen waits for may submit")
 }
 
 // TestReadSeatScreen: the screen as it was read, the text it was judged by,

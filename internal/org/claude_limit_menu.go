@@ -41,7 +41,9 @@ const (
 //   - the last block is claudeLimitMenuHint;
 //   - above it is a rule of ▔, and the first block under that rule is
 //     claudeLimitMenuQuestion;
-//   - one of the choices between the two starts with claudeLimitMenuChoice;
+//   - every block between the two starts with a numbered choice, so that a
+//     dialog open below a reply that quotes the menu is not taken for it;
+//   - one of these choices starts with claudeLimitMenuChoice;
 //   - what is above the rule reads as stopped on a usage limit, by the rules
 //     for a screen with an empty input box there (classifyResumeTurn).
 func claudeLimitMenu(screen string) (line string, ok bool) {
@@ -65,17 +67,19 @@ func claudeLimitMenu(screen string) (line string, ok bool) {
 	return turn.Line, true
 }
 
-// claudeLimitMenuOffersWait reports whether one of the numbered choices in
-// blocks starts with claudeLimitMenuChoice. A line with no number goes on
-// with the choice above it.
+// claudeLimitMenuOffersWait reports whether every block of blocks starts with
+// a numbered choice and one of the choices starts with claudeLimitMenuChoice.
+// A later line of a block with no number goes on with the choice above it.
 func claudeLimitMenuOffersWait(blocks []resumeBlock) bool {
 	var choices []string
 	for _, b := range blocks {
-		for _, l := range b.lines {
+		for i, l := range b.lines {
 			l = strings.TrimSpace(strings.TrimPrefix(l, resumeMarker("claude")))
 			if number := resumeNumberedOption.FindString(l); number != "" {
 				choices = append(choices, strings.TrimSpace(l[len(number):]))
-			} else if len(choices) > 0 {
+			} else if i == 0 {
+				return false
+			} else {
 				choices[len(choices)-1] += " " + l
 			}
 		}

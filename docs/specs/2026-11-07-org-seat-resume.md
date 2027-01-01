@@ -67,7 +67,7 @@ You've hit your session limit · resets 3:45pm
      改訂(2027-01-01、fix/resume-new-screen、issue #389): Claude Code 2.1.357 以降の画面を読むようにした。画面の形は `docs/evidence/claude-error-screens-probe-2027-01-01.md`、実機の確かめは `docs/evidence/claude-error-screens-live-2027-01-01.md` にある。どれも claude の座席と director だけの規則で、codex の判定と、前の版の画面の判定は変えていない。
      - エラーの行の頭が `⏺` から `∷` に変わった(`∷ API Error: …`)。`∷` を、止まった文の印と項目の印に足した。数えるのは画面の 1 桁目にあるときだけである。返事の 2 段落目以降は 2 桁字下げして描かれるので、返事が `∷ API Error: …` を引用した段落は止まったと読まない。
      - API エラーで止まると、空の入力欄に案内(`Send a message to try again`)が薄い字で出る。入力欄に文があるときは、pane を `herdr pane read --format ansi` で読み直し、案内か入力の候補と分かれば入力欄を空とみなして判定し直す。条件は、すべての字が薄いことである。カーソルが重なった先頭の 1 字だけは、反転していれば薄くなくてよいが、そのうしろに薄い字が 1 つ以上要る。それ以外の文は人の下書きかもしれないので、今までどおり打たない。`unknown screen: input box has text` のあとに、そう判断した訳が付く。薄くない字がある、貼り付けの印がある、2 回の読みのあいだに画面が変わった、色を読めない、のどれかである。
-     - Enter だけを求める画面では、案内か候補が入力欄にあるときは Enter も押さない。Enter が候補を送るおそれがあるためで、結果は `skipped` になる。
+     - Enter だけを求める画面では、案内か候補が入力欄にあるときは Enter も押さない。Enter が候補を送るおそれがあるためで、結果は `skipped` になる。理由のうしろには、下書きの訳の代わりに、入力欄の文が Claude Code のもので、Enter がそれを送るおそれがあることが付く。
      - 解除が 24 時間より先の利用上限で手番が終わると、入力欄の代わりに選択画面が開き、herdr は `blocked` と報告する。この画面だけは、resume が Esc を 1 回押して閉じ、続行の文を打つ(FR-5b)。手順 3 の「`blocked` は飛ばす」は、この画面を除いて読む。`blocked` の claude の座席では pane を読み、この選択画面でなければ、今までどおり `skipped` にする。
 - [x] FR-3: 画面の文の一覧を 1 つのファイルにまとめ、driver(claude、codex)ごとに 3 種類に分ける。CLI の版で文が変わったら、このファイルだけを直す。各項目には出どころを添える。実機の画面で確かめたものは CLI の版、公式のドキュメントにあるものは「ドキュメントから」、CLI のバイナリの文字列にしかないもの(codex の上限の文)は「バイナリの文字列から」と書く。
   - 止まった(続行の文を打つ): claude の `API Error:` で始まる行(通信断、`Repeated 529 Overloaded`、`No response from API` など)、`Connection lost before a response was produced`、`You've hit your session limit`・`weekly limit`・`5-hour limit`・`Opus limit`・`Sonnet limit`。codex の `You've hit your usage limit`、`Usage limit reached`。
@@ -85,7 +85,7 @@ You've hit your session limit · resets 3:45pm
 
   改訂(2026-11-07、cross-review cycle 2): `Send` は計画の承認の確かめを、ロックの中の待ち直しのあと、打つ直前にも行う。herdr の director に設定された `wake_cmd` も同じロックの中で走らせる。止まった文は、まとまりがエラーの印(claude `⏺`・`⎿`、codex `■`・`⚠`)、空白、止まった文の順で始まるときだけ一致とし、印のないまとまりは一致させない。codex の上限の文の印は実機で見ていないので、違えば判定できない(打たない)側になる。
 - [x] FR-5b: 利用上限の選択画面を閉じてから打つ(2027-01-01、fix/resume-new-screen、issue #389 で追加)。Claude Code 2.1.357 以降が、解除が 24 時間より先の上限のあとに開く画面である。コードは `internal/org/claude_limit_menu.go` にある。
-  - 次のすべてを満たす claude の画面だけを、この選択画面と読む。最後のまとまりが `enter to confirm · esc to cancel` である。その上に `▔` の罫線があり、罫線の下の最初のまとまりが `What do you want to do?` である。選択肢の 1 つが `Stop and wait for limit to reset` で始まる(選択肢の数と並びは見ない)。罫線の上が、利用上限で止まった画面と読める。
+  - 次のすべてを満たす claude の画面だけを、この選択画面と読む。最後のまとまりが `enter to confirm · esc to cancel` である。その上に `▔` の罫線があり、罫線の下の最初のまとまりが `What do you want to do?` である。質問と操作の案内のあいだのまとまりが、どれも番号の付いた選択肢で始まる(返事がこの画面を引用し、その下に別の確認が開いている画面を、取り違えないため)。選択肢の 1 つが `Stop and wait for limit to reset` で始まる(選択肢の数と並びは見ない)。罫線の上が、利用上限で止まった画面と読める。
   - Claude Code 自身の状態が `waiting` のときは、理由が `dialog open` の場合だけ進む。`busy` のときは、ほかの画面と同じく、3 秒あけた 2 回とロックの下の 1 回で画面が同じなら進む。
   - ロックを取り、同じ上限の行の選択画面のままなら、Esc を 1 回押す。ロックを持ったまま、次のすべてがそろうのを最大 5 秒待ち、そろえば続行の文を打つ。herdr が `idle` か `done` と報告する。画面が同じ上限の行で止まっていて、入力欄が空である。Claude Code 自身の状態が、Esc のあとの読みで `idle` である。`busy` なら、Esc のあとに 3 秒あけた 2 回の画面が同じである。初めから状態を読めなかった座席では、最後の条件を見ない。
   - 5 秒でそろわなければ、文も Enter も打たず、`failed`(終了コード 1)にする。エラーの文が、Esc を 1 回押したこと、何がそろわなかったか、pane を読むコマンドを言う。Esc は 2 回押さない。閉じた画面に届いた Esc は、入力欄に働くためである。上限の行で止まったまま残った座席は、もう一度の resume で続けられる。`failed` の座席は manifest には記録しない。

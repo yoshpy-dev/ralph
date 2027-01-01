@@ -51,7 +51,7 @@ const usageLimitLineMaxRunes = 300
 // UsageLimitScreen reports whether screen, the text of a pane of a seat
 // whose driver is driver ("claude" or "codex"; any other value is false),
 // shows the seat stopped on a usage limit, in one of five ways, tried in
-// this order:
+// this order but for the fourth, which comes before the third:
 //
 //   - ClassifyResumeScreen reads it as stopped, and the stopped sentence
 //     that decided it is one the driver's table marks as a usage limit

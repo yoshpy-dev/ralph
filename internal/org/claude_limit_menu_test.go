@@ -115,6 +115,13 @@ func TestClaudeLimitMenu_Shapes(t *testing.T) {
 		{"the words later in a choice", edit("1. Stop and wait", "1. Yes. Stop and wait"), ""},
 		{"the words with no number", edit("❯ 1. Stop and wait", "Stop and wait"), ""},
 		{"no choices", limitMenuScreen(limit, ""), ""},
+		{"a blank line between the choices", edit("\n    2. Upgrade", "\n\n    2. Upgrade"), line},
+		{"text between the question and the choices", edit("  ❯ 1. Stop", "  Your limit resets in 5 days.\n\n  ❯ 1. Stop"), ""},
+		{"text below the choices", edit("2. Upgrade your plan", "2. Upgrade your plan\n\n  Learn more in the docs."), ""},
+		// A reply quotes the menu, and another dialog with no rule of its own
+		// is open below it: an Esc would answer that one.
+		{"another dialog below a quoted menu", limitMenuScreen(limit, choices+"\n\n  enter to confirm · esc to cancel\n\n  Switch model?\n\n  ❯ 1. Yes\n    2. No"), ""},
+		{"another dialog below a quoted question and its choices", limitMenuScreen(limit, choices+"\n\n  Switch model?\n  ❯ 1. Yes\n    2. No"), ""},
 
 		{"above it an API error", limitMenuScreen("❯ go on\n\n∷ API Error: Connection refused", choices), ""},
 		{"above it a reply", limitMenuScreen(limit+"\n\n❯ go on\n\n⏺ Done.", choices), ""},

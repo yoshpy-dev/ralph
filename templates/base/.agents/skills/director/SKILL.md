@@ -1884,8 +1884,9 @@ codex の座席は通信が戻るのを自分で待つ(`/org` skill の「前提
      `[org].api_wait_minutes` まで待ち、codex の座席は通信が戻るのを自分で
      待つ。
    - `skipped`: 何も打たなかった。理由の欄(承認か選択の画面、一覧にない
-     画面の `unknown screen: ...`、入力欄に下書きがあるときの
-     `unknown screen: input box has text, ...`、Claude Code 自身の状態で打たなかった
+     画面の `unknown screen: ...`、入力欄に文があるときの
+     `unknown screen: input box has text, ...`(下書きか、Enter を待つ画面に
+     出た候補かは、うしろに続く訳で分かる)、Claude Code 自身の状態で打たなかった
      `claude agents --json: ...`、ほかの send か resume が pane を使って
      いた、など)を人に伝え、その座席の画面を読む
      `ralph org read --org-id <org> --seat <座席>` を添える。その座席には自分で
