@@ -15,11 +15,12 @@ import (
 // The usage_limited condition of the cross-org watch (plan
 // 2026-11-13-watch-usage-limited). A seat that hits its account's usage
 // limit ends its turn, and the watch's stall check holds for it: herdr's
-// agent get and the manifest stop changing. Before it raises that stall,
-// evaluateSeat (watch.go) reads the seat's screen (readUsageLimitScreen); a
-// seat stopped on a usage limit (UsageLimitScreen) gets no stall and is
-// collected for its org, and the stall ALERT of a seat whose screen could
-// not be read says why (usageLimitUnreadNote). After the
+// agent get and the manifest stop changing. Before it raises that stall, the
+// watch reads the seat's screen (readUsageLimitScreen, and readLeaderScreen,
+// watch_leader_stall.go, for the leader); a seat stopped on a usage limit
+// (UsageLimitScreen) gets no stall and is collected for its org, and the
+// stall ALERT of a seat whose screen could not be read says why
+// (usageLimitUnreadNote). After the
 // org's last seat, raiseUsageLimited raises one condition of the org,
 // usage_limited, keyed (org, leader, usage_limited) (D1 and D2). Its ALERT
 // is about the leader, so the deadman sweep escalates it to the inbox in
@@ -95,11 +96,12 @@ func isUsageLimitedAlert(alertID string) bool {
 	return alertIDConditionType(alertID) == condUsageLimited
 }
 
-// readUsageLimitScreen reads the screen of s, a seat whose stall holds this
-// cycle before the leader's exemption (evaluateSeat), and returns s's entry
-// of the org's usage_limited and true when the screen shows s stopped on a
-// usage limit (UsageLimitScreen with s's driver); evaluateSeat adds the
-// entry to the cycle's usageLimited. It reads resumeReadLines lines of the
+// readUsageLimitScreen reads the screen of s, a seat other than the leader
+// whose stall holds this cycle (evaluateSeatStall), and returns s's entry of
+// the org's usage_limited and true when the screen shows s stopped on a usage
+// limit (usageLimitedSeat); evaluateSeatStall adds the entry to the cycle's
+// usageLimited. The leader's screen is read by readLeaderScreen
+// (watch_leader_stall.go) instead. It reads resumeReadLines lines of the
 // pane the manifest records for s, once, under the deadline of each driver
 // call of the pulse (callWithTimeout; D4 and AC7), and changes nothing.
 //
@@ -107,7 +109,7 @@ func isUsageLimitedAlert(alertID string) bool {
 // UsageLimitScreen does not know) returns false and no error, and so does
 // an Org with no herdr, which reads nothing. A screen that could not be read
 // returns false and why: no pane is recorded for s, or the read failed or
-// was cut off by the deadline, which evaluateSeat puts in the seat's stall
+// was cut off by the deadline, which evaluateSeatStall puts in the seat's stall
 // ALERT (usageLimitUnreadNote). Either way the seat's stall is decided as
 // before (AC6).
 func (w *watchRun) readUsageLimitScreen(s SeatStatus) (watchUsageLimitedSeat, bool, error) {
@@ -125,16 +127,25 @@ func (w *watchRun) readUsageLimitScreen(s SeatStatus) (watchUsageLimitedSeat, bo
 	}); err != nil {
 		return watchUsageLimitedSeat{}, false, fmt.Errorf("herdr pane read %s failed: %w", s.PaneID, err)
 	}
-	line, limited := UsageLimitScreen(s.Driver, screen)
-	if !limited {
-		return watchUsageLimitedSeat{}, false, nil
-	}
-	return watchUsageLimitedSeat{Seat: s.SeatID, Driver: s.Driver, Line: line}, true, nil
+	seat, limited := usageLimitedSeat(s, screen)
+	return seat, limited, nil
 }
 
-// usageLimitUnreadNote is what evaluateSeat adds to the message of a seat's
-// stall ALERT when readUsageLimitScreen could not read the seat's screen
-// (err), so that whoever reads the ALERT can tell that the watch could not
+// usageLimitedSeat returns s's entry of the org's usage_limited and true when
+// screen, the text of its pane, shows s stopped on a usage limit
+// (UsageLimitScreen with s's driver).
+func usageLimitedSeat(s SeatStatus, screen string) (watchUsageLimitedSeat, bool) {
+	line, limited := UsageLimitScreen(s.Driver, screen)
+	if !limited {
+		return watchUsageLimitedSeat{}, false
+	}
+	return watchUsageLimitedSeat{Seat: s.SeatID, Driver: s.Driver, Line: line}, true
+}
+
+// usageLimitUnreadNote is what evaluateSeatStall and evaluateLeaderStall add
+// to the message of a seat's stall ALERT when readUsageLimitScreen or
+// readLeaderScreen could not read the seat's screen (err), so that whoever
+// reads the ALERT can tell that the watch could not
 // see whether the seat stopped on a usage limit: a line break, then
 // "screen not read for the usage-limit check: " and err as one line with no
 // control character (usageLimitLine), cut to usageLimitUnreadMaxRunes runes.

@@ -266,6 +266,12 @@ type watchConditionRecord struct {
 // TestWatch_Recurrence_APendingAlertTheInboxDoesNotHoldIsKept (watch_test.go)
 // compares a pending alert with a copy of it (`*p != want`), which does not
 // compile for a struct with a slice field.
+//
+// Cause and CauseMinutes are, for an alert of the leader's stall, its cause
+// and the minutes its text names (leaderStallFinding, watch_leader_stall.go),
+// from which watchEscalationBody builds the item's body. Both are zero for
+// every other alert and omitted while zero, so a status file written before
+// them loads with none.
 type watchPendingAlert struct {
 	AlertID            string                  `json:"alert_id"`
 	TS                 string                  `json:"ts"`
@@ -275,6 +281,8 @@ type watchPendingAlert struct {
 	HistoryLeaderLines int                     `json:"history_lead_lines"` // tag predates the leader rename so older state decodes; renaming it would lose the -1 sentinel
 	Recurrences        int                     `json:"recurrences,omitempty"`
 	UsageLimited       *watchUsageLimitedSeats `json:"usage_limited,omitempty"`
+	Cause              string                  `json:"cause,omitempty"`
+	CauseMinutes       int                     `json:"cause_minutes,omitempty"`
 }
 
 // watchSeatSnapshot holds the previous cycle's raw comparison values for a
@@ -323,6 +331,13 @@ type watchPendingAlert struct {
 // own episode only (when these two are lost, the TASK's ALERT is found again
 // by the time in its alert_id: resultMissingAlertOfTask). All are omitted
 // while empty, so a status file written before that plan loads with none.
+//
+// TurnSince and MovedAt are the leader's clocks (updateLeaderClocks,
+// watch_leader_stall.go; plan 2027-01-01-watch-stall): the first cycle of the
+// turn the leader is in, empty while it is in none, and the last cycle whose
+// herdr agent get text differed from the one before it. They are empty for
+// every other seat, and omitted while empty, so a status file written before
+// them loads with none.
 type watchSeatSnapshot struct {
 	AgentGet      string `json:"agent_get,omitempty"`
 	AgentGetSeen  bool   `json:"agent_get_seen,omitempty"`
@@ -338,6 +353,9 @@ type watchSeatSnapshot struct {
 	ResultOutOfReach   string `json:"result_out_of_reach,omitempty"`
 	ResultMissingTask  string `json:"result_missing_task,omitempty"`
 	ResultMissingAlert string `json:"result_missing_alert,omitempty"`
+	// The clocks of the leader.
+	TurnSince string `json:"turn_since,omitempty"`
+	MovedAt   string `json:"moved_at,omitempty"`
 }
 
 // watchStatusFile is the JSON shape persisted to WatchStatusFileName(org_id).
@@ -439,8 +457,8 @@ func (o *Org) nowTime() time.Time {
 // (stateEvents, seat.go) and so stays pinned at a seat's `spawned` TS for as
 // long as it remains active with no further state transition -- this
 // reflects genuine seat activity of any kind, which is what the stall
-// condition's time term needs (self-review M-6 fix; see evaluateSeat's call
-// site).
+// condition's time term needs (self-review M-6 fix; see evaluateSeatStall's
+// call site).
 func latestSeatEventTS(events []ManifestEvent, orgID, seatID string) string {
 	var latest string
 	for _, ev := range events {
@@ -1222,7 +1240,7 @@ type watchOrgCycle struct {
 	leaderItemOpen  bool
 	// usageLimited holds the seats whose screen showed them stopped on a
 	// usage limit this cycle, in the order they were evaluated
-	// (evaluateSeat adds the entry readUsageLimitScreen returns);
+	// (evaluateSeatStall and leaderStall add the entry of usageLimitedSeat);
 	// evaluateCycle raises the org's usage_limited condition from it after
 	// the last seat (plan 2026-11-13-watch-usage-limited, D1).
 	usageLimited []watchUsageLimitedSeat
@@ -1232,9 +1250,10 @@ type watchOrgCycle struct {
 // cycle, so that its stall is not raised (plan
 // 2026-11-12-watch-alert-dedupe, D3 and D4): a seat other than the leader
 // was busy this cycle, or the org has an item its leader raised that is
-// not resolved. evaluateSeat calls it only for a leader that would
+// not resolved. leaderStall calls it only for an idle leader that would
 // otherwise stall, so the inbox is read only then, and at most once in the
-// cycle.
+// cycle; a leader that stopped on an API error or is over its turn limit is
+// not waiting, whatever this says (plan 2027-01-01-watch-stall, Scope 2).
 func (w *watchRun) leaderIsWaiting(cycle *watchOrgCycle, orgID string) bool {
 	if cycle.anotherSeatWorking {
 		return true
@@ -1288,30 +1307,11 @@ func seatBusy(snap *watchSeatSnapshot, out string) bool {
 // evaluateSeat runs every per-seat pulse condition for s: (c) heartbeat
 // stall, (d) process liveness, (e) worktree scope change, and, for a seat
 // other than the leader, (f) result_missing. events is the cycle's manifest
-// snapshot (see evaluateCycle), needed by the stall condition's M-6 fix below
-// and by result_missing. cycle is the org's cycle state: a seat other than
-// the leader that is busy (seatBusy) sets its anotherSeatWorking, and the
-// leader's stall is not raised while the leader is waiting
-// (leaderIsWaiting), so evaluateCycle evaluates the leader last. A seat,
-// the leader included, whose stall holds before that exemption and whose
-// screen shows it stopped on a usage limit (readUsageLimitScreen) is added
-// to the cycle's usageLimited and gets no stall (plan
-// 2026-11-13-watch-usage-limited, D4); when its screen could not be read,
-// its stall ALERT says why (usageLimitUnreadNote). Such a seat gets no
-// result_missing either. A seat other than the leader gets no stall in a
-// cycle in which its result_missing holds or its result_missing clock still
-// runs (resultMissingClockRuns: a last TASK with no STOP after it, neither
-// known to be done nor out of the history's reach (ResultOutOfReach), the
-// seat waiting for input, and stall_minutes not yet passed since the later
-// of the TASK and the start of the wait), so the leader gets the
-// result_missing, not a stall before it; once the clock has run out and
-// result_missing does not hold (the TASK is done, the seat waits for the
-// leader, or the history cannot tell), its stall is decided as before (plan
-// 2026-11-22-org-result-missing, S2 and AC4). A TASK whose history did not
-// reach back to it with the last limit holds the stall in no later cycle
-// either, even after the seat works and waits again: its clock does not run
-// again (resultMissingNo). Like the stall, result_missing is left as it was
-// in a cycle whose herdr agent get fails.
+// snapshot (see evaluateCycle), needed by (c) and (f). cycle is the org's
+// cycle state. (c) and (f) are evaluateSeatStall's, and the leader's stall is
+// evaluateLeaderStall's (watch_leader_stall.go), which needs to know whether
+// another seat works, so evaluateCycle evaluates the leader last. All of them
+// are left as they were in a cycle whose herdr agent get fails.
 func (w *watchRun) evaluateSeat(status *watchStatusFile, orgID string, s SeatStatus, now time.Time, events []ManifestEvent, cycle *watchOrgCycle) {
 	snap := status.SeatSnapshots[s.SeatID]
 	if snap == nil {
@@ -1338,72 +1338,11 @@ func (w *watchRun) evaluateSeat(status *watchStatusFile, orgID string, s SeatSta
 	} else {
 		w.raiseOrClear(status, orgID, s.SeatID, condLiveness, false, now, "", false, "")
 
-		// (c) heartbeat stall: last manifest event time AND herdr raw probe
-		// text both unchanged since the previous cycle. lastEventTS (self-
-		// review M-6 fix) is the seat's latest event of ANY type, not s.TS --
-		// Roster's SeatStatus.TS only advances on *state* events
-		// (stateEvents, seat.go, deliberately excludes e.g. `sent`), so for a
-		// healthy active seat s.TS stays frozen at its `spawned` TS and
-		// isStallByTime(s.TS, ...) would be permanently true for any seat
-		// older than stall_minutes -- the only real discriminator left would
-		// be the single-interval herdr raw-text comparison above, contrary to
-		// [org.watchdog].stall_minutes' documented "how long ... may both
-		// stay unchanged" semantics (config.go).
-		//
-		// The leader's stall is not raised while the leader is waiting on a
-		// busy seat or on an item it raised (leaderIsWaiting; plan
-		// 2026-11-12-watch-alert-dedupe, D3 and D4): the condition clears
-		// as if the leader had moved. Other seats' stall is not exempted
-		// this way; it is held by result_missing instead, (f) below.
-		//
-		// Before that exemption, a seat whose stall holds has its screen
-		// read once; one stopped on a usage limit gets no stall and goes
-		// into the org's usage_limited instead (plan
-		// 2026-11-13-watch-usage-limited, D4 and AC11), so a leader stopped
-		// on one is reported however the exemption would read it. A screen
-		// that could not be read leaves the stall as it is, and the stall
-		// ALERT says why (usageLimitUnreadNote).
-		lastEventTS := latestSeatEventTS(events, orgID, s.SeatID)
-		stalled := snap.AgentGetSeen && snap.AgentGet == agentGetOut && isStallByTime(lastEventTS, now, w.cfg.Watchdog.StallMinutes)
-		var unread error
-		usageLimited := false
-		if stalled {
-			seat, limited, err := w.readUsageLimitScreen(s)
-			if limited {
-				cycle.usageLimited = append(cycle.usageLimited, seat)
-				stalled = false
-				usageLimited = true
-			}
-			unread = err
-		}
 		if s.SeatID == LeaderIdentity {
-			stalled = stalled && !w.leaderIsWaiting(cycle, orgID)
+			w.evaluateLeaderStall(status, orgID, s, snap, agentGetOut, now, events, cycle)
 		} else {
-			if seatBusy(snap, agentGetOut) {
-				cycle.anotherSeatWorking = true
-			}
-			// (f) result_missing: the seat sits waiting for input without
-			// the result of its last TASK (resultMissing). A seat stopped on
-			// a usage limit is reported by the org's usage_limited instead.
-			// A seat whose result_missing holds, or whose result_missing
-			// clock still runs (resultMissingClockRuns), gets no stall in
-			// this cycle, so the leader gets one ALERT for it, not a stall
-			// before the result_missing (plan 2026-11-22-org-result-missing,
-			// S2 and AC4). It is raised by raiseResultMissing, not
-			// raiseOrClear, so that a rise for a new TASK is a new ALERT.
-			updateIdleSince(snap, agentGetOut, now)
-			var found resultMissingFinding
-			if !usageLimited {
-				found = w.resultMissing(orgID, s.SeatID, snap, now, events)
-			}
-			if found.Verdict != resultMissingNo {
-				stalled = false
-			}
-			w.raiseResultMissing(status, orgID, s.SeatID, snap, found, now)
+			w.evaluateSeatStall(status, orgID, s, snap, agentGetOut, now, events, cycle)
 		}
-		w.raiseOrClear(status, orgID, s.SeatID, condStall, stalled, now,
-			fmt.Sprintf("TYPE: ALERT\nORG_ID: %s\nSEAT: %s\nCONDITION: %s\n\nseat %s heartbeat stalled for over %dm%s",
-				orgID, s.SeatID, condStall, s.SeatID, w.cfg.Watchdog.StallMinutes, usageLimitUnreadNote(unread)), true, "")
 		snap.AgentGet = agentGetOut
 		snap.AgentGetSeen = true
 	}
@@ -1433,6 +1372,83 @@ func (w *watchRun) evaluateSeat(status *watchStatusFile, orgID string, s SeatSta
 	}
 }
 
+// evaluateSeatStall evaluates (c) the stall and (f) the result_missing of s, a
+// seat other than the leader, from agentGetOut, its `herdr agent get` reply of
+// this cycle; snap still holds the previous one. A seat that is busy
+// (seatBusy) sets cycle's anotherSeatWorking. A seat whose stall holds and
+// whose screen shows it stopped on a usage limit (readUsageLimitScreen) is
+// added to the cycle's usageLimited and gets no stall (plan
+// 2026-11-13-watch-usage-limited, D4); when its screen could not be read,
+// its stall ALERT says why (usageLimitUnreadNote). Such a seat gets no
+// result_missing either. A seat gets no stall in a cycle in which its
+// result_missing holds or its result_missing clock still runs
+// (resultMissingClockRuns: a last TASK with no STOP after it, neither known to
+// be done nor out of the history's reach (ResultOutOfReach), the seat waiting
+// for input, and stall_minutes not yet passed since the later of the TASK and
+// the start of the wait), so the leader gets the result_missing, not a stall
+// before it; once the clock has run out and result_missing does not hold (the
+// TASK is done, the seat waits for the leader, or the history cannot tell),
+// its stall is decided as before (plan 2026-11-22-org-result-missing, S2 and
+// AC4). A TASK whose history did not reach back to it with the last limit
+// holds the stall in no later cycle either, even after the seat works and
+// waits again: its clock does not run again (resultMissingNo).
+func (w *watchRun) evaluateSeatStall(status *watchStatusFile, orgID string, s SeatStatus, snap *watchSeatSnapshot, agentGetOut string, now time.Time, events []ManifestEvent, cycle *watchOrgCycle) {
+	// (c) heartbeat stall: last manifest event time AND herdr raw probe
+	// text both unchanged since the previous cycle. lastEventTS (self-
+	// review M-6 fix) is the seat's latest event of ANY type, not s.TS --
+	// Roster's SeatStatus.TS only advances on *state* events
+	// (stateEvents, seat.go, deliberately excludes e.g. `sent`), so for a
+	// healthy active seat s.TS stays frozen at its `spawned` TS and
+	// isStallByTime(s.TS, ...) would be permanently true for any seat
+	// older than stall_minutes -- the only real discriminator left would
+	// be the single-interval herdr raw-text comparison, not the
+	// stall_minutes since the seat's last event that
+	// [org.watchdog].stall_minutes documents (config.go).
+	//
+	// A seat whose stall holds has its screen read once; one stopped on a
+	// usage limit gets no stall and goes into the org's usage_limited
+	// instead (plan 2026-11-13-watch-usage-limited, D4 and AC11). A screen
+	// that could not be read leaves the stall as it is, and the stall
+	// ALERT says why (usageLimitUnreadNote).
+	lastEventTS := latestSeatEventTS(events, orgID, s.SeatID)
+	stalled := snap.AgentGetSeen && snap.AgentGet == agentGetOut && isStallByTime(lastEventTS, now, w.cfg.Watchdog.StallMinutes)
+	var unread error
+	usageLimited := false
+	if stalled {
+		seat, limited, err := w.readUsageLimitScreen(s)
+		if limited {
+			cycle.usageLimited = append(cycle.usageLimited, seat)
+			stalled = false
+			usageLimited = true
+		}
+		unread = err
+	}
+	if seatBusy(snap, agentGetOut) {
+		cycle.anotherSeatWorking = true
+	}
+	// (f) result_missing: the seat sits waiting for input without
+	// the result of its last TASK (resultMissing). A seat stopped on
+	// a usage limit is reported by the org's usage_limited instead.
+	// A seat whose result_missing holds, or whose result_missing
+	// clock still runs (resultMissingClockRuns), gets no stall in
+	// this cycle, so the leader gets one ALERT for it, not a stall
+	// before the result_missing (plan 2026-11-22-org-result-missing,
+	// S2 and AC4). It is raised by raiseResultMissing, not
+	// raiseOrClear, so that a rise for a new TASK is a new ALERT.
+	updateIdleSince(snap, agentGetOut, now)
+	var found resultMissingFinding
+	if !usageLimited {
+		found = w.resultMissing(orgID, s.SeatID, snap, now, events)
+	}
+	if found.Verdict != resultMissingNo {
+		stalled = false
+	}
+	w.raiseResultMissing(status, orgID, s.SeatID, snap, found, now)
+	w.raiseOrClear(status, orgID, s.SeatID, condStall, stalled, now,
+		fmt.Sprintf("TYPE: ALERT\nORG_ID: %s\nSEAT: %s\nCONDITION: %s\n\nseat %s heartbeat stalled for over %dm%s",
+			orgID, s.SeatID, condStall, s.SeatID, w.cfg.Watchdog.StallMinutes, usageLimitUnreadNote(unread)), true, "")
+}
+
 // raiseOrClear implements the AC-3c idempotent ALERT dedupe for a
 // condition: an active==false->true transition records the key as Active
 // and sends exactly one ALERT; the key clears (Active: false) the first
@@ -1448,27 +1464,30 @@ func (w *watchRun) evaluateSeat(status *watchStatusFile, orgID string, s SeatSta
 // edge are deduped as before. semantic, when true and an ALERT is sent,
 // also fires WatchHooks.OnSemanticTrigger (the Slice 4 on-demand-watcher
 // seam) -- liveness intentionally passes semantic=false: a dead/unreachable
-// pane gives a watcher nothing useful to judge.
-func (w *watchRun) raiseOrClear(status *watchStatusFile, orgID, seatID, condType string, active bool, now time.Time, message string, semantic bool, recurNote string) {
+// pane gives a watcher nothing useful to judge. It returns the pending alert of
+// the ALERT it sent, for evaluateLeaderStall to add the cause to, and nil when
+// it sent none.
+func (w *watchRun) raiseOrClear(status *watchStatusFile, orgID, seatID, condType string, active bool, now time.Time, message string, semantic bool, recurNote string) *watchPendingAlert {
 	key := conditionKey(orgID, seatID, condType)
 	rec := status.Conditions[key]
 	if active {
 		if rec != nil && rec.Active {
-			return // already alerted and still active: dedupe
+			return nil // already alerted and still active: dedupe
 		}
 		status.Conditions[key] = &watchConditionRecord{Active: true, FirstTS: now.UTC().Format(time.RFC3339)}
 		if w.recordRecurrence(status, orgID, seatID, condType, now, recurNote) {
-			return // the key's earlier ALERT is still open: a recurrence of it
+			return nil // the key's earlier ALERT is still open: a recurrence of it
 		}
-		w.sendAlert(status, orgID, seatID, condType, message, now)
+		pending := w.sendAlert(status, orgID, seatID, condType, message, now)
 		if semantic && w.hooks.OnSemanticTrigger != nil {
 			w.hooks.OnSemanticTrigger(orgID, seatID, condType, message)
 		}
-		return
+		return pending
 	}
 	if rec != nil && rec.Active {
 		rec.Active = false // recovered: clears, a future re-occurrence is a new rising edge
 	}
+	return nil
 }
 
 // SendWatchdogAlert sends message from the watchdogIdentity mechanism
@@ -1535,7 +1554,8 @@ func (w *watchRun) ensureWatchdogJoined(status *watchStatusFile, orgID string) {
 // pending-alert deadman record regardless of whether Send itself succeeded:
 // the whole point of the deadman clause is to catch the case where leader
 // cannot be reached at all. It returns that pending alert, to which
-// raiseUsageLimited adds the seats of its org condition.
+// raiseUsageLimited adds the seats of its org condition, and
+// evaluateLeaderStall the cause of the leader's stall.
 func (w *watchRun) sendAlert(status *watchStatusFile, orgID, seatID, condType, message string, now time.Time) *watchPendingAlert {
 	if err := protocol.ValidateText(message, protocol.DefaultMaxBodyChars); err != nil {
 		// SEAT is always included here (tech-debt: "watchdog deferred LOW
@@ -2138,7 +2158,8 @@ func (w *watchRun) escalateToInbox(orgID, alertID string, pending *watchPendingA
 // the error as its cause, so the error holds no value unescaped: only
 // ValidateIdentifier's names the subject, quoted with %q. An alert of the
 // org condition usage_limited is also checked for the seats it lists
-// (checkUsageLimitedSeats), which go into the SEATS header.
+// (checkUsageLimitedSeats), which go into the SEATS header, and every alert
+// for its cause (checkLeaderStallCause), which goes into the CAUSE header.
 func checkWatchEscalationValues(alertID string, pending *watchPendingAlert) error {
 	if err := ValidateIdentifier("seat_id", pending.Subject); err != nil {
 		return fmt.Errorf("the ALERT's subject in the watch-status file is not a seat: %w", err)
@@ -2148,6 +2169,9 @@ func checkWatchEscalationValues(alertID string, pending *watchPendingAlert) erro
 	}
 	if strings.ContainsFunc(pending.TS, unicode.IsControl) {
 		return errors.New("the ALERT's ts in the watch-status file holds a control character")
+	}
+	if err := checkLeaderStallCause(pending.Cause); err != nil {
+		return err
 	}
 	if isUsageLimitedAlert(alertID) {
 		return checkUsageLimitedSeats(pending.limitedSeatEntries())
@@ -2225,7 +2249,9 @@ func escalationHead(orgID, alertID, subject, reason string) string {
 // The body of an alert of the org condition usage_limited is chosen by that
 // condition first: usageLimitedEscalationBody's, with its SEATS header and
 // a line for each seat (plan 2026-11-13-watch-usage-limited, D2, D3, and
-// AC10).
+// AC10). The body of an alert of the leader's stall also has the CAUSE header
+// of its ALERT, after CONDITION, and a last line with the text of that cause
+// (leaderStallText; plan 2027-01-01-watch-stall, Scope 2).
 func watchEscalationBody(orgID, alertID string, pending *watchPendingAlert, reason string, deadmanMinutes int) string {
 	if isUsageLimitedAlert(alertID) {
 		return usageLimitedEscalationBody(orgID, alertID, pending)
@@ -2234,8 +2260,13 @@ func watchEscalationBody(orgID, alertID string, pending *watchPendingAlert, reas
 	if reason == "leader_is_anomaly_subject" {
 		why = "the ALERT is about the leader itself, so the watch did not wait for the leader to act"
 	}
-	return fmt.Sprintf("TYPE: ALERT\nORG_ID: %s\nSEAT: %s\nCONDITION: %s\nREASON: %s\nALERT_ID: %s\nALERT_TS: %s\n\nwatchdog: escalated to a person because %s",
-		orgID, pending.Subject, alertIDConditionType(alertID), reason, alertID, pending.TS, why)
+	cause := ""
+	if pending.Cause != "" {
+		cause = "\nCAUSE: " + pending.Cause
+		why += "\n" + leaderStallText(pending.Cause, pending.CauseMinutes)
+	}
+	return fmt.Sprintf("TYPE: ALERT\nORG_ID: %s\nSEAT: %s\nCONDITION: %s%s\nREASON: %s\nALERT_ID: %s\nALERT_TS: %s\n\nwatchdog: escalated to a person because %s",
+		orgID, pending.Subject, alertIDConditionType(alertID), cause, reason, alertID, pending.TS, why)
 }
 
 // escalateWithoutInbox is escalateAlert's path when the inbox cannot take
