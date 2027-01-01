@@ -1365,6 +1365,42 @@ run_detect "$repo" "$out"
 assert_field "docs path with a double quote stays quoted: docs_only is false" docs_only false "$out"
 assert_field "docs path with a double quote: first_non_docs is the quoted form" first_non_docs '"docs/say\"hi\".md"' "$out"
 
+# 56. .ralph/local/runtime-check/answers, which /plan commits with a plan once
+#     the user has answered the proposal of a runtime check, is docs only, so
+#     the answer "build nothing" does not turn a docs change into a code
+#     change. The other files of a runtime check are code.
+repo="$(make_repo)"
+(
+  cd "$repo"
+  git checkout -q -b feature
+  mkdir -p docs/plans/active .ralph/local/runtime-check
+  printf '# plan\n' > docs/plans/active/2027-01-02-guide.md
+  printf '# guide\n' > docs/guide.md
+  printf 'web:vite\tnone\t2027-01-02\t\t\n' > .ralph/local/runtime-check/answers
+  git add -A
+  git commit -q -m "a plan, a doc, and the answer"
+)
+out="$workdir/runtime-check-answers.out"
+run_detect "$repo" "$out"
+assert_field "a plan, a doc, and the runtime check answers: docs_only is true" docs_only true "$out"
+assert_field "the runtime check answers keep the changed scope" scope changed "$out"
+assert_field "the runtime check answers: the reason is docs_only" reason docs_only "$out"
+assert_output_lacks "the runtime check answers: no first_non_docs" first_non_docs= "$out"
+
+for check_file in \
+  .ralph/local/runtime-check/drive-terminal \
+  .ralph/local/runtime-check/playwright.config.mjs \
+  .ralph/local/runtime-check/search.check.mjs \
+  .ralph/local/test.d/runtime-check-web.sh; do
+  mkdir -p "$repo/$(dirname "$check_file")"
+  printf 'x\n' > "$repo/$check_file"
+  out="$workdir/runtime-check-file.out"
+  run_detect "$repo" "$out"
+  assert_field "$check_file next to the answers is not docs only" docs_only false "$out"
+  assert_field "$check_file next to the answers is the first non-docs path" first_non_docs "$check_file" "$out"
+  rm -f "$repo/$check_file"
+done
+
 printf '\n-- Summary --\n'
 printf '  PASS: %d / %d\n' "$_pass" "$_total"
 printf '  FAIL: %d\n' "$_fail"

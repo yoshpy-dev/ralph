@@ -23,6 +23,11 @@ set -eu
 #            error, no ref for GITHUB_BASE_REF, no remote default, no base,
 #            no merge-base, or a failed listing (diff_failed)
 #
+# .ralph/local/runtime-check/answers counts as a docs file: it records what the
+# user answered to the proposal of a runtime check, /plan commits it with a
+# plan, and no verifier reads it. The scripts of a runtime check and the files
+# they use count as code.
+#
 # A ralph scaffold file is .ralph/manifest.toml, a path under
 # .ralph/baseline/, or a path that the manifest lists as a [files.<key>]
 # table, its key single-quoted, double-quoted with no backslash, or bare.
@@ -359,7 +364,7 @@ fi
 is_docs_file() {
   file="$1"
   case "$file" in
-    .harness/*|docs/*|templates/base/docs/*|README.md|AGENTS.md|CLAUDE.md|*.md)
+    .harness/*|docs/*|templates/base/docs/*|README.md|AGENTS.md|CLAUDE.md|*.md|.ralph/local/runtime-check/answers)
       return 0
       ;;
     *)
