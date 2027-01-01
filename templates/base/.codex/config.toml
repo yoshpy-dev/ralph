@@ -2,19 +2,21 @@
 #
 # IMPORTANT: Codex only loads this file when the project is **trusted**.
 # Run `codex trust .` (or accept the trust prompt on first invocation) before
-# expecting model/sandbox/approval/hooks settings to take effect. Use
+# expecting sandbox/approval/hooks/skills settings to take effect. Use
 # `ralph doctor` to confirm the effective configuration.
 #
 # References:
 # - https://developers.openai.com/codex/config-reference
 # - https://developers.openai.com/codex/hooks
 
-# Model Codex uses in this project. This includes the Codex-side pipeline
-# agents under .codex/agents/, which set no model and inherit this one, so it
-# must be capable of long-running structured edits.
-# No model_reasoning_effort is set here: the user-level setting applies, else
-# the model's own default (low for gpt-5.6-sol as of 2026-10-02).
-model = "gpt-5.6-sol"
+# No model is set here, on purpose: a name pinned in this file went stale
+# twice, and Codex stops before its first reply when the pinned model is gone
+# (issues #156 and #391 in the ralph repository). Codex uses the model of your
+# user-level config.toml, else the one it picks itself, so people in the same
+# project may run different models. The Codex-side pipeline agents under
+# .codex/agents/ set no model either and inherit the session's.
+# No model_reasoning_effort is set here either: the user-level setting
+# applies, else the model's own default.
 
 # Sandbox mode: danger-full-access allows unrestricted filesystem access.
 # approval_policy below sets when an interactive session asks for approval
@@ -46,31 +48,45 @@ web_search = "cached"
 # value (e.g. a quoted "false"). Keep it explicit and true so hook
 # behavior does not depend on Codex's undocumented default.
 hooks = true
+# Codex passes the model only the names and paths of the skills by default
+# (codex-cli 0.179.0 and 0.180.0). ralph's skills say in their description
+# when to use them, so false passes the descriptions too, for Codex to start
+# a skill on its own (issue #388 in the ralph repository).
+omit_skill_descriptions = false
+
+[skills]
+# The most tokens the list of skills may take, not an amount it always takes.
+# Codex shortens the descriptions to fit it. 10000 is the highest value Codex
+# applies (codex-cli 0.179.0; a larger one counts as 10000). The default is 2%
+# of the model's context window. Unless that window is large, it is less than
+# 10000, and with many skills the descriptions are shorter than at 10000.
+max_context_tokens = 10000
 
 [tui]
 # Notify the operator when Codex finishes a long-running task.
 notifications = true
 
 # ---------------------------------------------------------------------------
-# Profiles — examples for the user-level config.toml.
+# Profiles — examples of settings for a user-level profile.
 #
 # Codex ignores [profiles.*] in a project-local config: it prints "Ignored
 # unsupported project-local config keys ...: profiles" (observed on codex-cli
-# 0.154.0 and 0.159.2). These tables only take effect if copied into the
-# user-level config.toml. In this project `codex --profile <name>` does not
-# apply them (e.g. `--profile review` does not make the session read-only).
+# 0.154.0, 0.159.2, and 0.179.0), so `codex --profile <name>` does not apply
+# these tables. On 0.179.0 it reads $CODEX_HOME/<name>.config.toml: put the
+# keys of a table there, without the [profiles.<name>] line. Do not copy the
+# table into the user-level config.toml: `--profile <name>` then ends with an
+# error. In this project a key set above, such as sandbox_mode, wins over the
+# profile's, so `--profile review` does not make the session read-only here.
 # ---------------------------------------------------------------------------
 
 [profiles.work]
 # Example implementation profile.
-model = "gpt-5.6-sol"
 approval_policy = "on-request"
 
 [profiles.review]
 # Example read-only review profile. The /cross-review skill does not use it:
 # it calls `codex exec review` with explicit -m, -c model_reasoning_effort,
 # -c sandbox_mode=read-only, and --ignore-rules.
-model = "gpt-5.6-sol"
 sandbox_mode = "read-only"
 approval_policy = "never"
 
