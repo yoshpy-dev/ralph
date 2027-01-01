@@ -295,8 +295,12 @@ for face in .claude .agents templates/base/.claude templates/base/.agents; do
     'its `- Reviewed commit:` is the one in the self-review report'
   has "the first two pre-checks say what to do when they fail" "$pr" "If pre-check 1 or 2 fails" "## " \
     'If pre-check 1 or 2 fails, do what it says. If any other pre-check fails, stop and explain what is missing.'
-  has "a changed history asks the gate again" "$pr" "3. **Scan the branch history" "4. " \
-    'run `./scripts/run-checks.sh --pr-gate` again before the push'
+  has "a new commit or a changed history asks the gate again" "$pr" "3. **Scan the branch history" "4. " \
+    'When you made or rewrote a commit in Step 2 or here, or brought in the base here, run `./scripts/run-checks.sh --pr-gate` again before the push.'
+  has "a fix for the scan is a change of code" "$pr" "3. **Scan the branch history" "4. " \
+    'A change of `.gitallowed` or `.gitattributes` counts as code, so the gate then exits 1: do what pre-check 1 says.'
+  has "the push of the archived plan does not ask the gate, which needs the plan" "$pr" "8. " "9. " \
+    'same rules as Step 3, but not the gate, which finds no plan after the move'
   has "the result of the checks is removed with the other state" "$pr" "9. **Clear" "10. " \
     '.harness/state/standard-pipeline/checks-result'
   has "the completion gate names the PR gate" "$pr" "## Completion gate" "## CLI" \
@@ -552,6 +556,35 @@ else
   commit_all 'fix: what the cross-review found'
   reviewed="$(in_repo rev-parse HEAD)"
   found "a report about an earlier review" "$no_commit"
+
+  # More than one name of a sync-docs report in the history.
+  _own_report="$sync_report"
+  _other_report=docs/reports/sync-docs-2026-12-30-other.md
+
+  new_repo report-renamed
+  sync_report=docs/reports/sync-docs-2027-01-02-demo.md
+  in_repo mv "$_own_report" "$sync_report"
+  found "a new name of the report that is not committed" \
+    "$sync_report: not committed, or about another review"
+  put README.md "changed by someone else"
+  commit_all 'docs: rename the report'
+  found "a second edit in the commit that renames the report" "README.md"
+
+  sync_report="$_other_report"
+  new_repo two-tasks
+  put main.go "package second"
+  commit_all 'feat: the second task'
+  reviewed="$(in_repo rev-parse HEAD)"
+  printf '\nThe wording of the report is clearer.\n' >> "$repo/$_other_report"
+  commit_all 'docs: fix the wording of the report of the first task'
+  sync_report="$_own_report"
+  sync_docs "newer"
+  commit_all 'docs: sync the docs of the second task'
+  found "the report of another task on the branch stops nothing" ""
+  sync_report="$_other_report"
+  found "the report of another task, in place of the one of this review" \
+    "$sync_report: not committed, or about another review"
+  sync_report="$_own_report"
 fi
 
 printf '\ncheck-pipeline-sync tests: %s passed, %s failed, %s total\n' "$_pass" "$_fail" "$_total"
