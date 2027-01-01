@@ -1,7 +1,7 @@
 # resume-new-screen
 
-- Status: Approved
-- Approved: 2027-01-01 sha256:b4862ec367bd
+- Status: Draft
+- Approved: TBD
 - Owner: Claude Code
 - Date: 2027-01-01
 - Related request: issue #389(分割計画 flow-improve-2 の機能 resume-new-screen)
@@ -75,6 +75,7 @@ Claude Code 2.1.357 以降の座席が API エラーか利用上限で止まっ�
 - `sendWithoutSuggestion` の「すべての字が薄い」を、カーソルの分だけ緩める。入力の先頭の 1 字は、反転(`ESC[7m`)なら薄くなくてよい。残りに薄い字が 1 つ以上あり、残りの全部が薄いことは必ず求める
 - resume は、claude の座席の入力欄に文があるときだけ、pane を `--format ansi` で読み直す。案内か候補と分かれば、入力欄を空とみなして判定し直す。読み直しは、ロックの前と下の両方で行う
 - 色を読めない、2 回の読みのあいだに画面が変わった、貼り付けの印がある、のどれかなら下書きとみなし、打たない
+- Enter だけを求める画面では、入力欄に案内か候補があれば Enter も押さない。Enter が候補を送るおそれがある
 - text の読み、必要なときの ansi の読み、判定を 1 つの関数にまとめる。次の機能 watch-stall が見張りから同じ判定を使えるようにするためで、この PR では resume だけが使う
 - `sendWithoutSuggestion` は `send` と共用なので、`send` もフォーカスのある pane の候補を候補と読むようになる。下書きには打たないままにする
 
@@ -100,11 +101,11 @@ resume の動き。
 2. Claude Code 自身の状態が `waiting` なら、`waitingFor` が `dialog open` のときだけ進む。`busy` なら、今の規則と同じく、間をあけた 2 回の画面が同じときだけ進む。初めから読めないときは画面で決める
 3. `--dry-run` は `would_resume` と上限の行を出し、何も押さない
 4. pane のロックを取り、1 と 2 をもう一度確かめ、同じ上限の行の選択画面のままなら Esc を 1 回押す
-5. ロックを持ったまま、最大 5 秒、herdr の状態、画面、Claude Code 自身の状態を読み直す。次のすべてがそろったら、今の手順で続行の文を打つ
+5. ロックを持ったまま、最大 10 秒、herdr の状態、画面、Claude Code 自身の状態を読み直す。次のすべてがそろったら、今の手順で続行の文を打つ
    - herdr が `idle` か `done`
    - 画面が、押す前と同じ上限の行で「利用上限で止まった」と読める
    - Claude Code 自身の状態が、Esc のあとの読みで `idle`。`busy` なら、Esc のあとの間をあけた 2 回の画面が同じ。初めから読めなかった座席では、この条件を見ない
-6. 5 秒たってもそろわなければ、文も Enter も打たない。前の `waiting` が残ったとき、別の確認待ちに変わったとき、読めなくなったときも同じ。結果は `failed`、終了コードは 1 で、Esc を押したことと pane の読み方を出す。Esc は 2 回押さない
+6. 10 秒たってもそろわなければ、文も Enter も打たない。前の `waiting` が残ったとき、別の確認待ちに変わったとき、読めなくなったときも同じ。結果は `failed`、終了コードは 1 で、Esc を押したことと pane の読み方を出す。Esc は 2 回押さない
 7. 続けた座席の `resumed` の記録に、選択画面を閉じたことを残す
 
 ### S5 文書
@@ -117,11 +118,19 @@ resume の動き。
 
 分離した herdr と scratch のリポジトリで、この branch の binary を使う。確かめる場面は AC7 に書いた。
 
+### S7 Esc のあとの待ちを 10 秒にする
+
+S6 の測定を受けて足した(理由は「決めたこと」の初めの項)。S4 の手順 5 と 6 の上限を、5 秒から 10 秒に変える。
+
+- コード(`defaultLimitMenuWait`)、help、README、2 つの仕様、`/director` と `/org` の skill の秒数をそろえ、写しを合わせる
+- 分離した herdr で、背景のコマンドを残した座席と Monitor を残した座席に 3 回以上ずつ打ち、S6 の記録に結果を足す。Monitor の座席は S6 で見ていない
+
 ## Non-goals
 
 - 返事が `⏺ API Error:` を段落で引用した画面を、止まったと読む穴。前の版からあり、「今まで読めていた画面の判定は変えない」に当たるので残す
 - 人が自動の待ちを Esc で取り消した画面(`∷ Automatic continue cancelled · …`)。前の版でも読めず、取り消すのは人の操作なので、知らない画面のままにする
 - 起動から間もない座席に出る `◐ medium · /effort` の行。しばらくすると消え、次の resume で読める
+- 狭い pane で 2 段に割れた、新しい再試行の行。採った画面では割れていない
 - `status --live` の画面の欄の変更、見張りからの自動の resume、解除の時刻の解釈
 - Claude Code の設定(`autoContinueAtUsageLimit` など)を ralph が変えること
 
@@ -155,9 +164,11 @@ resume の動き。
 
 案 b でも c でもない理由は、この機能の目的が「止まった座席が resume で続くこと」で、週の上限では a でないとそうならないため。S1〜S3 は、どの案でも変わらない。案 b なら S4 の照合と理由の文だけを作り、案 c なら S4 と、S3 の選択画面の形を外す。
 
+2027-01-01 に案 a に決まった(初めの計画の承認による)。
+
 ### 決めたこと
 
-- 薄い字の案内は、文の一致でなく色で見分ける。文で見分けると、同じ文を下書きした座席に打ってしまい、文が変わるたびに直すことになる
+- Esc のあとの待ちを、初めの 5 秒から 10 秒に延ばす(S7)。S6 の測定では、背景のコマンドを残した `busy` の座席で、Esc から文を打つまで 3.5〜4.9 秒かかり、機械が混んだ 1 回は 5 秒に収まらず `failed` になった(12 回のうち 1 回。もう一度の resume で続いた)。画面が 3 秒変わらないことを求めるので、残りの余裕が小さい。Monitor を張って待つ leader も `busy` と報告されるので、同じ形になる。条件がそろえばすぐ打つので、続けられる座席の待ちは変わらず、`failed` になる座席の待ちだけが長くなる。pane のロックを持つ時間も延びるが、`ralph org send` と resume がロックを待つ 30 秒に収まる- 薄い字の案内は、文の一致でなく色で見分ける。文で見分けると、同じ文を下書きした座席に打ってしまい、文が変わるたびに直すことになる
 - 番号キーと Enter は使わない。選択肢の数と並びが画面によって違い、`Upgrade your plan` を選ぶおそれがある
 - 利用上限の読み方(S3)は FORK 1 の答えを待たずに入れる。読むだけで、何も押さない
 - 計画助言(codex)の指摘を採り、Esc のあとに Claude Code 自身の状態も読み直す条件を S4 と AC6 に入れた。今の resume は一度読んだ `waiting` を保つので、読み直しを決めておかないと、選択画面を閉じただけで止まるか、打たない条件を迂回する実装になる。助言は Esc のあとの `busy` でも打たないことを求めたが、そこは今の `busy` の規則に合わせた。Monitor を残して手番を終えた leader は、止まっていても `busy` と報告され、一律に打たないと leader だけが続かない
@@ -186,6 +197,7 @@ resume の動き。
 4. S4 resume が選択画面を閉じる(AC6) — verify: `test -z "$(gofmt -l internal/org internal/cli)" && go vet ./internal/org/ ./internal/cli/ && GOFLAGS="-timeout=30m $(go env GOFLAGS)" go test ./internal/org/ && GOFLAGS="-timeout=30m $(go env GOFLAGS)" go test -run Resume ./internal/cli/`
 5. S5 文書と写し(AC8) — verify: `./scripts/check-sync.sh && ./scripts/check-skill-sync.sh && GOFLAGS="-timeout=30m $(go env GOFLAGS)" go test ./internal/scaffold/ && GOFLAGS="-timeout=30m $(go env GOFLAGS)" go test -run 'Skill|Prompt|Messaging' ./internal/org/`
 6. S6 実機の確かめと記録(AC7) — verify: `test -s docs/evidence/claude-error-screens-live-2027-01-01.md && go build ./...`
+7. S7 Esc のあとの待ちを 10 秒にし、秒数をそろえて測り直す(AC6、AC7、AC8) — verify: `test -z "$(gofmt -l internal/org internal/cli)" && go vet ./internal/org/ ./internal/cli/ && GOFLAGS="-timeout=30m $(go env GOFLAGS)" go test -run 'Resume|LimitMenu|Skill|Prompt' ./internal/org/ ./internal/cli/ && GOFLAGS="-timeout=30m $(go env GOFLAGS)" go test ./internal/scaffold/ && ./scripts/check-sync.sh && ./scripts/check-skill-sync.sh`
 
 ## Verify plan
 
@@ -205,6 +217,7 @@ resume の動き。
 ## Risks and mitigations
 
 - 読みと Esc のあいだに画面が変わる: ロックの下で読み直した直後に 1 回だけ押す。pane のロックは人の打鍵を止めないので、幅は 0 にならない。Esc のあとで止まった画面に戻らなければ、文を打たずに知らせる
+- Esc のあとの 10 秒のあいだ、headless の director の pane のロックが空かない: push の起こしがロックを待つのは 10 秒なので、1 回あきらめることがある。起こしは 5 分あけてやり直され、受信箱の件は残る。待ちが上限まで延びるのは `failed` になるときだけである
 - Claude Code が記号や文をまた変える: 知らない画面として打たない側になる。文と印の表には版と記録を書く
 - `send` が、フォーカスのある pane の候補を候補と読むようになる: 打つのは、残りの条件(Claude Code の状態、herdr の状態、3 回同じ画面)をすべて満たすときだけで、そこは変えない
 - 本物の上限の画面が偽の 429 の画面と違う: 打たない側になる。見られなければ PR に未確認と書く
@@ -218,14 +231,14 @@ resume の動き。
 
 ## Open questions
 
-- FORK 1
+- なし(FORK 1 は案 a に決定)
 
 ## Progress checklist
 
 - [x] Plan reviewed — 計画助言: codex(gpt-6-astra、xhigh)。MEDIUM 1 件を採り、Esc のあとの Claude Code 自身の状態の読み直しを S4 と AC6 に入れた
-- [x] Plan approved
+- [ ] Plan approved
 - [x] Branch created
-- [ ] Implementation started
+- [x] Implementation started
 - [ ] Review artifact created
 - [ ] Verification artifact created
 - [ ] Test artifact created
