@@ -97,7 +97,7 @@ skip() {
 
 # The golden required_files list: the 8 entries outside scripts/ (two of
 # them, .claude/hooks/pre_bash_guard.sh and .claude/hooks/lib_json.sh, are
-# shell scripts) in their current order, followed by the 25 scripts/
+# shell scripts) in their current order, followed by the 26 scripts/
 # entries, ordered here to match internal/scaffold/embed_test.go's
 # requiredTemplateScripts as a readability convention only (the Go test
 # compares both as sets, so reordering either list does not by itself fail
@@ -118,6 +118,7 @@ GOLDEN_ENTRIES=(
   "scripts/run-static-verify.sh"
   "scripts/run-test.sh"
   "scripts/run-checks.sh"
+  "scripts/runtime-check.sh"
   "scripts/detect-changed-languages.sh"
   "scripts/detect-languages.sh"
   "scripts/archive-plan.sh"
