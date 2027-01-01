@@ -223,8 +223,6 @@ func TestTemplateBaseCodexAssetsExist(t *testing.T) {
 		".codex/README.md",
 		".codex/agents/doc-maintainer.toml",
 		".codex/agents/reviewer.toml",
-		".codex/agents/tester.toml",
-		".codex/agents/verifier.toml",
 		".codex/hooks/README.md",
 		".agents/skills/.gitkeep",
 	}

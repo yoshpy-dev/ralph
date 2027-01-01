@@ -20,7 +20,9 @@
 #   - A tier-table row naming a backticked word whose agent file was deleted is
 #     ignored rather than failed: a backticked word that is not an agent cannot
 #     be told apart from a removed agent. Deleting an agent file on one side
-#     only is still caught by the root-vs-template comparison.
+#     only is still caught by the root-vs-template comparison, and
+#     tests/test-agent-phase-boundaries.sh fails when model-routing.md names
+#     verifier or tester, the two agents that scripts/run-checks.sh replaced.
 #
 # The self-test section applies one kind of drift at a time to throwaway
 # copies of the real files and asserts the checker fails and names the

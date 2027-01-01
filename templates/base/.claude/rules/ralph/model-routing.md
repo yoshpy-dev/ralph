@@ -8,9 +8,11 @@ tasks. Delegation timing/order lives in `subagent-policy.md`.
 | Seat group | Model | Agents and typical work |
 |------------|-------|-------------------------|
 | Orchestrator (main session) | session model (user's choice) | planning, decomposition, arbitration, final review |
-| Implementation, review, and verification seats | `opus` | scoped implementation (`implementer`), review of the diff and the acceptance criteria (`reviewer`), spec/static verification (`verifier`), test execution (`tester`), design trade-offs, ambiguous root-cause debugging |
+| Implementation and review seats | `opus` | scoped implementation (`implementer`), review of the diff and the acceptance criteria (`reviewer`), design trade-offs, ambiguous root-cause debugging |
 | Doc seat | `sonnet` | doc sync (`doc-maintainer`) |
 | Bulk mechanical work | `haiku` | grep/file inventory, log scanning, large read-only sweeps |
+
+No model runs the static checks or the tests: `./scripts/run-checks.sh` does.
 
 Quality is preserved by plan artifacts, not by model tier: when delegating,
 the prompt must carry acceptance criteria, exact verification commands, and a
