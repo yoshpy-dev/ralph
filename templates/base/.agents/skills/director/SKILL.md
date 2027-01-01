@@ -1346,9 +1346,14 @@ open の件が何件かあるときは、QUESTION・BLOCKED → RESULT → ALERT
      あり、手番の上限の文(例: `⎿  You've hit your weekly limit · resets Nov 21 at 3pm (Asia/Tokyo)`)
      の下、入力欄のすぐ上に再試行の行
      (`Retrying in … (<時刻>) · attempt n/m`。`<時刻>` は上限の文の
-     リセットの時刻と同じ)が出る。この座席も CLI が自分で再試行して続ける。
+     リセットの時刻と同じ)が出る。Claude Code 2.1.357 以降は、この行が
+     `Weekly limit reached · retrying in … (<時刻>) · attempt n/m` のように
+     上限の種類も言う。この座席も CLI が自分で再試行して続ける。
      `ralph org resume` はこうした座席に何も打たず、
      `waiting for the usage limit to reset: <上限の行>` と出す。
+     リセットが 24 時間より先の座席は、選択画面(`What do you want to do?`)を
+     出して止まっていることがある。自分ではキーを送らず、ほかの止まった座席と
+     同じに扱う(人が頼めば、resume がこの画面を閉じてから打つ)。
      条件が立っているあいだに増えた座席は、
      件が open のときだけ `recurred` になり、ack か resolve のあとに止まった
      座席は新しい件になる。条件がいったん下りてから再び立ったときは、
@@ -1855,9 +1860,14 @@ codex の座席は通信が戻るのを自分で待つ(`/org` skill の「前提
    飛ばす。打つ前に pane のロック(`ralph org send` と同じもの)を取り、画面を
    読み直してから打つ。打った座席には manifest に `resumed` が記録される。
    claude の座席と director では、打つ前に Claude Code 自身が報告する状態
-   (`claude agents --json`)も読む。人の答えを待つ座席(`waiting`)には続行の
-   文を打たず、`busy` の座席には、3 秒あけて読み直した画面とロックの下の
+   (`claude agents --json`)も読む。人の答えを待つ座席(`waiting`)には、下の
+   利用上限の選択画面を除いて続行の文を打たず、`busy` の座席には、3 秒あけて読み直した画面とロックの下の
    画面が同じときだけ打つ。
+   選択の画面には打たないが、例外が 1 つある。解除が 24 時間より先の利用上限の
+   あとに Claude Code が開く画面(`What do you want to do?` と
+   `Stop and wait for limit to reset`)では、resume が Esc を 1 回押して閉じ、
+   座席が止まったままだと確かめてから続行の文を打つ。この画面のキーも、
+   director が自分で送ることはない。
 3. 出力を読む。stdout には座席ごとに 1 行、何をしたか、座席
    (`<org_id>/<seat_id>`、director は `director <id>`)、driver、照合した画面の
    行か理由が並び、最後に件数の 1 行
@@ -1874,14 +1884,20 @@ codex の座席は通信が戻るのを自分で待つ(`/org` skill の「前提
      `[org].api_wait_minutes` まで待ち、codex の座席は通信が戻るのを自分で
      待つ。
    - `skipped`: 何も打たなかった。理由の欄(承認か選択の画面、一覧にない
-     画面の `unknown screen: ...`、Claude Code 自身の状態で打たなかった
+     画面の `unknown screen: ...`、入力欄に下書きがあるときの
+     `unknown screen: input box has text, ...`、Claude Code 自身の状態で打たなかった
      `claude agents --json: ...`、ほかの send か resume が pane を使って
      いた、など)を人に伝え、その座席の画面を読む
      `ralph org read --org-id <org> --seat <座席>` を添える。その座席には自分で
      打たない(「してはいけないこと」)。headless の director が打った
      resume では、自分の行が `the caller's own pane` で飛ばされる。
    - `failed`: 打つ途中で失敗した。stderr の `error:` の行をそのまま人に
-     伝える。終了コードは 1 になる。台帳を読めなかったときも終了コード 1
+     伝える。利用上限の選択画面を閉じたあと 5 秒のうちに打てるように
+     ならなかった座席(`pressed Esc once to close the usage limit menu`)も
+     ここに出る。続行の文は打たれていない。エラーの文が示すコマンドで画面を
+     読んで人に伝え、上限の行で止まったままなら、人が頼んだときにもう一度
+     resume を打つ。
+     終了コードは 1 になる。台帳を読めなかったときも終了コード 1
      で、座席の行は出ない。待ちと飛ばしだけなら終了コードは 0。
    - stderr の `note:` の行(`the submit was not confirmed`): Enter の
      あとに、herdr が座席の手番が始まったと報告しなかった。その行が示す
