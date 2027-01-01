@@ -128,6 +128,15 @@ var usageLimitFixtureWants = map[string]usageLimitFixtureWant{
 	"claude-tool-output-error-paragraph.txt":     {},
 	"claude-old-error-in-history.txt":            {},
 
+	// Text in the input box under an API error: Claude Code's hint, and
+	// drafts.
+	"claude-error-hint-unfocused.txt":                {},
+	"claude-error-draft-japanese.txt":                {},
+	"claude-error-draft-slash.txt":                   {},
+	"claude-error-draft-same-words.txt":              {},
+	"claude-error-draft-same-words-cursor-first.txt": {},
+	"claude-error-draft-one-character.txt":           {},
+
 	// Text in the input box. codex-input-typed.txt and the two codex drafts
 	// are typed under a usage limit (the drafts under the history of
 	// codex-usage-limit.txt), which does not count while the input box holds

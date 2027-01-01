@@ -227,7 +227,11 @@ func (t resumeTarget) label() string {
 //     reason is `herdr reports working`.
 //  3. `herdr pane read` of resumeReadLines lines, classified with
 //     ClassifyResumeScreen for the target's driver: waiting is waiting,
-//     unknown is skipped, and stopped and enter_only go on. A waiting
+//     unknown is skipped, and stopped and enter_only go on. Text in the
+//     input box of a claude target is looked at in a second read, with its
+//     styles, and does not count when it is claude's own hint or suggestion
+//     (readSeatScreen); any other text may be a draft, and the target is
+//     skipped. A waiting
 //     screen UsageLimitScreen reads as a usage limit (claude retrying in its
 //     turn until the limit resets, or continuing automatically at the reset
 //     time) has the reason of 2, and any other waiting screen
@@ -480,16 +484,16 @@ func (o *Org) resumeLook(probe watchHerdrProbe, t resumeTarget) (text string, sc
 		return "", ResumeScreen{}, ResumeOutcomeSkipped, "herdr reports " + strconv.Quote(status)
 	}
 
-	text, err = o.resumeReadPane(t)
+	s, err := o.readSeatScreen(context.Background(), t.driver, t.paneID)
 	if err != nil {
 		return "", ResumeScreen{}, ResumeOutcomeSkipped, resumePaneReadFailed(t, err)
 	}
-	screen = ClassifyResumeScreen(t.driver, text)
+	screen = s.resume
 	switch screen.Kind {
 	case ResumeScreenStopped, ResumeScreenEnterOnly:
-		return text, screen, "", ""
+		return s.read, screen, "", ""
 	case ResumeScreenWaiting:
-		if line, ok := UsageLimitScreen(t.driver, text); ok {
+		if line, ok := UsageLimitScreen(t.driver, s.text); ok {
 			return "", screen, ResumeOutcomeWaiting, ResumeReasonUsageLimitWait + line
 		}
 		return "", screen, ResumeOutcomeWaiting, screen.Reason
@@ -541,7 +545,7 @@ func (c *resumeClaude) beforeLock(kind ResumeScreenKind, text string) string {
 	case c.state.status == claudeStatusBusy:
 		gap := c.o.sendScreenReadGap()
 		time.Sleep(gap)
-		again, err := c.o.resumeReadPane(c.t)
+		again, err := c.o.readPaneText(context.Background(), c.t.paneID)
 		if err != nil {
 			return c.refusal(resumePaneReadFailed(c.t, err))
 		}
@@ -579,29 +583,17 @@ func (c *resumeClaude) underLock(kind ResumeScreenKind, text string) string {
 // when it missed the end of the turn. A claude seat that retries inside its
 // turn until its usage limit resets is working to herdr (issue #353).
 func (o *Org) resumeWorkingReason(t resumeTarget) string {
-	text, err := o.resumeReadPane(t)
+	s, err := o.readSeatScreen(context.Background(), t.driver, t.paneID)
 	if err != nil {
 		return resumeReasonHerdrWorking
 	}
-	if ClassifyResumeScreen(t.driver, text).Kind != ResumeScreenWaiting {
+	if s.resume.Kind != ResumeScreenWaiting {
 		return resumeReasonHerdrWorking
 	}
-	if line, ok := UsageLimitScreen(t.driver, text); ok {
+	if line, ok := UsageLimitScreen(t.driver, s.text); ok {
 		return ResumeReasonUsageLimitWait + line
 	}
 	return resumeReasonHerdrWorking
-}
-
-// resumeReadPane runs `herdr pane read` of resumeReadLines lines of t's
-// pane, with driverCallTimeout as its deadline.
-func (o *Org) resumeReadPane(t resumeTarget) (string, error) {
-	var text string
-	err := o.callWithTimeout(func(ctx context.Context) error {
-		var err error
-		text, err = o.Herdr.PaneRead(ctx, t.paneID, resumeReadLines)
-		return err
-	})
-	return text, err
 }
 
 // resumeAgentStatus runs `herdr agent get` for name, with driverCallTimeout

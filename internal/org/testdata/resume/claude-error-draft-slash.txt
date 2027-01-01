@@ -1,0 +1,23 @@
+
+
+❯ run echo lim
+  ⎿  You've hit your 5-hour limit · resets 7:15pm
+     (Asia/Tokyo)
+     /upgrade to increase your usage limit.
+
+∷ Usage limit reached · set to continue
+  automatically at 7:15pm
+
+∷ Automatic continue cancelled ·
+  /rate-limit-options to wait again
+
+❯ run echo drop
+
+  ❯ /model               Switch model (currently
+                         Haiku 5.5)
+    /auto-mode-setup     Teach auto mode about your
+                         environment
+─────────────────────────────────────────────────────
+❯ /mod
+─────────────────────────────────────────────────────
+  ⏵⏵ bypass permissions on (shift+tab to cycle)

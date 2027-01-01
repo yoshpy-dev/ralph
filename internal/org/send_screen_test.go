@@ -145,6 +145,7 @@ var sendScreenFixtureWants = map[string]sendScreenWant{
 	"claude-error-529-2.1.358.txt":                {SendScreenUnknown, sendScreenReasonInputHasText, claudeErrorHint},
 	"claude-error-after-tool-2.1.357.txt":         {SendScreenUnknown, sendScreenReasonInputHasText, claudeErrorHint},
 	"claude-error-after-tool-2.1.358.txt":         {SendScreenUnknown, sendScreenReasonInputHasText, claudeErrorHint},
+	"claude-error-hint-unfocused.txt":             {SendScreenUnknown, sendScreenReasonInputHasText, claudeErrorHint},
 	"claude-error-400-2.1.357.txt":                {SendScreenUnknown, sendScreenReasonNoTurnEnd, claudeError400Line},
 	"claude-error-400-2.1.358.txt":                {SendScreenUnknown, sendScreenReasonNoTurnEnd, claudeError400Line},
 	"claude-retrying-network-2.1.357.txt":         {SendScreenBusy, sendScreenReasonWaiting, ""},
@@ -153,6 +154,12 @@ var sendScreenFixtureWants = map[string]sendScreenWant{
 	"claude-retrying-weekly-limit.txt":            {SendScreenBusy, sendScreenReasonWaiting, ""},
 	"claude-retrying-weekly-limit-after-tool.txt": {SendScreenBusy, sendScreenReasonWaiting, ""},
 	"claude-reply-quotes-error-line.txt":          {SendScreenIdle, sendScreenReasonTurnEnded, "✻ Cogitated for 0s · done 5:20 PM"},
+	// A draft under such an error.
+	"claude-error-draft-japanese.txt":                {SendScreenUnknown, sendScreenReasonInputHasText, "これは下書き"},
+	"claude-error-draft-slash.txt":                   {SendScreenUnknown, sendScreenReasonInputHasText, "/mod"},
+	"claude-error-draft-same-words.txt":              {SendScreenUnknown, sendScreenReasonInputHasText, claudeErrorHint},
+	"claude-error-draft-same-words-cursor-first.txt": {SendScreenUnknown, sendScreenReasonInputHasText, claudeErrorHint},
+	"claude-error-draft-one-character.txt":           {SendScreenUnknown, sendScreenReasonInputHasText, "S"},
 	"codex-network-waiting.txt": {
 		SendScreenBusy, sendScreenReasonWaiting,
 		"• Reconnecting... waiting for network (2m 56s • esc t… └ Connection failed: error sending request └ Tip: Use /mcp to list configured MCP tools.",
