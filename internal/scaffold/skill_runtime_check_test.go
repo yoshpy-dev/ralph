@@ -197,7 +197,6 @@ func TestRuntimeCheckSkill_KeepsTheRulesOfAProposal(t *testing.T) {
 	text := strings.Join(strings.Fields(body), " ")
 	for _, want := range []string{
 		`pick at most five features`,
-		`with "build nothing" always among the choices`,
 		"`./scripts/runtime-check.sh answer <name>... none`",
 		"`./scripts/runtime-check.sh answer <name>... chosen` for those with a picked feature, and `./scripts/runtime-check.sh answer <name>... none` for the others. Then `/plan`",
 		"run neither `proposed` nor `answer`",
@@ -211,11 +210,11 @@ func TestRuntimeCheckSkill_KeepsTheRulesOfAProposal(t *testing.T) {
 	}
 }
 
-// TestRuntimeCheckSkill_NotesAProposalBeforeItWritesIt: where the agent numbers
-// the choices, its turn ends with the question. A note that comes after it is
-// never made, and the next session proposes the same again. A note between the
-// table and the question hides the table: a trial saw the agent ask about "the
-// table above" that it had never written to the user.
+// TestRuntimeCheckSkill_NotesAProposalBeforeItWritesIt: the agent's turn ends
+// with the proposal. A note that comes after it is never made, and the next
+// session proposes the same again. A note between the table and the question
+// hides the table: a trial saw the agent ask about "the table above" that it had
+// never written to the user.
 func TestRuntimeCheckSkill_NotesAProposalBeforeItWritesIt(t *testing.T) {
 	wantInOrder(t, spacedText(t, runtimeCheckSkillDirs[0]+"/SKILL.md"),
 		" ## Propose ",
@@ -223,28 +222,32 @@ func TestRuntimeCheckSkill_NotesAProposalBeforeItWritesIt(t *testing.T) {
 		"but do not write it to the user yet",
 		" 4. Run `./scripts/runtime-check.sh proposed <name>...`",
 		"the last command before the proposal",
-		" 5. Write the proposal as one message: the whole table, and the question",
-		`with "build nothing" always among the choices`,
-		"number the choices and wait for the numbers",
+		" 5. End your turn with the proposal",
 		" 6. Record the answer",
 		"`./scripts/runtime-check.sh answer <name>... none`",
 		" ## Tools ",
 	)
 }
 
-// TestRuntimeCheckSkill_TheQuestionStandsAlone: Claude Code may hide what was
-// written in the same turn while the question of AskUserQuestion is open, and
-// then the user has only the question and its choices to decide by.
-func TestRuntimeCheckSkill_TheQuestionStandsAlone(t *testing.T) {
-	wantInOrder(t, spacedText(t, runtimeCheckSkillDirs[0]+"/SKILL.md"),
-		" 5. Write the proposal as one message: the whole table, and the question",
-		"In Claude Code ask with `AskUserQuestion` and `multiSelect`, right after the table",
-		"The table may be hidden while the question is open",
-		"the question says by itself what is being chosen and what comes with it (new dependencies, the change to CI)",
-		"the description of each feature gives why it is worth a check and the tool",
-		"at most three features and \"build nothing\" into each",
+// TestRuntimeCheckSkill_ProposesInTheMessageThatEndsTheTurn: both CLIs ask with
+// numbers. A trial saw Claude Code ask with AskUserQuestion and write neither the
+// table nor the answer to what the user had asked first.
+func TestRuntimeCheckSkill_ProposesInTheMessageThatEndsTheTurn(t *testing.T) {
+	text := spacedText(t, runtimeCheckSkillDirs[0]+"/SKILL.md")
+	wantInOrder(t, text,
+		" 5. End your turn with the proposal, as one message in this order:",
+		"the full answer to what the user asked for, when that was something else (in `/plan`, that the plan goes on once they have answered)",
+		"the whole table",
+		`numbered choices, with "build nothing" always among them`,
+		"Then wait for the numbers",
+		"Do not use `AskUserQuestion` for it, in Claude Code or in the middle of `/plan` either",
+		"may hide what you wrote before it",
 		" 6. Record the answer",
+		"| Structured prompts | Numbered choices in the message that ends the turn, not `AskUserQuestion` | Numbered choices in the message that ends the turn |",
 	)
+	if n := strings.Count(text, "AskUserQuestion"); n != 2 {
+		t.Errorf("the text names AskUserQuestion %d times, want 2: where it says not to use it", n)
+	}
 }
 
 // spacedText returns a file with each run of white space as one blank, so a line

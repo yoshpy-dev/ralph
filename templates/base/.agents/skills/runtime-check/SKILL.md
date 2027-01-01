@@ -50,19 +50,17 @@ answered, and what was built. `--help` explains its commands. Its names, such as
    the tool ([Tools](#tools)), new dependencies, the change to CI, and about how much
    longer each test run takes. Have it ready, but do not write it to the user yet.
 4. Run `./scripts/runtime-check.sh proposed <name>...` with every name you propose
-   for. Make it the last command before the proposal: where you wait for numbers,
-   your turn ends with the question, and a note left for later is lost when the user
-   does not answer. Until they answer, the body of each PR says that they have not.
-5. Write the proposal as one message: the whole table, and the question which to
-   build, with "build nothing" always among the choices. The user may see only this
-   message, and nothing that you thought or wrote before a command, so never point
-   to a table "above". In Claude Code ask with `AskUserQuestion` and `multiSelect`,
-   right after the table. The table may be hidden while the question is open, so the
-   question says by itself what is being chosen and what comes with it (new
-   dependencies, the change to CI), and the description of each feature gives why it
-   is worth a check and the tool. A question holds four options, so put at most three
-   features and "build nothing" into each. In Codex, or where that tool is missing,
-   number the choices and wait for the numbers.
+   for. Make it the last command before the proposal: your turn ends with the
+   proposal, and a note left for later is lost when the user does not answer. Until
+   they answer, the body of each PR says that they have not.
+5. End your turn with the proposal, as one message in this order: the full answer to
+   what the user asked for, when that was something else (in `/plan`, that the plan
+   goes on once they have answered); the whole table; and numbered choices, with
+   "build nothing" always among them. Then wait for the numbers. The user may see
+   only this message, and nothing that you thought or wrote before a command, so
+   never point to an answer or a table "above". Do not use `AskUserQuestion` for it,
+   in Claude Code or in the middle of `/plan` either: its open question may hide what
+   you wrote before it, and holds the user up until they answer.
 6. Record the answer, for every name you proposed for:
    - They want nothing: `./scripts/runtime-check.sh answer <name>... none`. Tell them
      that this clone does not ask again, and that the answer reaches the repository,
@@ -141,7 +139,7 @@ the conventions in AGENTS.md and `.codex/AGENTS.override.md`.
 |--------|-------------|-------|
 | Skill invocation | `/skill-name` slash command | `$skill-name` mention or the `/skills` menu (avoid the `/skill-name` form — it collides with built-ins) |
 | Skill body path | `.claude/skills/<name>/SKILL.md` | `.agents/skills/<name>/SKILL.md` |
-| Structured prompts | `AskUserQuestion` | Numbered options printed to stdout, awaiting a digit reply |
+| Structured prompts | Numbered choices in the message that ends the turn, not `AskUserQuestion` | Numbered choices in the message that ends the turn |
 | Recording an answer | `./scripts/runtime-check.sh` writes into the git directory | The sandbox may refuse that; the script then says so, and you ask to run it outside the sandbox |
 
 The drift check (`./scripts/check-skill-sync.sh`) cross-checks both bodies and
