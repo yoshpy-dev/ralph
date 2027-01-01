@@ -1,7 +1,7 @@
 # watch-stall
 
-- Status: Approved
-- Approved: 2027-01-01 sha256:c87e180d3cdb
+- Status: Draft
+- Approved: TBD
 - Owner: Claude Code
 - Date: 2027-01-01
 - Related request: issue #390(分割計画 flow-improve-2 の機能 watch-stall)
@@ -88,7 +88,7 @@ leader が考えているか待っているだけのときに、停滞(stall)の
 - 手番の始まり: `herdr agent get` の `agent_status` が `working` で、`state_change_seq` が前の周期と同じあいだを 1 つの手番と数え、最初の周期の時刻を覚える。`working` でなくなれば消し、`state_change_seq` が変われば数え直す。この番号は claude でも codex でも状態が変わるたびに増えるので、手番の途中に文が変わらない codex でも働く。番号のない返事では `working` が続いたことだけで数える
 - 最後に動いた時刻: `agent get` の文が前の周期と違った最後の周期の時刻
 
-画面は、時間の条件のどちらかが成り立った周期にだけ 1 回読む。今の利用上限の読みと同じ 1 回を使い、読んだ文から利用上限、API のエラー、手番の終わりを見分ける。
+画面は、時間の条件のどちらかが成り立った周期にだけ 1 回読む。今の利用上限の読みと同じ 1 回を使い、読んだ文から利用上限、API のエラー、手番の終わりを見分ける。読み方は `ralph org resume` と同じ `readSeatScreen` にする。claude の入力欄に文字があるときだけ、その 1 回の中で色付きの読みが 1 回増える(API のエラーで止まった画面の薄い案内を、下書きと見分けるため)。
 
 ### 2. leader の stall を決める
 
@@ -120,6 +120,7 @@ leader 以外の座席が次をすべて満たすとき、leader はその結果
 - leader の stall: 同じ条件の最後の件が resolve されてから 30 分は、同じ状態なら新しい ALERT も件も出さない。条件がいったん下りて立ったときも同じ。30 分を過ぎて条件が成り立っていれば、立ったままでも新しい件を出す
 - 同じ状態とは、`CAUSE` が閉じた件と同じで、resolve のあとに、leader 宛ての event も、org の `sent` も、座席から leader への行もないこと。`stopped_on_error` では、resolve のあとに leader が動いていないことも加える(続けたあとにまた止まったら、30 分を待たずに出す)。閉じた件に `CAUSE` がない(前の版の件)ときと、受信箱が読めないときは、同じ状態とは見ない
 - ほかの座席の stall と `result_missing`: 条件が立ったままで、最後の ALERT の時刻と、その件の resolve の時刻の遅いほうから 30 分たったら、もう 1 度 ALERT を leader に送る。ALERT が leader の返事待ちのあいだと、件が open か acked のあいだは送らない。条件が下りて立ったときは今のまま(抑えない)
+- leader の stall の件が open か acked のあいだに、違う理由で立ったら、`recurred` の note に今の理由を書く
 - leader の返事: ほかの座席の ALERT に対し、leader が見張りの名前(`watchdog`)宛てに agmsg で送った行が ALERT の時刻よりあとにあれば、leader が動いたとみなし、件にしない。今の判定(チーム全体の直近 20 行にある leader の行の数)は、古い行が押し出されると増えないので、時刻で見る判定を足す。leader の雛形に、画面を読んで待つと決めたら `watchdog` に 1 行返すことを書く。返したあとも座席が止まったままなら、上の 30 分の再通知が届く
 - liveness、scope_change、usage_limited は変えない
 
@@ -160,7 +161,7 @@ Critical forks: None
 
 コード、決まり、標本のどれかで決まったか、あとから小さく直せるので、人に選んでもらう分かれ目はない。次の 4 つは、受け入れ条件の読み方に関わるので、承認のときに見てもらう。
 
-- D1 長い手番と結果待ちが重なったとき。claude の leader は、結果の届いていない TASK があっても、手番が 30 分を超えたら通知する。codex の leader だけは、結果の届いていない TASK があるあいだ通知しない。codex は手番の中で座席を待つので、通知すると長い TASK のたびに誤報になる。claude を同じにしないのは、手番の途中の claude では `agent get` の文が変わり続け、見張りが「leader が動いた」と読んで座席の ALERT を消すためで、固まった leader を知らせる道がなくなる。codex では文が変わらないので、座席の ALERT が `deadman_minutes` のあとに件になる。director の DECISION が届いて消えたときは、D3 の再通知が道になる
+- D1 長い手番と結果待ちが重なったとき。claude の leader は、結果の届いていない TASK があっても、手番が 30 分を超えたら通知する。codex の leader だけは、結果の届いていない TASK があるあいだ通知しない。codex は手番の中で座席を待つので、通知すると長い TASK のたびに誤報になる。claude を同じにしないのは、手番の途中の claude では `agent get` の文が変わり続け、見張りが「leader が動いた」と読んで座席の ALERT を消すためで、固まった leader を知らせる道がなくなる。codex では文が変わらないので、座席の ALERT が `deadman_minutes` のあとに件になる。director の DECISION が届いて消えたときは、D3 の再通知が道になる。結果が届いたあとの codex の leader は、手番の始まりと、座席から leader への最後の行の遅いほうから `leader_turn_minutes` を数える(2027-01-02 に足した)。手番の始まりから数えると、30 分を超えた TASK の結果が届いた次の周期に必ず件が出て、避けたい誤報が待ちの終わりに移るだけになる。このため、結果を受け取った直後に固まった codex の leader の通知は、結果が届いてから 30 分後になる。履歴が読めないときは手番の始まりから数える
 - D2 入力待ちの時計の起点。今は、15 分より長い手番を終えた leader に、終えて約 30 秒で件が出る。最後に動いてから 15 分を数えるように直すので、この場面の通知は最大 15 分遅くなる。今の設定の説明(台帳と画面のどちらも 15 分変わらない)と同じ動きになる。API のエラーで止まった leader は、今の時計のままにする
 - D3 ほかの座席の再通知。leader が結果を待つあいだ黙るので、座席の ALERT が一度消えると、どこからも通知が出なくなる。今は leader の stall がその代わりをしていた。座席の条件が続いていれば 30 分ごとに leader に ALERT を送り直し、この穴をふさぐ。抑える側(30 分の前には出さない)は leader の stall だけにする。ほかの座席は ALERT で起こされないので、条件が下りて立つのは実際に動いた印で、抑えると今は届く通知が届かなくなる
 - D4 判定が分からないときは、通知する向きにする。履歴が読めない、受信箱が読めない、閉じた件の理由が分からない、のどれでも待っているとも同じ状態とも見ない。例外は画面が読めない `working` の leader で、手番の途中と見る(30 分で区切られる)
@@ -178,7 +179,7 @@ Critical forks: None
 
 - [ ] AC1 `docs/evidence/watch-leader-stall-causes-2027-01-01.md` が、9 件それぞれの ALERT の時刻、最後の event、そのときの leader の様子と、共通の原因を書いている。9 件の様子を表に並べたテストがあり、どの件も、直したあとの見張りでは記録の時刻に stall を立てない
 - [ ] AC2 手番の途中の leader(`working` で同じ `state_change_seq`)に、`leader_turn_minutes` までは ALERT も件も出ず、超えた周期に `CAUSE: long_turn` の件が 1 つ出る。`agent get` の文が変わり続ける claude の画面でも、変わらない codex の画面でも同じになる。番号が変わると数え直す
-- [ ] AC3 leader の手番が 30 分を超え、結果の届いていない TASK があるとき、claude の leader では件が出て、codex の leader では出ない
+- [ ] AC3 leader の手番が 30 分を超え、結果の届いていない TASK があるとき、claude の leader では件が出て、codex の leader では出ない。結果が届いたあとの codex の leader には、届いた時刻から `leader_turn_minutes` までは件が出ず、超えた周期に `CAUSE: long_turn` の件が出る。claude の leader は、結果が届いても手番の始まりから数える。座席の履歴が読めないときは、codex の leader も手番の始まりから数える
 - [ ] AC4 手番を終えた leader に、結果の届いていない TASK を持つ座席があるあいだ、stall の件が出ない。その座席が手番を終えて待っていても同じ。RESULT か REVIEW が届いたあとは、届いた時刻から `stall_minutes` を過ぎるまで出ない
 - [ ] AC5 次のどれでも、leader が待っているとは見ず、通知が届く。座席の `agent get` が失敗した、履歴が読めない、履歴が遡れない、座席が QUESTION か BLOCKED で leader の答えを待っている、TASK のあとに STOP が送られた
 - [ ] AC6 API のエラーで止まった画面の leader に、結果を待っている TASK、動いている座席、片付いていない件のどれがあっても、今の時間の条件で `CAUSE: stopped_on_error` の件が出る
@@ -197,6 +198,7 @@ Critical forks: None
 1. S1 設定 `leader_turn_minutes` とその説明(AC11) — verify: `test -z "$(gofmt -l internal/config)" && go vet ./internal/config/ && GOFLAGS="-timeout=30m $(go env GOFLAGS)" go test ./internal/config/`
 2. S2 手番と静止の時計、画面の 1 回の読み、`CAUSE` と本文(AC2、AC6、AC7、AC1 の手番の途中の 4 件と相談待ちの 1 件) — verify: `test -z "$(gofmt -l internal/org)" && go vet ./internal/org/ && GOFLAGS="-timeout=30m $(go env GOFLAGS)" go test ./internal/org/`
 3. S3 結果を待っている TASK と codex の例外(AC3、AC4、AC5、AC1 の結果待ちの 4 件) — verify: `test -z "$(gofmt -l internal/org)" && go vet ./internal/org/ && GOFLAGS="-timeout=30m $(go env GOFLAGS)" go test ./internal/org/`
+   - S3b 結果が届いたあとの codex の手番の時計(AC3 の後半、D1)。S4 のあとに別のコミットにする — verify: `test -z "$(gofmt -l internal/org)" && go vet ./internal/org/ && GOFLAGS="-timeout=30m $(go env GOFLAGS)" go test ./internal/org/`
 4. S4 閉じたあとの 30 分、ほかの座席の再通知、leader の返事(AC8、AC9、AC10) — verify: `test -z "$(gofmt -l internal/org)" && go vet ./internal/org/ && GOFLAGS="-timeout=30m $(go env GOFLAGS)" go test ./internal/org/`
 5. S5 help、雛形、文書と写し(AC13) — verify: `test -z "$(gofmt -l internal/cli internal/org)" && go vet ./internal/cli/ ./internal/org/ && GOFLAGS="-timeout=30m $(go env GOFLAGS)" go test -run 'Watch|Skill|Prompt|Messaging' ./internal/cli/ ./internal/org/ && GOFLAGS="-timeout=30m $(go env GOFLAGS)" go test ./internal/scaffold/ && ./scripts/check-sync.sh && ./scripts/check-skill-sync.sh`
 6. S6 実機の確かめと記録(AC12) — verify: `test -s docs/evidence/watch-leader-stall-live-2027-01-01.md && go build ./...`
