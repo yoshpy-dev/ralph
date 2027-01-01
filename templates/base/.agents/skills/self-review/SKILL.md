@@ -110,9 +110,10 @@ has the whole form.
 
 ## Output
 
-- `docs/reports/self-review-<date>-<slug>.md`: the day of the first review, and
-  the slug of the plan's file name. Step 2 of the next review or `/pr` commits
-  it, with its event
+- `docs/reports/self-review-<date>-<slug>.md`: the day of the first review in
+  UTC, as in the report of the checks, and the slug of the plan's file name.
+  Step 2 of the next review commits it with its event, or `/implement` step 13.c
+  when no other review follows
 - findings with a severity and a kind
 - a verdict with evidence for each acceptance criterion
 - merge or no-merge recommendation: no merge with a CRITICAL finding or a

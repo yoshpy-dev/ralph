@@ -6,8 +6,9 @@ When and how to delegate work to subagents. Pipeline order is defined in `post-i
 
 After `/implement` completes, run `./scripts/run-checks.sh`. It runs the static
 checks (`./scripts/run-static-verify.sh`) and the tests
-(`./scripts/run-test.sh`), and no subagent does. Once it exits 0, run the rest
-of the post-implementation pipeline through the phase-specific subagents below:
+(`./scripts/run-test.sh`), and no subagent does. Then run
+`./scripts/run-checks.sh --status`, and only when it exits 0, run the rest of
+the post-implementation pipeline through the phase-specific subagents below:
 
 | Step | Subagent | Skill | Purpose |
 |------|----------|-------|---------|
@@ -29,7 +30,8 @@ the sync-docs report names the commit that was reviewed.
 ```
 script: run ./scripts/run-checks.sh
   → it produces docs/reports/checks-*.md
-  → if it does not exit 0: fix what it names and run it again before continuing
+  → if ./scripts/run-checks.sh --status does not exit 0: fix what the run names
+    and run it again before continuing
 
 reviewer: run /self-review for the current diff against plan <slug>
   → reviewer produces docs/reports/self-review-*.md

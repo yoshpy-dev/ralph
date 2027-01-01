@@ -247,11 +247,13 @@ for face in .claude .agents templates/base/.claude templates/base/.agents; do
   has "step 13 stops for a finding or a criterion" "$implement" "    b. " "    c. " \
     'stop for a CRITICAL finding or a criterion that is `not met`'
   has "step 13 asks after a review fix whether the checks still hold" "$implement" "    b. " "    c. " \
-    'When `./scripts/run-checks.sh --status` still exits 0, which it does after a fix in docs or records only, start again from the first step of b, else from a.'
+    'When `./scripts/run-checks.sh --status` still exits 0, which it does after a fix in docs or records only, run b again with a new `/self-review`, else start again from a.'
   has "step 13 decides each row of stale code" "$implement" "    c. " "    d. " \
     'For each row under `## Stale, but not a doc` in its report, either fix it now, commit, and start again from a, or write it into `docs/tech-debt/` for later.'
-  has "step 13 commits what sync-docs left" "$implement" "    c. " "    d. " \
-    'commit the edited docs, the reports, and the insight events as one commit: `/cross-review` reads only commits'
+  has "step 13 commits what is left before /cross-review, the plan included" "$implement" "    c. " "    d. " \
+    'Before d, commit what is not committed yet as one commit: the edited docs, the reports, the insight events, and the plan, in which `/sync-docs` ticks boxes.'
+  has "step 13 says what the review has committed already" "$implement" "    c. " "    d. " \
+    'Step 2 of `/self-review` has already committed the report and the events of the checks.'
   has "step 13 asks after the docs are committed whether the checks still hold" "$implement" "    c. " "    d. " \
     'Then run `./scripts/run-checks.sh --status` once more, and start again from a unless it exits 0'
   has "step 13 goes on to /cross-review" "$implement" "    d. " "    e. " '**Invoke `/cross-review`'
@@ -285,8 +287,12 @@ for face in .claude .agents templates/base/.claude templates/base/.agents; do
   has "the gate has no exception" "$pr" "1. " "2. " 'do NOT create the PR; there is no exception'
   has "a doc that nobody reviewed starts the pipeline again" "$pr" "2. " "3. " \
     'start again from `./scripts/run-checks.sh`'
+  has "the output decides, not the exit code" "$pr" "2. " "3. " \
+    'it has to print nothing. Judge by the output, not by the exit code: with nothing to print, the commands exit 1.'
   has "both reports are about the same commit" "$pr" "2. " "3. " \
     'its `- Reviewed commit:` is the one in the self-review report'
+  has "the first two pre-checks say what to do when they fail" "$pr" "If pre-check 1 or 2 fails" "## " \
+    'If pre-check 1 or 2 fails, do what it says. If any other pre-check fails, stop and explain what is missing.'
   has "a changed history asks the gate again" "$pr" "3. **Scan the branch history" "4. " \
     'run `./scripts/run-checks.sh --pr-gate` again before the push'
   has "the result of the checks is removed with the other state" "$pr" "9. **Clear" "10. " \
@@ -312,6 +318,10 @@ for side in "" templates/base/; do
     'the severities, the verdicts of the acceptance criteria, and the lines `- Reviewed commit:`, `- Plan digest:`, and `Merge:` of the self-review report'
   has "a records-only fix leaves what /pr compares" "$rule" "$exception" "### CLI" \
     'the line `- Reviewed commit:` and the list under `## Changed docs` of the sync-docs report'
+
+  has "the subagents start when --status exits 0" "${side}.claude/rules/ralph/subagent-policy.md" \
+    "## Post-implementation pipeline for /implement" "### Execution" \
+    'Then run `./scripts/run-checks.sh --status`, and only when it exits 0, run the rest of the post-implementation pipeline'
 
   triage="${side}docs/reports/templates/cross-review-triage-report.md"
   for category in ACTION_REQUIRED WORTH_CONSIDERING; do
@@ -391,11 +401,13 @@ new_repo() {
   commit_all 'docs: sync the docs'
 }
 
-# compare — run the commands of /pr in the repository. Sets unlisted.
+# compare — run the commands of /pr in the repository. Sets unlisted and
+# compare_rc.
 compare() {
+  compare_rc=0
   _script="$(printf '%s\n' "$commands" |
     sed "s#<reviewed commit>#$reviewed#g; s#<sync-docs report>#docs/reports/sync-docs-2027-01-01-demo.md#g")"
-  unlisted="$(cd "$repo" && sh -c "$_script" 2>&1)" || true
+  unlisted="$(cd "$repo" && sh -c "$_script" 2>&1)" || compare_rc=$?
 }
 
 # found DESC WANTED — the commands print exactly WANTED.
@@ -415,6 +427,11 @@ if [ -z "$commands" ]; then
 else
   new_repo listed
   found "nothing is left when /sync-docs listed every doc it changed" ""
+  if [ "$compare_rc" -eq 1 ]; then
+    pass "the commands exit 1 with nothing to print, as the skill says"
+  else
+    fail "the commands exit $compare_rc with nothing to print; the skill says 1"
+  fi
 
   new_repo unlisted
   put docs/guide.md "changed by someone else"

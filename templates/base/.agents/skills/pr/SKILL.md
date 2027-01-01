@@ -18,14 +18,14 @@ Before creating a PR, confirm ALL of the following:
      git diff --numstat --no-renames <reviewed commit> -- docs/tech-debt | awk -F '\t' '$2 != 0 { print $3 }'
    } | grep -vxF -f <sync-docs report>
    ```
-   It prints each doc that changed and is not under `## Changed docs` in that report, and it has to print nothing. Lines added to `docs/tech-debt/` pass, also in the middle of a table, since `/self-review` and `/implement` write them after the review; a changed or removed line does not. The sync-docs report has to be about the same review, too: its `- Reviewed commit:` is the one in the self-review report. Otherwise there is a change that nobody reviewed: start again from `./scripts/run-checks.sh`.
+   It prints each doc that changed and is not under `## Changed docs` in that report, and it has to print nothing. Judge by the output, not by the exit code: with nothing to print, the commands exit 1. Lines added to `docs/tech-debt/` pass, also in the middle of a table, since `/self-review` and `/implement` write them after the review; a changed or removed line does not. The sync-docs report has to be about the same review, too: its `- Reviewed commit:` is the one in the self-review report. Otherwise there is a change that nobody reviewed: start again from `./scripts/run-checks.sh`.
 3. Raw evidence is saved in `docs/evidence/`.
 4. Branch name passes `./scripts/branch-name.sh validate "$(git branch --show-current)"`.
 5. You are NOT on main or master.
 6. `gh` CLI is available (if not, provide manual commands instead).
 7. If `.harness/state/standard-pipeline/active-plan.json` exists, it includes `worktree_path`, `branch`, and `worktree_state_id` for post-PR cleanup.
 
-If any pre-check fails, stop and explain what is missing.
+If pre-check 1 or 2 fails, do what it says. If any other pre-check fails, stop and explain what is missing.
 
 ## Steps
 

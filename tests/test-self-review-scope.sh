@@ -266,6 +266,8 @@ for file in $self_review_skill_files; do
     "Rewrite the same report to say what holds now" "$file"
   assert_joined_contains_exact "$file keeps the report's name on a later day" \
     "Keep its file name on a later day too" "$file"
+  assert_joined_contains_exact "$file says who commits the report" \
+    "Step 2 of the next review commits it with its event, or \`/implement\` step 13.c when no other review follows" "$file"
 
   # The insight event.
   assert_joined_contains_exact "$file gives the event the kinds" "--kind <kind>=<N>" "$file"
