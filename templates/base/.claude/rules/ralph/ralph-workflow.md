@@ -7,11 +7,11 @@ workflow guidance formerly in CLAUDE.md.
 
 - All skills (`/spec`, `/plan`, `/implement`, `/self-review`, `/verify`,
   `/test`, `/sync-docs`, `/cross-review`, `/pr`, `/audit-harness`, `/org`,
-  `/director`, `/drawio-figures`) are auto-invoked. The scaffold ships no
-  manual-trigger skill. `/drawio-figures` is only for the figure steps of
-  `/plan`, `/spec`, and `/pr`, and for the pages a feature org's leader and
-  `/director` draw by `/plan`'s `diagrams.md`, not for other requests for a
-  diagram.
+  `/director`, `/drawio-figures`, `/explain`) are auto-invoked. The scaffold
+  ships no manual-trigger skill. `/drawio-figures` is only for the figure steps
+  of `/plan`, `/spec`, and `/pr`, for the pages a feature org's leader and
+  `/director` draw by `/plan`'s `diagrams.md`, and for a figure the user asks
+  for in an `/explain` explanation, not for other requests for a diagram.
 - Use `/spec` when the request is too vague for `/plan`. `/spec` refines
   abstract ideas through decision-tree questioning with recommended answers,
   codebase exploration, web research, and interactive clarification. Issue-only
@@ -38,6 +38,10 @@ workflow guidance formerly in CLAUDE.md.
   `ralph org director attach`, handles the org inbox, and reports progress.
   A human can instead launch a headless director with
   `ralph org director start` (same skill, ended with `director stop`).
+- `/explain` answers how code works and how it came to be that way, by reading
+  only, in the language of the question. It changes no file, writes no
+  `path:line`, says so when no reason is on record, and draws a figure only
+  when the user asks for one.
 - After `/implement`, the post-implementation pipeline runs via subagents
   (`/self-review` → `/verify` → `/test` → `/sync-docs`), then `/cross-review`
   (inline, switch-gated), then `/pr`.
