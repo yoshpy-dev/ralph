@@ -268,10 +268,22 @@ codex_network_access = true
 # prompt).
 
 # [org.watchdog] configures `ralph org watch`'s two layers: a deterministic
-# pulse-layer timer (interval_seconds, stall_minutes) and an on-demand
-# semantic-judgment watcher layer (watcher_enabled, watcher_model), and how the
-# watch notifies the human of the ALERT items it sends (alert_notify). Absent
-# [org.watchdog] is fully compatible -- Load() backfills these exact defaults.
+# pulse-layer timer (interval_seconds, stall_minutes, leader_turn_minutes) and
+# an on-demand semantic-judgment watcher layer (watcher_enabled,
+# watcher_model), and how the watch notifies the human of the ALERT items it
+# sends (alert_notify). Absent [org.watchdog] is fully compatible -- Load()
+# backfills these exact defaults.
+# stall_minutes: how long a seat may show no sign of work before the watch
+# raises its stall. For a seat other than the leader the minutes count from
+# its last event in the ledger, and the stall is raised only while herdr's
+# answer about the seat is the same as in the cycle before. For a leader whose
+# turn ended they count from the latest of its last event in the ledger, the
+# last cycle in which herdr's answer about it changed, and the last line a seat
+# sent it. A leader whose screen shows that it stopped on an API error is
+# counted like any other seat.
+# leader_turn_minutes: a leader in the middle of a turn gets no stall until
+# that one turn has run for this many minutes. Must be >= 1, like
+# interval_seconds and stall_minutes. An absent key loads as 30.
 # alert_notify = "batch" (default): the watch sends one desktop notification
 # for each sending step (one deadline sweep, one org's deadman step) that
 # names how many ALERT items it sent and the oldest one (a step that sends one
@@ -284,6 +296,7 @@ codex_network_access = true
 [org.watchdog]
 interval_seconds = 30
 stall_minutes = 15
+leader_turn_minutes = 30
 watcher_enabled = true
 watcher_model = "haiku"
 alert_notify = "batch"

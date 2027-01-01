@@ -331,18 +331,33 @@ const (
 
 // OrgWatchdogConfig holds the `[org.watchdog]` settings for `ralph org
 // watch`'s two layers: a deterministic pulse-layer timer (IntervalSeconds,
-// StallMinutes) and an on-demand semantic-judgment watcher layer
-// (WatcherEnabled, WatcherModel), and how the watch notifies the human of
-// the ALERT items it sends (AlertNotify). See
+// StallMinutes, LeaderTurnMinutes) and an on-demand semantic-judgment
+// watcher layer (WatcherEnabled, WatcherModel), and how the watch notifies
+// the human of the ALERT items it sends (AlertNotify). See
 // docs/plans/archive/2026-08-02-org-runtime-watchdog.md for the full design.
 type OrgWatchdogConfig struct {
 	// IntervalSeconds is how often the pulse layer evaluates watch
 	// conditions (heartbeat stall, process liveness, scope change).
 	IntervalSeconds int `toml:"interval_seconds"`
-	// StallMinutes is the heartbeat-stall threshold: how long a seat's last
-	// manifest event time and herdr state_change_seq may both stay unchanged
-	// before the pulse layer treats it as stalled.
+	// StallMinutes is how long a seat may show no sign of work before the
+	// pulse layer treats it as stalled. Where the minutes are counted from
+	// depends on the seat. For a seat other than the leader: its last
+	// manifest event of any kind, while its `herdr agent get` reply is the
+	// same as in the cycle before (one IntervalSeconds ago, not StallMinutes
+	// ago). The result_missing condition of such a seat counts the same
+	// number of minutes from the later of its last TASK and the start of its
+	// wait for input. For the leader once its turn ended: the latest of its
+	// last manifest event, the last cycle in which its `herdr agent get`
+	// reply changed, and the last line a seat sent it; for a leader whose
+	// screen shows that it stopped on an API error: as for any other seat.
+	// While the leader's turn runs, LeaderTurnMinutes counts instead.
 	StallMinutes int `toml:"stall_minutes"`
+	// LeaderTurnMinutes is how long one turn of the leader may run before the
+	// pulse layer raises the leader's stall. A turn is the run of cycles in
+	// which herdr reports the leader as working with one state_change_seq. A
+	// leader in a turn shorter than that gets no stall, whatever
+	// StallMinutes says.
+	LeaderTurnMinutes int `toml:"leader_turn_minutes"`
 	// WatcherEnabled toggles the on-demand `claude -p` semantic-judgment
 	// watcher layer. When false, the pulse layer still runs (ALERT
 	// notifications) but never triggers the watcher.
@@ -854,11 +869,12 @@ func Default() Config {
 				CodexNetworkAccess: true,
 			},
 			Watchdog: OrgWatchdogConfig{
-				IntervalSeconds: 30,
-				StallMinutes:    15,
-				WatcherEnabled:  true,
-				WatcherModel:    "haiku",
-				AlertNotify:     AlertNotifyBatch,
+				IntervalSeconds:   30,
+				StallMinutes:      15,
+				LeaderTurnMinutes: 30,
+				WatcherEnabled:    true,
+				WatcherModel:      "haiku",
+				AlertNotify:       AlertNotifyBatch,
 			},
 			Director: OrgDirectorConfig{
 				Enabled:        true,
@@ -1073,6 +1089,9 @@ func validateLoaded(cfg *Config) error {
 	}
 	if cfg.Org.Watchdog.StallMinutes < 1 {
 		return fmt.Errorf("[org.watchdog].stall_minutes must be >= 1, got %d", cfg.Org.Watchdog.StallMinutes)
+	}
+	if cfg.Org.Watchdog.LeaderTurnMinutes < 1 {
+		return fmt.Errorf("[org.watchdog].leader_turn_minutes must be >= 1, got %d", cfg.Org.Watchdog.LeaderTurnMinutes)
 	}
 	if cfg.Org.Watchdog.WatcherEnabled && cfg.Org.Watchdog.WatcherModel == "" {
 		return fmt.Errorf("[org.watchdog].watcher_model must be non-empty when watcher_enabled is true")
