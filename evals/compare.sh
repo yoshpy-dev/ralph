@@ -113,7 +113,8 @@ HOOK
 # shellcheck disable=SC2016  # a jq program
 COMPARE_FILTER='
   def mean: if length == 0 then 0 else add / length end;
-  def no_file: .passed == false and (.explanation // "" | test("^grader threw: .* does not exist$"));
+  def no_file: .passed == false
+    and (.explanation // "" | test("^grader threw: .*\\bgrader focus file \".*\": path \".*\" does not exist$"));
   def judged: .judgeVotes | type == "array" and length == $votes and all(.[]; type == "boolean");
   def fine: .error == null and .aborted == null and .skippedPaidGraders != true
     and (.score | type == "number" and . >= 0 and . <= 1)

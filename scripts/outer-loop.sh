@@ -66,7 +66,9 @@ Usage:
   ./scripts/outer-loop.sh record-failure < <payload>
       Keep a failed Bash command when its error has one of four forms. stdin is
       the JSON of a PostToolUseFailure hook. The command itself is not kept, and
-      neither is what follows a = or the user part of a URL.
+      neither are what follows a =, the user part of a URL, and the word at a
+      syntax error. A failure whose command name has 16 or more characters, with
+      both letters and digits, is not kept at all: the name can be a secret.
   ./scripts/outer-loop.sh list [--all]
       Show the kinds that occurred twice or more and are not handled yet, with
       what they rest on. --all shows every kind, the handled ones too.
@@ -214,32 +216,38 @@ cmd_note() {
 # ─── record-failure ──────────────────────────────────────────────────────────
 
 # Only failures that a check or the environment can prevent are kept, one
-# record for each kind in the error. Each form is anchored to the start of the
-# line, as a shell or a command prints it, so that the same words in the output
-# of a test or a search do not count. A name that is not a plain command name
-# of at most 32 characters is left out.
+# record for each kind in the error. A line counts only when it starts as a
+# shell starts its messages (zsh:, /bin/bash:, (eval):3:, or ./x.sh: line 3:)
+# or, for a wrong option, with the name of the command. So the same words in the
+# output of a test, in what a search found, or in these records do not count.
+#
+# A name that is not a plain command name of at most 32 characters is left out.
+# So is one of 16 or more with both letters and digits: a space too many in
+# "KEY= value command" puts a secret in the place of the command.
 #
 # The record has the line that matched and not the command: a command can hold a
 # secret. The line can too (zsh prints a whole URL as "no matches found"), so
-# the rest of it after the first = is left out, and so is the user part of a
-# URL. Then it is cut at 160 characters.
+# the rest of it after the first = is left out, and so are the user part of a
+# URL and the word at a syntax error. Then it is cut at 160 characters.
 # shellcheck disable=SC2016  # $ts and $line are jq variables
 FAILURE_FILTER='
-  def hide_values: sub("://.*@"; "://…@") | sub("=.+"; "=…");
-  def name: sub("^.*/"; "") | select(test("^[A-Za-z0-9][A-Za-z0-9._+-]{0,31}$"));
-  # The command of "<command>: illegal option -- x". The parts between the name
-  # and the message, as in "bash: line 1: read: -x: invalid option", are not it.
-  def option_command:
-    split(": ") | map(select(test("^(-.*|line [0-9]+|error)$") | not)) | last // "";
+  def hide_values: sub("://.*@"; "://…@") | sub("=.+"; "=…")
+    | sub("(?<what>(syntax|parse) error near) .+"; "\(.what) …");
+  def name: sub("^.*/"; "") | select(test("^[A-Za-z0-9][A-Za-z0-9._+-]{0,31}$"))
+    | select(length < 16 or (test("[A-Za-z]") and test("[0-9]") | not));
+  # What a shell says after the start of the line.
+  def said:
+    capture("^(((/[^ :]*/)?-?(ba|z|k|da)?sh|\\(eval\\))(:[0-9]+)?(: line [0-9]+)?|[^ :]+: line [0-9]+): (?<said>.+)$")
+    | .said;
   def failure_kind:
-    ( capture("^[^ ]+: command not found: (?<name>[^ ]+)$")
-      // capture("^([^ ]+: (line [0-9]+: )?)?(?<name>[^ :]+): command not found$")
-      | .name | name | "command-not-found-" + . )
-    // ( capture("^(?<who>[^ ]+(: (line [0-9]+|[^ ]+))*): (illegal|invalid|unrecognized) option\\b")
-      | .who | option_command | name | "bad-option-" + . )
-    // ( select(test("^[^ ]+: no matches found: ")) | "shell-no-match" )
-    // ( select(test("^[^ ]+: (-c: )?(line [0-9]+: )?(syntax error near unexpected token|parse error near) "))
-      | "shell-syntax-error" )
+    ( said
+      | ( capture("^command not found: (?<name>[^ ]+)$") // capture("^(?<name>[^ :]+): command not found$")
+          | .name | name | "command-not-found-" + . )
+        // ( select(startswith("no matches found: ")) | "shell-no-match" )
+        // ( select(test("^((-c|eval): line [0-9]+: )?(syntax error near unexpected token|parse error near) "))
+          | "shell-syntax-error" ) )
+    // ( capture("^(?<name>[^ :]+): (illegal|invalid|unrecognized) option\\b")
+      | .name | name | select(. != "error") | "bad-option-" + . )
     // empty;
   select(type == "object" and .tool_name == "Bash" and (.error | type) == "string")
   | (.session_id | if type == "string" and . != "" then . else "unknown" end) as $session
@@ -328,7 +336,7 @@ REPORT_AWK='
   mode == "kinds" && /^## Fixed findings *$/ { print "fixed\t" FILENAME ":" FNR "\t" slug }'
 
 # tagged_reviews — the rows with a kind, and the events with finding_kinds as
-# "event <where> <json>". awk reads only the reports that have the word Kind:
+# "event <where> <json>". awk reads only the reports that have the word kind:
 # there are hundreds without one, and a session start waits for this.
 tagged_reviews() {
   local file
@@ -340,7 +348,7 @@ tagged_reviews() {
   if [ "${#reports[@]}" -gt 0 ]; then
     while IFS= read -r file; do
       with_kind+=("$file")
-    done < <(LC_ALL=C grep -lF Kind "${reports[@]}")
+    done < <(LC_ALL=C grep -liF kind "${reports[@]}")
   fi
   if [ "${#with_kind[@]}" -gt 0 ]; then
     LC_ALL=C awk -v mode=kinds "$REPORT_AWK" "${with_kind[@]}" || return 1
@@ -503,6 +511,13 @@ claim_lock() {
   (set -C && printf '%s\n' "$$" >"$LOCK_DIR/pid") 2>/dev/null && HAVE_LOCK=1
 }
 
+# is_running <pid> — kill -0 also fails for a process that it may not signal, as
+# one outside the sandbox that this script runs in. Only the message tells.
+is_running() {
+  local error
+  error="$(LC_ALL=C kill -0 "$1" 2>&1)" || [[ "$error" != *"No such process"* ]]
+}
+
 # take_over_lock <owner> — take the lock of an owner that is gone. Of several
 # waiting processes, only the one that makes the takeover directory goes on, and
 # it reads the pid again: another may have taken the lock over since.
@@ -527,7 +542,7 @@ take_lock() {
   trap 'exit 1' HUP INT TERM
   while ! { mkdir "$LOCK_DIR" 2>/dev/null && claim_lock; }; do
     owner="$(lock_owner)"
-    if [[ "$owner" =~ ^[1-9][0-9]*$ ]] && kill -0 "$owner" 2>/dev/null; then
+    if [[ "$owner" =~ ^[1-9][0-9]*$ ]] && is_running "$owner"; then
       same=0
     elif [ "$owner" = "$seen" ]; then
       same=$((same + 1))
