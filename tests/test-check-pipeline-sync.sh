@@ -288,7 +288,9 @@ for face in .claude .agents templates/base/.claude templates/base/.agents; do
   has "a doc that nobody reviewed starts the pipeline again" "$pr" "2. " "3. " \
     'start again from `./scripts/run-checks.sh`'
   has "the output decides, not the exit code" "$pr" "2. " "3. " \
-    'it has to print nothing. Judge by the output, not by the exit code: with nothing to print, the commands exit 1.'
+    'The commands have to print nothing. Judge by the output, not by the exit code, which is 0 either way.'
+  has "the list of /sync-docs hides nothing after its commit" "$pr" "2. " "3. " \
+    'and each doc, listed or not, that changed after the commit `synced`'
   has "both reports are about the same commit" "$pr" "2. " "3. " \
     'its `- Reviewed commit:` is the one in the self-review report'
   has "the first two pre-checks say what to do when they fail" "$pr" "If pre-check 1 or 2 fails" "## " \
@@ -347,8 +349,8 @@ done
 
 # --- C. the docs that changed after the review -------------------------------------
 
-# The first code fence under pre-check 2 of /pr: two commands, with
-# <reviewed commit> and <sync-docs report> to fill in.
+# The first code fence under pre-check 2 of /pr, with <reviewed commit> and
+# <sync-docs report> to fill in.
 commands="$(block .claude/skills/pr/SKILL.md "2. " "3. " |
   awk '/^ *```/ { if (inside) exit; inside = 1; next } inside { sub(/^   /, ""); print }')"
 
@@ -373,9 +375,10 @@ commit_all() {
   }
 }
 
-# new_repo NAME — a repository with one reviewed commit, and the report of a
-# /sync-docs run that changed README.md and a doc with a name in Japanese.
-new_repo() {
+sync_report=docs/reports/sync-docs-2027-01-01-demo.md
+
+# reviewed_repo NAME — a repository with one commit, which was reviewed.
+reviewed_repo() {
   repo="$_tmp/$1"
   mkdir -p "$repo"
   in_repo init -q
@@ -387,17 +390,30 @@ new_repo() {
   put main.go "package main"
   commit_all 'feat: the reviewed commit'
   reviewed="$(in_repo rev-parse HEAD)"
-  put README.md "new"
-  put "docs/使い方.md" "new"
+}
+
+# sync_docs TEXT — what a /sync-docs run leaves before its commit: TEXT in
+# README.md and in a doc with a name in Japanese, and the report, which lists
+# every doc that is not committed.
+sync_docs() {
+  put README.md "$1"
+  put "docs/使い方.md" "$1"
   put docs/reports/self-review-2027-01-01-demo.md "report"
   put docs/insights/events/2027-01-01-demo.jsonl "{}"
   put docs/plans/active/2027-01-01-demo.md "plan"
   {
     # shellcheck disable=SC2016 # the code fence is Markdown
-    printf '# Sync-docs report\n\n- Reviewed commit: %s\n\n## Changed docs\n\n```text\n' "$reviewed"
+    printf '# Sync-docs report\n\n- Reviewed commit: `%s`\n\n## Changed docs\n\n```text\n' "$reviewed"
     in_repo diff --name-only
     printf '```\n\n## Left as they are\n\ndocs/guide.md is still right\n'
-  } > "$repo/docs/reports/sync-docs-2027-01-01-demo.md"
+  } > "$repo/$sync_report"
+}
+
+# new_repo NAME — a repository with a reviewed commit and a committed
+# /sync-docs run.
+new_repo() {
+  reviewed_repo "$1"
+  sync_docs "new"
   commit_all 'docs: sync the docs'
 }
 
@@ -406,7 +422,7 @@ new_repo() {
 compare() {
   compare_rc=0
   _script="$(printf '%s\n' "$commands" |
-    sed "s#<reviewed commit>#$reviewed#g; s#<sync-docs report>#docs/reports/sync-docs-2027-01-01-demo.md#g")"
+    sed "s#<reviewed commit>#$reviewed#g; s#<sync-docs report>#$sync_report#g")"
   unlisted="$(cd "$repo" && sh -c "$_script" 2>&1)" || compare_rc=$?
 }
 
@@ -427,16 +443,17 @@ if [ -z "$commands" ]; then
 else
   new_repo listed
   found "nothing is left when /sync-docs listed every doc it changed" ""
-  if [ "$compare_rc" -eq 1 ]; then
-    pass "the commands exit 1 with nothing to print, as the skill says"
-  else
-    fail "the commands exit $compare_rc with nothing to print; the skill says 1"
-  fi
+  _clean_rc="$compare_rc"
 
   new_repo unlisted
   put docs/guide.md "changed by someone else"
   commit_all 'docs: change the guide'
   found "a committed doc that the report does not list, though its text names it" "docs/guide.md"
+  if [ "$_clean_rc" -eq 0 ] && [ "$compare_rc" -eq 0 ]; then
+    pass "the commands exit 0 with and without a doc to print, as the skill says"
+  else
+    fail "the commands exit $_clean_rc with nothing to print and $compare_rc with a doc; the skill says 0"
+  fi
 
   new_repo uncommitted
   put docs/guide.md "changed by someone else"
@@ -484,6 +501,57 @@ else
   else
     fail "all of 25 docs, more than the gate lists (got: $unlisted)"
   fi
+
+  # After the commit of /sync-docs, its list hides nothing.
+  new_repo edited-again
+  put README.md "changed by someone else"
+  found "an uncommitted second edit of a doc that the report lists" "README.md"
+  commit_all 'docs: change the readme'
+  found "a committed second edit of a doc that the report lists" "README.md"
+  printf '\nThe wording of the report is clearer.\n' >> "$repo/$sync_report"
+  commit_all 'docs: fix the wording of the report'
+  found "a second edit before a fix of the report's wording" "README.md"
+
+  new_repo records-only
+  put docs/reports/cross-review-triage-demo.md "triage"
+  commit_all 'docs: add the triage report'
+  printf '\nThe wording of the report is clearer.\n' >> "$repo/$sync_report"
+  commit_all 'docs: fix the wording of the report'
+  found "commits with records only, after /sync-docs, are allowed" ""
+
+  new_repo second-review
+  put main.go "package fixed"
+  commit_all 'fix: what the cross-review found'
+  reviewed="$(in_repo rev-parse HEAD)"
+  sync_docs "newer"
+  commit_all 'docs: sync the docs again'
+  found "a second review and /sync-docs run may change the same docs" ""
+  put README.md "changed by someone else"
+  commit_all 'docs: change the readme'
+  found "a second edit after the second /sync-docs run" "README.md"
+
+  reviewed_repo debt-synced
+  put docs/tech-debt/README.md "$(printf '| corrected |\n| last |')"
+  sync_docs "new"
+  commit_all 'docs: sync the docs'
+  printf '| second |\n' >> "$repo/docs/tech-debt/README.md"
+  commit_all 'docs: note a debt'
+  found "lines added to a tech debt file that the report lists are allowed" ""
+  put docs/tech-debt/README.md "$(printf '| rewritten |\n| last |\n| second |')"
+  commit_all 'docs: rewrite a debt'
+  found "a rewritten line in a tech debt file that the report lists" "docs/tech-debt/README.md"
+
+  # With no commit to compare with, the commands say so.
+  no_commit="$sync_report: not committed, or about another review"
+  reviewed_repo report-uncommitted
+  sync_docs "new"
+  found "a report that is not committed" "$no_commit"
+
+  new_repo other-review
+  put main.go "package fixed"
+  commit_all 'fix: what the cross-review found'
+  reviewed="$(in_repo rev-parse HEAD)"
+  found "a report about an earlier review" "$no_commit"
 fi
 
 printf '\ncheck-pipeline-sync tests: %s passed, %s failed, %s total\n' "$_pass" "$_fail" "$_total"

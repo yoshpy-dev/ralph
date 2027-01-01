@@ -11,14 +11,22 @@ Before creating a PR, confirm ALL of the following:
 1. `./scripts/run-checks.sh --pr-gate` exits 0. It asks that the checks passed for the current content, that the self-review report has no CRITICAL finding and every acceptance criterion `met`, and that neither the plan nor the code changed after that review. Run it while the plan is still in `docs/plans/active/` (Step 8 moves it). **Otherwise do NOT create the PR; there is no exception.** It prints every reason. Fix them, and start again from `./scripts/run-checks.sh` (`/implement` step 13.a), or from `/self-review` (13.b) when `./scripts/run-checks.sh --status` exits 0.
 2. No doc changed after the review but by `/sync-docs`. The gate lets docs pass and only lists them, 20 at most, because it cannot tell who changed them. Fill in the commit on the `- Reviewed commit:` line of the self-review report and the path of the sync-docs report (`docs/reports/sync-docs-<date>-<slug>.md`), and run this from the repository root:
    ```
-   set -- ':(exclude,glob)docs/reports/[a-z]*.md' ':(exclude)docs/evidence' ':(exclude)docs/insights/events' \
-     ':(exclude)docs/plans/active' ':(exclude)docs/plans/archive' ':(exclude)docs/tech-debt'
-   { git diff --name-only --no-renames <reviewed commit> -- "$@"
+   report=<sync-docs report>
+   changed_since() {
+     from="$1"
+     set -- ':(exclude,glob)docs/reports/[a-z]*.md' ':(exclude)docs/evidence' ':(exclude)docs/insights/events' \
+       ':(exclude)docs/plans/active' ':(exclude)docs/plans/archive' ':(exclude)docs/tech-debt'
+     git diff --name-only --no-renames "$from" -- "$@"
      git ls-files --others --exclude-standard -- "$@"
-     git diff --numstat --no-renames <reviewed commit> -- docs/tech-debt | awk -F '\t' '$2 != 0 { print $3 }'
-   } | grep -vxF -f <sync-docs report>
+     git diff --numstat --no-renames "$from" -- docs/tech-debt | awk -F '\t' '$2 != 0 { print $3 }'
+   }
+   synced="$(git log --format=%H -G '^- Reviewed commit:.*<reviewed commit>' <reviewed commit>..HEAD -- "$report" | tail -n 1)"
+   { changed_since <reviewed commit> | grep -vxF -f "$report"
+     if [ -n "$synced" ]; then changed_since "$synced"
+     else echo "$report: not committed, or about another review"; fi
+   } | sort -u
    ```
-   It prints each doc that changed and is not under `## Changed docs` in that report, and it has to print nothing. Judge by the output, not by the exit code: with nothing to print, the commands exit 1. Lines added to `docs/tech-debt/` pass, also in the middle of a table, since `/self-review` and `/implement` write them after the review; a changed or removed line does not. The sync-docs report has to be about the same review, too: its `- Reviewed commit:` is the one in the self-review report. Otherwise there is a change that nobody reviewed: start again from `./scripts/run-checks.sh`.
+   It prints each doc that changed after the review and is not under `## Changed docs` in that report, and each doc, listed or not, that changed after the commit `synced`. That is the first commit whose report names this review, the one with the edits of `/sync-docs`; a later fix of the report's wording does not move it. The commands have to print nothing. Judge by the output, not by the exit code, which is 0 either way. Lines added to `docs/tech-debt/` pass, also in the middle of a table, since `/self-review` and `/implement` write them after the review; a changed or removed line does not. The sync-docs report has to be about the same review, too: its `- Reviewed commit:` is the one in the self-review report. Otherwise there is a change that nobody reviewed: start again from `./scripts/run-checks.sh`.
 3. Raw evidence is saved in `docs/evidence/`.
 4. Branch name passes `./scripts/branch-name.sh validate "$(git branch --show-current)"`.
 5. You are NOT on main or master.
