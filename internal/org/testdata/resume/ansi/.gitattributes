@@ -1,0 +1,2 @@
+# The bytes herdr printed: its ansi format ends the lines with CR LF.
+*.ansi -text -whitespace

@@ -91,6 +91,16 @@ var usageLimitFixtureWants = map[string]usageLimitFixtureWant{
 	// Stopped on a network error, which resume continues: no usage limit.
 	"claude-enotfound.txt": {},
 
+	// The same of Claude Code 2.1.357 and 2.1.358.
+	"claude-error-dropped-2.1.357.txt":    {},
+	"claude-error-dropped-2.1.358.txt":    {},
+	"claude-error-529-2.1.357.txt":        {},
+	"claude-error-529-2.1.358.txt":        {},
+	"claude-error-after-tool-2.1.357.txt": {},
+	"claude-error-after-tool-2.1.358.txt": {},
+	"claude-error-400-2.1.357.txt":        {},
+	"claude-error-400-2.1.358.txt":        {},
+
 	// The CLI waits for Enter after a limit reset (an old session limit is
 	// above it), or waits or retries on its own after a limit or a network
 	// error. claude-continuing-automatically.txt has its waiting sentence in
@@ -100,6 +110,12 @@ var usageLimitFixtureWants = map[string]usageLimitFixtureWant{
 	"claude-continuing-automatically.txt": {},
 	"claude-retrying.txt":                 {},
 	"codex-network-waiting.txt":           {},
+	"claude-retrying-network-2.1.357.txt": {},
+	"claude-retrying-network-2.1.358.txt": {},
+	// The retry line names the limit, which UsageLimitScreen does not read.
+	"claude-retrying-5h-limit.txt":                {},
+	"claude-retrying-weekly-limit.txt":            {},
+	"claude-retrying-weekly-limit-after-tool.txt": {},
 
 	// A limit or an error quoted in a prompt, in a reply, or in a tool
 	// result, or an old one above a later reply: never a stop.
@@ -108,6 +124,7 @@ var usageLimitFixtureWants = map[string]usageLimitFixtureWant{
 	"claude-prompt-quotes-error-then-reply.txt":  {},
 	"claude-reply-error-paragraph.txt":           {},
 	"claude-reply-quotes-error.txt":              {},
+	"claude-reply-quotes-error-line.txt":         {},
 	"claude-tool-output-error-paragraph.txt":     {},
 	"claude-old-error-in-history.txt":            {},
 

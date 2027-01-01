@@ -1,0 +1,23 @@
+
+✻ Worked for 0s · done 5:14 PM
+
+❯ run echo
+
+  Ran 1 shell command
+
+⏺ ok
+
+✻ Worked for 0s · done 5:14 PM
+
+❯ run echo again
+
+∷ API Error: 400 mock invalid_request_error
+
+❯ say hi again
+
+∷ API Error: 400 mock invalid_request_error
+
+──────────────────────────────────────────────────────
+❯
+──────────────────────────────────────────────────────
+  ⏵⏵ bypass permissions on (shift+tab to cycle)

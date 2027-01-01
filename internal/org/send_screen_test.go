@@ -136,6 +136,23 @@ var sendScreenFixtureWants = map[string]sendScreenWant{
 		SendScreenBusy, sendScreenReasonWaiting,
 		"✻ Weekly    · Retrying in 29m (Nov 21 at 3pm) · attempt li…      1/55",
 	},
+	// claude 2.1.357 and 2.1.358, docs/evidence/claude-error-screens-probe-2027-01-01.md:
+	// an API error, whose input box holds a hint a read as text cannot tell
+	// from a draft; a turn that retries; and a reply that quotes an error.
+	"claude-error-dropped-2.1.357.txt":            {SendScreenUnknown, sendScreenReasonInputHasText, claudeErrorHint},
+	"claude-error-dropped-2.1.358.txt":            {SendScreenUnknown, sendScreenReasonInputHasText, claudeErrorHint},
+	"claude-error-529-2.1.357.txt":                {SendScreenUnknown, sendScreenReasonInputHasText, claudeErrorHint},
+	"claude-error-529-2.1.358.txt":                {SendScreenUnknown, sendScreenReasonInputHasText, claudeErrorHint},
+	"claude-error-after-tool-2.1.357.txt":         {SendScreenUnknown, sendScreenReasonInputHasText, claudeErrorHint},
+	"claude-error-after-tool-2.1.358.txt":         {SendScreenUnknown, sendScreenReasonInputHasText, claudeErrorHint},
+	"claude-error-400-2.1.357.txt":                {SendScreenUnknown, sendScreenReasonNoTurnEnd, claudeError400Line},
+	"claude-error-400-2.1.358.txt":                {SendScreenUnknown, sendScreenReasonNoTurnEnd, claudeError400Line},
+	"claude-retrying-network-2.1.357.txt":         {SendScreenBusy, sendScreenReasonWaiting, ""},
+	"claude-retrying-network-2.1.358.txt":         {SendScreenBusy, sendScreenReasonWaiting, ""},
+	"claude-retrying-5h-limit.txt":                {SendScreenBusy, sendScreenReasonWaiting, ""},
+	"claude-retrying-weekly-limit.txt":            {SendScreenBusy, sendScreenReasonWaiting, ""},
+	"claude-retrying-weekly-limit-after-tool.txt": {SendScreenBusy, sendScreenReasonWaiting, ""},
+	"claude-reply-quotes-error-line.txt":          {SendScreenIdle, sendScreenReasonTurnEnded, "✻ Cogitated for 0s · done 5:20 PM"},
 	"codex-network-waiting.txt": {
 		SendScreenBusy, sendScreenReasonWaiting,
 		"• Reconnecting... waiting for network (2m 56s • esc t… └ Connection failed: error sending request └ Tip: Use /mcp to list configured MCP tools.",

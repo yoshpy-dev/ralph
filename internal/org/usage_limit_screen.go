@@ -245,12 +245,14 @@ type usageLimitReset struct {
 // limit of issue #353 is a ⎿ line inside the block of a tool call
 // (`⏺ Monitor "..." stream ended`, then
 // `⎿  You've hit your weekly limit · resets Nov 21 at 3pm (Asia/Tokyo)`).
+// A glyph of table.FirstColumnGlyphs does not count, as text has no columns;
+// no screen had a limit of the turn after one.
 func usageLimitResetsIn(text string, table resumeSentenceTable) []usageLimitReset {
 	var out []usageLimitReset
 	for i := range text {
 		for _, g := range table.StopGlyphs {
 			rest, ok := strings.CutPrefix(text[i:], g)
-			if !ok {
+			if !ok || slices.Contains(table.FirstColumnGlyphs, g) {
 				continue
 			}
 			head := strings.TrimLeftFunc(rest, unicode.IsSpace)
@@ -315,17 +317,17 @@ func usageLimitWaitingFooter(driver, screen string, table resumeSentenceTable) (
 }
 
 // matchedStopSentence returns the stopped sentence of table that
-// findResumeStop finds at the start of block, the Line of a screen
+// resumeStopSentence finds at the start of block, the Line of a screen
 // ClassifyResumeScreen read as stopped: the candidate block (step 4 (c) of
 // the screen model), or the last result line of a tool call or a notice
 // and the block's lines after it (step 4 (c2)), which starts with the
 // result glyph and a usage limit sentence. It tries the sentences one at a
-// time in table order, as findResumeStop does, so the one it returns is
+// time in table order, as resumeStopSentence does, so the one it returns is
 // the one that made the screen stopped.
 func matchedStopSentence(block string, table resumeSentenceTable) (resumeSentence, bool) {
 	for _, s := range table.Stopped {
 		one := resumeSentenceTable{Stopped: []resumeSentence{s}, StopGlyphs: table.StopGlyphs}
-		if _, ok := findResumeStop(resumeBlock{text: block}, one); ok {
+		if _, ok := resumeStopSentence(block, one); ok {
 			return s, true
 		}
 	}

@@ -31,8 +31,8 @@ import (
 //     white space (`❯ say hi`, `› say hi`), starts a prompt block: a
 //     message the user sent, its wrapped lines included. And after a
 //     prompt line, the first line that starts with one of the driver's
-//     ItemGlyphs at its first column (claude ⏺; codex has none), or whose
-//     trimmed text starts with ⎿, starts a block of its own, which is no
+//     ItemGlyphs at its first column (claude ⏺ and ∷; codex has none), or
+//     whose trimmed text starts with ⎿, starts a block of its own, which is no
 //     prompt block; the ⎿ lines after it join that block. Claude Code
 //     2.1.312 prints a usage limit error as such a ⎿ line right under the
 //     prompt, with no blank line between them
@@ -45,6 +45,10 @@ import (
 //     it belong to that item (step 4 (c2)). An indented line that starts
 //     with one once trimmed (`  ⏺ API Error: ...`, a line of a seat's
 //     screen the user quoted in the prompt) stays in the prompt block.
+//     Claude Code 2.1.357 and later head an error or a notice of the CLI
+//     with ∷ in place of ⏺, and 2.1.357 drew one right under the prompt with
+//     no blank line (docs/evidence/claude-error-screens-probe-2027-01-01.md;
+//     docs/evidence/claude-agents-state-probe-2026-12-31.md).
 //  2. The input box. claude: the last line whose trimmed text starts with ❯.
 //     It is the input box only when the line right above it is a rule (a
 //     line of nothing but ─, U+2500, at least 10 of them) and a rule follows
@@ -87,15 +91,22 @@ import (
 //     exactly one such block is skipped and the block before it is the
 //     candidate, otherwise the last block is the candidate. Then, in order:
 //     (a) an enter-only sentence in the last block, the candidate, or a
-//     footer block: enter_only; (b) a waiting sentence in the same places:
-//     waiting; (c) a stopped sentence of the driver at the start of the
-//     candidate, which counts only when the candidate's text starts with
-//     one of the driver's StopGlyphs (claude ⏺ and ⎿, codex ■ and ⚠), then
-//     white space, then the sentence: stopped, with the candidate as Line;
+//     footer block: enter_only; (b) a waiting sentence in the same places,
+//     or, for claude, a last block that is the retry line of Claude Code
+//     2.1.357 and later (isClaudeRetryBlock): waiting; (c) a stopped sentence
+//     of the driver at the start of the candidate, which counts only when the
+//     candidate's text starts with one of the driver's StopGlyphs (claude ⏺,
+//     ⎿, and ∷, codex ■ and ⚠), then white space, then the sentence: stopped,
+//     with the candidate as Line. A ∷ counts here and in (c2) only at the
+//     first column, where the CLI draws it: Claude Code indents every line of
+//     a reply but its first by two columns, so a reply that quotes a seat's
+//     screen in a paragraph of its own (`  ∷ API Error: ...`) is no stop. The
+//     driver drops the white space at the start of what herdr printed, so a
+//     quote on the very first line of a read cannot be told from the CLI's;
 //     (c2) a usage limit on the last result line of a tool call or a notice
 //     (issue #373). Of the candidate's lines after its first, take the last
 //     one that starts with one of the driver's ResultGlyphs (claude ⎿) or
-//     ItemGlyphs (claude ⏺), or is a summary line of its
+//     ItemGlyphs (claude ⏺ and ∷), or is a summary line of its
 //     ToolOrNoticeHeads. That line and the candidate's lines after it,
 //     joined with single spaces as in step 1 (so a sentence the pane's
 //     width wrapped reads as one), must start with one of ResultGlyphs,
@@ -122,7 +133,7 @@ import (
 //     (`⎿  Interrupted`, a tool's output, an API error, which counts only at
 //     the candidate's start by (c), or the head of a reply below the limit).
 //     codex has no ResultGlyphs, so (c2) never applies to it;
-//     (d) otherwise unknown. The glyphs do not mark an error only: claude's
+//     (d) otherwise unknown. ⏺ and ⎿ do not mark an error only: claude's
 //     ⏺ starts every reply and its ⎿ every line printed under a prompt, so
 //     a reply whose first words are a stopped sentence (`⏺ API Error: ...`
 //     as the reply's own words) is still stopped. The sentences of (a) and
@@ -223,7 +234,7 @@ type resumeSentenceTable struct {
 	// do not mark an error only: claude's ⏺ starts every reply and its ⎿
 	// every line printed under a prompt, so a reply whose first words are a
 	// stopped sentence (`⏺ API Error: ...` as the reply's own words) still
-	// counts as stopped.
+	// counts as stopped. claude's ∷ starts only lines of the CLI itself.
 	StopGlyphs []string
 	// UsageLimit marks the stopped sentences that say the CLI hit a usage
 	// limit, not an API or network error: each is the Text of one entry of
@@ -251,8 +262,14 @@ type resumeSentenceTable struct {
 	// none, as no codex screen with a usage limit under a tool or a notice
 	// was seen, so (c2) never applies to it.
 	ResultGlyphs []string
+	// FirstColumnGlyphs are the ones of StopGlyphs and ItemGlyphs that count
+	// only on a line with no white space before it on the screen (claude's ∷).
+	// An indented one is a line that a reply, a prompt, or a tool's output
+	// quotes (resumeBlock.quotesGlyph).
+	FirstColumnGlyphs []string
 	// ItemGlyphs start an item of the conversation (claude's ⏺: a reply, a
-	// tool call, a notice). In step 4 (c2) a line that starts with one of
+	// tool call, a notice; and its ∷: an error or a notice of the CLI, since
+	// Claude Code 2.1.357). In step 4 (c2) a line that starts with one of
 	// them heads the item the result lines below it belong to. In step 1
 	// such a line right under a prompt, with the glyph at its first column,
 	// starts a block of its own instead of joining the prompt block; an
@@ -314,6 +331,9 @@ var resumeScreenSentences = map[string]resumeSentenceTable{
 			{"Press enter to continue", "docs: https://code.claude.com/docs/en/interactive-mode#wait-for-a-usage-limit-to-reset"},
 		},
 		Waiting: []resumeSentence{
+			// Claude Code 2.1.357 and later print `retrying in`, which is not
+			// here but in isClaudeRetryBlock: send looks for these sentences in
+			// every block of the turn, and a reply may say it too.
 			{"Retrying in", "seen: Claude Code 2.1.312, evidence 2026-11-07 section 3"},
 			// Case-sensitive on purpose: the line the conversation records
 			// when a wait starts reads `continuing automatically at` in
@@ -337,13 +357,17 @@ var resumeScreenSentences = map[string]resumeSentenceTable{
 		// prompt or a tool call. Both were seen before a stop on a real
 		// screen: `⏺ API Error: ...` (evidence 2026-11-07 section 2) and
 		// `⎿  You've hit your weekly limit ...` (evidence 2026-11-07 live).
-		StopGlyphs: []string{"⏺", "⎿"},
+		// Claude Code 2.1.357 and 2.1.358 printed every API error after ∷
+		// (`∷ API Error: ...`) and still began replies and tool calls with ⏺
+		// (docs/evidence/claude-error-screens-probe-2027-01-01.md, section 1).
+		StopGlyphs: []string{"⏺", "⎿", "∷"},
 		// Step 4 (c2): Claude Code 2.1.316 printed its 5-hour limit as the
 		// last ⎿ line under a summary line and under a background notice
 		// (issue #373), and its weekly limit under a Monitor notice (issue
 		// #353).
-		ResultGlyphs: []string{"⎿"},
-		ItemGlyphs:   []string{"⏺"},
+		ResultGlyphs:      []string{"⎿"},
+		ItemGlyphs:        []string{"⏺", "∷"},
+		FirstColumnGlyphs: []string{"∷"},
 		ToolOrNoticeHeads: []resumeToolOrNoticeHead{
 			// A tool call: a name that starts with an ASCII letter, then (.
 			{regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*\(`), false, "seen: Claude Code 2.1.291, evidence 2026-10-23 busy-leader (`⏺ Monitor(...)`)"},
@@ -470,6 +494,9 @@ func ClassifyResumeScreen(driver, screen string) ResumeScreen {
 	}
 	if line, ok := findResumeSentence(look, table.Waiting); ok {
 		return ResumeScreen{Kind: ResumeScreenWaiting, Line: line, Reason: resumeReasonWaiting}
+	}
+	if driver == "claude" && isClaudeRetryBlock(last) {
+		return ResumeScreen{Kind: ResumeScreenWaiting, Line: last.text, Reason: resumeReasonWaiting}
 	}
 	if line, ok := findResumeStop(candidate, table); ok {
 		return ResumeScreen{Kind: ResumeScreenStopped, Line: line}
@@ -706,6 +733,16 @@ type resumeBlock struct {
 	// lines are the block's lines, each trimmed; text is them joined. Step
 	// 4 (c2) of the screen model reads them one at a time.
 	lines []string
+	// indented says of each of lines whether it had white space before it on
+	// the screen.
+	indented []bool
+}
+
+// quotesGlyph reports whether line i of b starts with one of table's
+// FirstColumnGlyphs and is indented: the line quotes a screen, and the glyph
+// marks nothing.
+func (b resumeBlock) quotesGlyph(i int, table resumeSentenceTable) bool {
+	return b.indented[i] && resumeStartsWithAny(b.lines[i], table.FirstColumnGlyphs)
 }
 
 // resumeScreenBlocks splits lines into blocks (step 1 of the screen model):
@@ -724,12 +761,13 @@ func resumeScreenBlocks(lines []string, driver string) []resumeBlock {
 	itemGlyphs := resumeScreenSentences[driver].ItemGlyphs
 	var blocks []resumeBlock
 	var cur []string
+	var indented []bool
 	prompt, afterPrompt, underPrompt := false, false, false
 	flush := func() {
 		if len(cur) > 0 {
-			blocks = append(blocks, resumeBlock{text: strings.Join(cur, " "), prompt: prompt, resultUnderPrompt: underPrompt, lines: cur})
+			blocks = append(blocks, resumeBlock{text: strings.Join(cur, " "), prompt: prompt, resultUnderPrompt: underPrompt, lines: cur, indented: indented})
 		}
-		cur, prompt, afterPrompt, underPrompt = nil, false, false, false
+		cur, indented, prompt, afterPrompt, underPrompt = nil, nil, false, false, false
 	}
 	for _, l := range lines {
 		t := strings.TrimSpace(l)
@@ -746,7 +784,7 @@ func resumeScreenBlocks(lines []string, driver string) []resumeBlock {
 			flush()
 			underPrompt = true
 		}
-		cur = append(cur, t)
+		cur, indented = append(cur, t), append(indented, !strings.HasPrefix(l, t))
 	}
 	flush()
 	return blocks
@@ -782,21 +820,51 @@ func isClaudeStatusBlock(block string) bool {
 	return strings.Contains(block, " · done ") || resumeClaudeWorkedFor.MatchString(block)
 }
 
+// claudeRetryWords are the words of the retry line of Claude Code 2.1.357 and
+// later (`✻ Connection dropped (ECONNRESET) · retrying in 4s · attempt 4/6`,
+// `✻ Weekly limit reached · retrying in 11s (Jan 6 at 5:16pm) · attempt 1/3`,
+// docs/evidence/claude-error-screens-probe-2027-01-01.md, section 2). Until
+// 2.1.316 it read `Retrying in`, which is one of the waiting sentences.
+var claudeRetryWords = []string{"retrying in", "attempt"}
+
+// isClaudeRetryBlock reports whether block, the last one above claude's input
+// box, is the retry line of Claude Code 2.1.357 and later: it starts like
+// claude's status line (no prompt block does), at the first column, and holds
+// claudeRetryWords. The place, the symbol, and the column keep out a reply
+// that says the same.
+func isClaudeRetryBlock(block resumeBlock) bool {
+	if !claudeStatusLineStart(block.text) || block.indented[0] {
+		return false
+	}
+	for _, w := range claudeRetryWords {
+		if !strings.Contains(block.text, w) {
+			return false
+		}
+	}
+	return true
+}
+
 // findResumeStop returns the text of block when it starts with one of
 // table.StopGlyphs, then white space, then one of table's stopped sentences
-// (step 4 (c) of the screen model). An empty block, a prompt block, and a
-// block that starts with no glyph of table.StopGlyphs never match.
+// (step 4 (c) of the screen model). An empty block, a prompt block, a block
+// that starts with no glyph of table.StopGlyphs, and one that only quotes it
+// (quotesGlyph) never match.
 func findResumeStop(block resumeBlock, table resumeSentenceTable) (string, bool) {
-	if block.text == "" || block.prompt {
+	if block.text == "" || block.prompt || block.quotesGlyph(0, table) {
 		return "", false
 	}
-	head, glyph := resumeAfterGlyph(block.text, table.StopGlyphs)
+	return resumeStopSentence(block.text, table)
+}
+
+// resumeStopSentence is findResumeStop's check of text, a block's.
+func resumeStopSentence(text string, table resumeSentenceTable) (string, bool) {
+	head, glyph := resumeAfterGlyph(text, table.StopGlyphs)
 	if !glyph {
 		return "", false
 	}
 	for _, s := range table.Stopped {
 		if strings.HasPrefix(head, s.Text) {
-			return block.text, true
+			return text, true
 		}
 	}
 	return "", false
@@ -840,7 +908,7 @@ func findResumeLimitResult(block resumeBlock, table resumeSentenceTable) (string
 			}
 			return text, true
 		}
-		if head, _ := resumeItemHead(line, table); head {
+		if head, _ := resumeItemHead(block, i, table); head {
 			// An item starts below the last result line: the turn went on.
 			return "", false
 		}
@@ -859,25 +927,28 @@ func findResumeLimitResult(block resumeBlock, table resumeSentenceTable) (string
 // blank line, as a reply's quote of a seat's screen can, is not one.
 func resumeResultUnderToolOrNotice(block resumeBlock, i int, table resumeSentenceTable) bool {
 	for j := i - 1; j >= 0; j-- {
-		line := block.lines[j]
-		if resumeStartsWithAny(line, table.ResultGlyphs) {
+		if resumeStartsWithAny(block.lines[j], table.ResultGlyphs) {
 			continue
 		}
-		if head, toolOrNotice := resumeItemHead(line, table); head {
+		if head, toolOrNotice := resumeItemHead(block, j, table); head {
 			return toolOrNotice
 		}
 	}
 	return block.resultUnderPrompt
 }
 
-// resumeItemHead reports whether line, a trimmed line of a block, heads an
-// item of the conversation, and whether that item is a tool call or a
-// notice (step 4 (c2) of the screen model). A line that starts with one of
-// table.ItemGlyphs heads an item; it is a tool call or a notice when white
-// space and one of table.ToolOrNoticeHeads follow the glyph. A line with no
-// item glyph heads an item only when it has one of the forms of
-// table.ToolOrNoticeHeads marked Bare, and that item is a tool call.
-func resumeItemHead(line string, table resumeSentenceTable) (head, toolOrNotice bool) {
+// resumeItemHead reports whether line i of block heads an item of the
+// conversation, and whether that item is a tool call or a notice (step 4
+// (c2) of the screen model). A line that starts with one of table.ItemGlyphs,
+// and does not only quote it (quotesGlyph), heads an item; it is a tool call
+// or a notice when white space and one of table.ToolOrNoticeHeads follow the
+// glyph. A line with no item glyph heads an item only when it has one of the
+// forms of table.ToolOrNoticeHeads marked Bare, and that item is a tool call.
+func resumeItemHead(block resumeBlock, i int, table resumeSentenceTable) (head, toolOrNotice bool) {
+	line := block.lines[i]
+	if block.quotesGlyph(i, table) {
+		return false, false
+	}
 	if resumeStartsWithAny(line, table.ItemGlyphs) {
 		text, ok := resumeAfterGlyph(line, table.ItemGlyphs)
 		return true, ok && resumeToolOrNoticeHeadForm(text, table.ToolOrNoticeHeads, false)

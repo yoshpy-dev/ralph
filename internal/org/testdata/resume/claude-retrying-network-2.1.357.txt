@@ -1,0 +1,19 @@
+
+
+❯ say hi net
+
+
+
+
+
+
+
+
+
+✻ Connection dropped (ECONNRESET) · retrying in 4s ·
+  attempt 4/6
+
+──────────────────────────────────────────────────────
+❯
+──────────────────────────────────────────────────────
+  ⏵⏵ bypass permissions on · esc to interrupt

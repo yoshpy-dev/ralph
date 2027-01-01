@@ -1,0 +1,23 @@
+
+⏺ ok
+
+✻ Worked for 0s · done 5:14 PM
+
+❯ run echo again
+
+∷ API Error: 400 mock invalid_request_error
+
+❯ say hi again
+
+∷ API Error: 400 mock invalid_request_error
+
+❯ say hi drop
+
+∷ API Error: Connection dropped (ECONNRESET).
+  Check the gateway set in ANTHROPIC_BASE_URL,
+  then try again.
+
+──────────────────────────────────────────────────────
+❯ Send a message to try again
+──────────────────────────────────────────────────────
+  ⏵⏵ bypass permissions on (shift+tab to cycle)

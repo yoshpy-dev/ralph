@@ -43,7 +43,9 @@ import (
 //     prompt stay in it, the region is empty, and check 4 finds the screen
 //     unknown, so send types nothing. In the region and the footer, resume's
 //     enter-only sentences: unknown (press-enter screen); resume's waiting
-//     sentences: busy; a busy line or a queued-input sentence: busy.
+//     sentences, and the retry line of Claude Code 2.1.357 and later as the
+//     region's last block (isClaudeRetryBlock): busy; a busy line or a
+//     queued-input sentence: busy.
 //  4. Positive evidence that the turn ended. (a) The last block of the
 //     region, once trailing tip blocks and codex's `N background terminal
 //     running` line are dropped, starts with a turn-end line (claude
@@ -141,11 +143,12 @@ var sendCodexQueuedSentences = []string{
 // spinner (`✶ Deliberating…`, evidence 2026-11-12 sections 3, 4, and 6), the
 // turn's end (`✻ Cooked for 3s · done 6:09 PM`, section 2), and the retry
 // (`✻ Can't reach the… · Retrying in 4s · attempt 13/300`, evidence
-// 2026-11-07 section 3). They are the ones seen there and those of herdr's
+// 2026-11-07 section 3; `retrying in` since Claude Code 2.1.357). They are
+// the ones seen there and those of herdr's
 // `live_turn_working` rule (evidence 2026-11-12 section 7).
 // sendClaudeBusyLine and sendClaudeTurnEnd put them in a character class, so
-// none of them may be `]`, `\`, `^`, or `-`; usageLimitRetryingTurn reads
-// them with claudeStatusLineStart.
+// none of them may be `]`, `\`, `^`, or `-`; usageLimitRetryingTurn and
+// isClaudeRetryBlock read them with claudeStatusLineStart.
 const claudeStatusSymbols = "*·✢✳✶✻✽"
 
 var (
@@ -605,15 +608,23 @@ func sendScreenBoxCheck(driver string, lines []string, box resumeInputBox, reaso
 }
 
 // sendScreenBusyCheck runs check 3 on region and footer: a press-enter
-// screen, a waiting sentence, a busy line, or queued input decides the
-// screen.
+// screen, a waiting sentence, claude's retry line, a busy line, or queued
+// input decides the screen.
 func sendScreenBusyCheck(driver string, table resumeSentenceTable, region, footer []string) (SendScreen, bool) {
-	blocks := append(resumeScreenBlocks(region, driver), resumeScreenBlocks(footer, driver)...)
+	blocks := resumeScreenBlocks(region, driver)
+	retry := resumeBlock{}
+	if n := len(blocks); driver == "claude" && n > 0 && isClaudeRetryBlock(blocks[n-1]) {
+		retry = blocks[n-1]
+	}
+	blocks = append(blocks, resumeScreenBlocks(footer, driver)...)
 	if line, ok := findResumeSentence(blocks, table.EnterOnly); ok {
 		return SendScreen{Kind: SendScreenUnknown, Reason: sendScreenReasonPressEnter, Line: line}, true
 	}
 	if line, ok := findResumeSentence(blocks, table.Waiting); ok {
 		return SendScreen{Kind: SendScreenBusy, Reason: sendScreenReasonWaiting, Line: line}, true
+	}
+	if retry.text != "" {
+		return SendScreen{Kind: SendScreenBusy, Reason: sendScreenReasonWaiting, Line: retry.text}, true
 	}
 	for _, part := range [][]string{region, footer} {
 		for _, l := range part {
