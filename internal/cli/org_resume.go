@@ -46,7 +46,7 @@ func newOrgResumeCmd(orgID, stateDir, configPath *string) *cobra.Command {
 			"want to do? with Stop and wait for limit to reset), which herdr reports\n" +
 			"blocked. It presses Esc once to close that menu and types the sentence\n" +
 			"once herdr, the screen, and Claude Code's own state all say the seat is\n" +
-			"stopped. When they do not all say so within 5 seconds, it types nothing,\n" +
+			"stopped. When they do not all say so within 10 seconds, it types nothing,\n" +
 			"and the seat is listed as failed (exit 1) with the command that reads its\n" +
 			"pane. It never presses Esc twice, and presses nothing in any other choice.\n" +
 			"\n" +

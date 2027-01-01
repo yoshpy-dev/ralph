@@ -830,7 +830,7 @@ func TestOrgResume_HelpNamesTheSentenceAndDryRun(t *testing.T) {
 			"It never types into a seat that is working, retrying or waiting on its own, or shows an approval, a choice, or any screen it does not know",
 			"One choice is the exception, the menu Claude Code opens when a usage limit resets more than 24 hours later (What do you want to do? with Stop and wait for limit to reset), which herdr reports blocked.",
 			"It presses Esc once to close that menu and types the sentence once herdr, the screen, and Claude Code's own state all say the seat is stopped.",
-			"When they do not all say so within 5 seconds, it types nothing, and the seat is listed as failed (exit 1) with the command that reads its pane. It never presses Esc twice, and presses nothing in any other choice.",
+			"When they do not all say so within 10 seconds, it types nothing, and the seat is listed as failed (exit 1) with the command that reads its pane. It never presses Esc twice, and presses nothing in any other choice.",
 			`A seat that waits for a usage limit to reset (Claude Code retrying in its turn until the limit resets, or continuing automatically at the reset time) is listed as waiting, and its reason is "waiting for the usage limit to reset:" followed by the limit's line as the screen shows it.`,
 			"It goes through the seats that are not leaders first, then the leaders, then the headless directors, and skips the pane it runs in (HERDR_PANE_ID)",
 			"--dry-run looks at every seat the same way but types and records nothing (would_resume, would_enter)",

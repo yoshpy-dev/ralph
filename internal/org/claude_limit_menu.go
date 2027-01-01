@@ -101,10 +101,13 @@ const resumeScreenLimitMenu ResumeScreenKind = "limit_menu"
 const claudeWaitsForDialog = "dialog open"
 
 // defaultLimitMenuWait is how long Resume waits after its Esc when
-// ResumeParams.MenuWait is unset. In the probe the menu was gone after 0.35 s,
-// and herdr reported the seat idle after 0.67 s. A busy seat takes the read
-// gap (3 s) more.
-const defaultLimitMenuWait = 5 * time.Second
+// ResumeParams.MenuWait is unset. An idle seat was typed into within 0.3 s on a
+// quiet machine. A busy one takes the read gap (3 s) more: 3.5 to 4.9 s, and
+// with a wait of 5 s one of twelve failed, on a loaded machine
+// (docs/evidence/claude-error-screens-live-2027-01-01.md, section 2). Resume
+// holds the pane's lock meanwhile, so the wait stays well below the 30 s that
+// Send and another Resume wait for it.
+const defaultLimitMenuWait = 10 * time.Second
 
 // resumePastLimitMenu is step 6 of Resume's doc comment for a target whose
 // screen, read under the pane's lock, is the menu below line: it closes the
