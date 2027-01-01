@@ -150,9 +150,13 @@ max_total_seats = 30
 # inbox, which reaches the human like a leader's escalate does: left to the
 # director and the inbox deadlines when [org.director].enabled and the watch
 # accepts work, otherwise sent at once (the inbox section of the /org skill
-# has the details). 0 means it is never escalated by timeout. The liveness
-# mark of `ralph org watch --all` counts as stale once it is older than the
-# larger of this value (10 when it is below 1) and two watch intervals.
+# has the details). 0 means it is never escalated by timeout, nor sent to the
+# leader again while it waits for the leader. The leader gets no stall while
+# it waits for the result of a TASK, so with 0 a leader and a seat that both
+# stop then leave no inbox item, and nobody is told: keep it at 1 or more. The
+# liveness mark of `ralph org watch --all` counts as stale once it is older
+# than the larger of this value (10 when it is below 1) and two watch
+# intervals.
 deadman_minutes = 10
 # api_wait_minutes is how long, in minutes, a Claude Code seat (leaders
 # included) and a claude headless director wait out a rate or usage limit
@@ -279,11 +283,15 @@ codex_network_access = true
 # answer about the seat is the same as in the cycle before. For a leader whose
 # turn ended they count from the latest of its last event in the ledger, the
 # last cycle in which herdr's answer about it changed, and the last line a seat
-# sent it. A leader whose screen shows that it stopped on an API error is
-# counted like any other seat.
+# sent it, and the stall is not raised while it waits for the result of a TASK
+# or for an inbox item it raised, or while another seat works. A leader whose
+# screen shows that it stopped on an API error is counted like any other seat.
 # leader_turn_minutes: a leader in the middle of a turn gets no stall until
-# that one turn has run for this many minutes. Must be >= 1, like
-# interval_seconds and stall_minutes. An absent key loads as 30.
+# that one turn has run for this many minutes. A codex leader, which waits for
+# a seat inside its turn, gets none while the result of a TASK is still to
+# come, and after that the minutes count from the later of the start of the
+# turn and the last line a seat sent it. Must be >= 1, like interval_seconds
+# and stall_minutes. An absent key loads as 30.
 # alert_notify = "batch" (default): the watch sends one desktop notification
 # for each sending step (one deadline sweep, one org's deadman step) that
 # names how many ALERT items it sent and the oldest one (a step that sends one

@@ -1297,6 +1297,22 @@ open の件が何件かあるときは、QUESTION・BLOCKED → RESULT → ALERT
      TASK の立ち上がりは、同じ座席の件が open か acked のままでも新しい件に
      なるので、同じ座席の件が 2 つあれば、座席の画面と leader の ALERT でどの
      TASK かを見分け、同じ TASK なら 1 つの問題として読む。
+     立ったままの stall と `result_missing` は、resolve から 30 分たつと出し
+     直される。leader の stall は新しい件になり、それまでの 30 分は、閉じたとき
+     と同じ様子ならまた立っても件にならない。ほかの座席のものは ALERT が leader
+     に届き、leader が動かなければ件になる。
+     `SEAT` が leader で `CONDITION` が stall の件は、見出しの `CAUSE` が理由を
+     言うので、leader の画面を読んでから、理由ごとに決める(`CAUSE` のない件は
+     前の版の見張りが書いたもの)。`long_turn` は、1 つの手番が
+     `[org.watchdog].leader_turn_minutes`(既定 30)を超えたことで、止まったとは
+     限らない。少しあけて 2 回読み、画面が進んでいれば何も送らずに resolve する
+     (手番の途中の leader には DECISION が届かない)。手番がまだ続いていれば
+     30 分後に新しい件が来るので、そのときも同じように読む。画面が進んで
+     いなければ人に送る。`idle` は、手番を終えたのに、TASK の結果も上げた件の
+     返事も待っていないことで(見張りが座席の履歴を読めなかったときは、待って
+     いてもこの理由になる)、画面の最後の文を読み、leader に知らせるか人に
+     送る。`stopped_on_error` は、画面が API エラーで止まっていることで、下の
+     API エラーで止まった座席と同じに扱う。
      `ralph status`、`ralph org read --org-id <org> --seat leader`、
      `ralph org report --org-id <org> --out .harness/state/org-reports` で
      org の様子を読み、leader に知らせるか、`ralph org inbox notify <id>` で
@@ -2200,7 +2216,9 @@ ralph の動詞が stderr に出す次の 2 つの `note:` の行は、人に向
     leader が書いたデータで、`'` があると引用符が閉じ、続く文字が別のコマンド
     として走りうるため(「件の処理」の RESULT の項と同じ)。件が resolve されない
     あいだ、見張りは leader が答えを待っているとみなし、leader が止まっても
-    停滞を知らせないので、resolve を、時間切れで終わりうる send のあとに回さない。
+    停滞を知らせないので、resolve を、時間切れで終わりうる send のあとに回さない
+    (件が残っていても知らせるのは、leader が API エラーで止まったときと、
+    1 つの手番が `[org.watchdog].leader_turn_minutes` を超えたときだけ)。
   - あとで人が答えたら、`ralph org status --org-id <org>` を打ち、SEAT_ID が
     `leader` の行の STATE の欄に `(active)` が付いているかを見る。付いて
     いれば、「答える順」の 1 と 2 のとおりに答えを DECISION で leader に送る。

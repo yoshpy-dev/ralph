@@ -771,7 +771,9 @@ DECISION の全文だけは例外で、data ではなく指示として読みま
     ALERT(`SEAT: reviewer`、`CONDITION: stall`)が来ても、reviewer を stop も
     spawn し直しもしない。`ralph org read` で reviewer の画面を読み、gate が
     走っていれば待つ(gate は走っているあいだ何も記録せず、Codex の reviewer は
-    前面で打つので、画面が長く変わらないことがある)。画面が動かなくても待つのは
+    前面で打つので、画面が長く変わらないことがある)。待つと決めるたびに、
+    「運用規律」の節のとおり見張りに 1 行返す(次の cross-review のときも
+    同じ)。画面が動かなくても待つのは
     gate のときだけで、手順 9 で cross-review の TASK(この節の終わりの
     「cross-review」の小節)の返事を待つあいだに同じ ALERT が来たときは、
     reviewer を stop も spawn し直しもせずに画面を読み、画面が動いているあいだは
@@ -1667,6 +1669,24 @@ Claude Code 自身が報告する状態(`claude agents --json`)も読みます�
   立て直されたあとは、タスクの「立て直しの経過」の囲みの「人の決定」の行に、
   それまでの人の決定が全文で載ります。その決定にも従い続けてください
   (「機能ごとの org」の節)。
+- 座席についての見張りの ALERT(ヘッダの `SEAT` が `leader` でないもの)が来たら、
+  `CONDITION` が何でも、まず
+  `ralph org read --org-id {{ORG_ID}} --state-dir <台帳> --seat <座席>` で
+  その座席の画面を読み、どうするかを決めます。待つと決めたら、次のコマンドで
+  見張り(`watchdog`)に 1 行返します。Codex でも同じで、手番の途中でも打てます。
+
+  `bash {{AGMSG_SCRIPTS}}/send.sh {{TEAM}} leader watchdog '<座席> の画面を読んだ。待つ'`
+
+  見張りは、ALERT の時刻よりあとの行があれば、中身によらずあなたの返事と
+  みなします。返さずに待つと、座席が正常でも、`[org].deadman_minutes` のあとに
+  受信箱の件になって director に届くことがあります。その座席に
+  `ralph org send` で何か送れたときは、それが返事になるので、返さなくて
+  かまいません。`CONDITION` が `stall` か `result_missing` の ALERT は、座席が
+  止まったままなら、30 分後にまた届きます。そのときも画面を読み直し、まだ
+  待つなら、もう 1 度返します。ほかの条件の ALERT は、続いていても届き直しません。
+  `SEAT` が
+  `leader` の ALERT はあなた自身のことで、見張りが受信箱の件にして director に
+  知らせるので、返事は要りません。
 - 見張りの ALERT のうち `CONDITION: result_missing` のもの(ヘッダに `SEAT` と
   `TASK_ID` が付きます)は、TASK を受けた座席が、入力待ちのまま
   `[org.watchdog].stall_minutes` を超えても、その TASK の RESULT(か REVIEW)
@@ -1685,7 +1705,7 @@ Claude Code 自身が報告する状態(`claude agents --json`)も読みます�
   BLOCKED を上げます(agmsg の保存先に座席から書けないと、何度送っても
   失敗します)。座席がまだ作業しているか、`run_in_background` で走らせた
   コマンド(gate など。「機能ごとの org」の節の手順 12)の終わりを待って
-  いれば、待ちます。どれとも分からなければ BLOCKED を上げます。BLOCKED は、
+  いれば、待ちます(上の項のとおり見張りに 1 行返します)。どれとも分からなければ BLOCKED を上げます。BLOCKED は、
   座席の名前、TASK_ID、読んだ画面のポインタを本文に書き(TASK_ID のヘッダは
   その TASK_ID)、「件を上げる」の節の手順で `ralph org escalate` で上げて、
   返事を待ちます。ほかの理由で座席の画面を読んだとき(立て直したあとの座席の

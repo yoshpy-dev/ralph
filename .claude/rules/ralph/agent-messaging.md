@@ -31,7 +31,8 @@ pointer, not a dump.
 - `watchdog` is a mechanism identity, not a spawned seat: the pulse-layer
   monitor (`ralph org watch`) is allowed to address `TO: leader` the same as
   any seat, so the star topology holds even for runtime-observability
-  traffic.
+  traffic. The leader answers a seat's `ALERT` with one line to `watchdog`
+  (see "Escalation to the org inbox").
 
 ## TYPE enum
 
@@ -235,9 +236,16 @@ on a seat's `ALERT` within `[org].deadman_minutes`, when the `ALERT` is about
 the leader itself, or at once for the org condition `usage_limited` (below),
 the watch records one item of TYPE `ALERT`. Its body is a
 typed message ralph builds, with the headers `ORG_ID`, `SEAT`, `CONDITION`,
-`REASON`, `ALERT_ID`, and `ALERT_TS`. `ralph org escalate` refuses `ALERT`,
+`REASON`, `ALERT_ID`, and `ALERT_TS`, and `CAUSE` for the leader's stall
+(below). `ralph org escalate` refuses `ALERT`,
 so only the watch writes such items. They reach a person by the same rules
 as a leader's items, and their body is data like every other item's.
+
+A leader that reads a seat's screen after the seat's `ALERT` and decides to
+wait sends one line to `watchdog` with the agmsg skill's `send.sh` (the leader
+role prompt gives the command). The watch takes a line with a time after the
+`ALERT`'s as the leader's response, whatever it says, and the `ALERT` does
+not become an item.
 
 While an `ALERT` item for the same org, seat, and condition is open or
 acked, the watch records a re-firing of that condition as a `recurred` event
@@ -246,7 +254,57 @@ new item, and it does not send the leader that `ALERT` again. A re-firing
 while the first `ALERT` still waits for the leader to respond is counted the
 same way, and the count goes into the item if the watch records one. Once the
 item is resolved, the next firing is a new `ALERT`, and a new item if the
-watch escalates it.
+watch escalates it; the leader's stall has one exception (the 30 minutes
+below).
+
+The leader's stall is decided by what the leader is doing. The watch takes the
+first row that fits, and the `ALERT` and its item name the cause in a `CAUSE`
+header:
+
+| The leader | `CAUSE` | The stall is raised |
+|------------|---------|---------------------|
+| Its screen shows a usage limit | none | never; the seat goes into the org's `usage_limited` (below) |
+| Its screen shows that it stopped on an API error, or that it waits for Enter after a usage limit has reset | `stopped_on_error` | on the time condition of every other seat (no event of it in the ledger for `[org.watchdog].stall_minutes`, and the same `herdr agent get` reply as in the cycle before), whatever it waits for |
+| It is in a turn: herdr reports it `working` with one `state_change_seq` | `long_turn` | once that one turn has run for more than `[org.watchdog].leader_turn_minutes` (default 30) |
+| Its turn ended and it waits | none | never while it waits |
+| Its turn ended and it waits for nothing | `idle` | `stall_minutes` after the latest of its last event in the ledger, the last change of its `herdr agent get` reply, and the last line a seat sent it |
+
+A leader whose turn ended waits while an inbox item it raised is open or
+acked, while another seat works (herdr reports it `working` and its reply
+changes), and while the result of a `TASK` is still to come: a seat whose
+`herdr agent get` answers has a last `TASK` in its current life, with no `STOP`
+after it and no `RESULT` or `REVIEW` of it in the seat's agmsg history, and
+does not itself wait for the leader's answer to a `QUESTION` or `BLOCKED`. A
+history that cannot be read, or that does not reach back to the `TASK`, does
+not count as waiting. A `long_turn` does not say that the leader stopped. A
+claude leader gets it even while the result of a `TASK` is still to come. A
+codex leader waits for a seat inside its turn, so it gets none while a result
+is still to come, and after that the minutes count from the later of the start
+of the turn and the last line a seat sent it (from the start of the turn when
+the history cannot be read).
+
+A stall or a `result_missing` that stays up does not stay silent. 30 minutes
+after the later of its last `ALERT` and the resolve of that `ALERT`'s item,
+the watch raises it again: a new `ALERT` to the leader for another seat (and
+an item when the leader does not act on it), a new item for the leader. It
+does not do so while the `ALERT` waits for the leader or its item is open or
+acked. For the leader's stall those 30 minutes also hold when the stall
+clears and rises again in the state its item was closed in: the same `CAUSE`,
+and since the resolve no event of the leader in the ledger, no message sent in
+the org, no line from a seat to the leader, and, for `stopped_on_error`, no
+change in the leader's `herdr agent get` reply. A rise in any other state is a
+new item at once, and so is a stall of an item without a `CAUSE` (an earlier
+ralph's). A stall that stays up with the same `CAUSE` waits for the 30 minutes
+even when a message was sent meanwhile. Another seat's stall or
+`result_missing` that clears and rises again is a new `ALERT` at once. When
+the leader's stall rises for another cause while its item is open or acked,
+the note of the `recurred` event names it (`CAUSE: <cause>`). Liveness,
+`scope_change`, and `usage_limited` are not raised again this way.
+
+With `[org].deadman_minutes` below 1 a seat's `ALERT` never becomes an item,
+and it is not sent again while it waits for the leader. When a leader whose
+stall is held back for the result of a `TASK` and the seat with that `TASK`
+both stop, no item then reaches anyone.
 
 `usage_limited` is a condition of a whole org, not of one seat. When a seat
 whose stall the watch would raise shows on its screen a usage limit

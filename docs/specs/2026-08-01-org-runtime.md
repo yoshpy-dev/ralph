@@ -208,6 +208,26 @@ Ralph Loop(/loop)の自律実行系を撤去し、Lead LLM が herdr(実行・�
 - (f) 実機の確かめは `docs/evidence/claude-error-screens-live-2027-01-01.md` にある(Claude Code 2.1.358、herdr 0.7.5、macOS)。利用上限は偽の API サーバーで起こしたもので、本物の上限の画面は見ていない。残した穴は `docs/tech-debt/README.md` の「Known gaps of fix/resume-new-screen (#389)」にある。
 - 本文の記述は書き換えない。2026-11-07 改訂 (a) の「承認・フォルダ信頼・選択の画面」に何も打たないという文は、利用上限の選択画面を除いて読む。2026-11-13 改訂(feat/watch-usage-limited)と 2026-11-20 改訂(fix/watch-usage-limit-retry)の、利用上限と読む画面の形には (b) を足して読む。
 
+### 2027-01-02 改訂(fix/watch-stall)
+
+- (a) 横断の見張りは、leader の stall を leader の様子で決めるようにした(issue #390、計画 `2027-01-01-watch-stall`)。それまでは、台帳に leader 宛ての event が `[org.watchdog].stall_minutes` のあいだなく、`herdr agent get` の出力が前の周期と同じなら立ち、手番の途中の leader と、TASK の結果を待つ leader にも件が出ていた(`docs/evidence/watch-leader-stall-causes-2027-01-01.md`)。次の表の上から見て、先に当てはまった行で決める。ALERT と受信箱の件には、理由を見出し `CAUSE` で書く。
+
+  | leader の様子 | `CAUSE` | stall が立つとき |
+  | --- | --- | --- |
+  | 画面が利用上限で止まっているか、解除を待っている | なし | 立たない(org の `usage_limited` に入れる) |
+  | 画面が API エラーで止まっている(上限のリセットのあとの Enter 待ちも含む) | `stopped_on_error` | ほかの座席と同じ時計(台帳の leader の最後の event から `stall_minutes`、`agent get` の出力が前の周期と同じ)。待つものがあっても立つ |
+  | 手番の途中(herdr が `working` で、`state_change_seq` が変わらない) | `long_turn` | その手番が `[org.watchdog].leader_turn_minutes` を超えたとき |
+  | 手番を終え、待つものがある | なし | 立たない |
+  | 手番を終え、待つものがない | `idle` | 台帳の leader の最後の event、`agent get` の出力が変わった最後の周期、座席から leader への最後の行の、いちばん遅いものから `stall_minutes` |
+
+- (b) 待つものは、leader が上げて片付いていない QUESTION・BLOCKED・RESULT の件、手番の中で動いているほかの座席(この 2 つは前から)、座席に送った TASK の結果の 3 つ。結果を待つと見るのは、`agent get` が通る座席の今の命の最後の TASK に、あとの STOP がなく、RESULT も REVIEW も座席の agmsg の履歴になく、座席が QUESTION か BLOCKED で leader の答えを待っているのでもないとき。履歴が読めないか TASK の時刻まで遡れないときは、待っていると見ない。
+- (c) `[org.watchdog].leader_turn_minutes`(整数、既定 30、1 以上)を足した。claude の leader は、結果を待っていても、1 つの手番がこの分を超えたら `long_turn` が立つ。codex の leader は手番の中で座席を待つので、届いていない結果があるあいだは立てず、届いたあとは、手番の始まりと座席から leader への最後の行の遅いほうから数える(履歴が読めなければ手番の始まりから)。
+- (d) 立ったままの stall と `result_missing` は、最後の ALERT の時刻と、その件を resolve した時刻の遅いほうから 30 分で出し直す(leader は新しい件、ほかの座席は leader への ALERT)。ALERT が返事待ちのあいだと、件が open か acked のあいだは出さない。leader の stall は、下りてまた立っても、件を閉じたときと同じ様子(同じ `CAUSE` で、resolve のあとに leader の event も、org の `sent` も、座席から leader への行もない。`stopped_on_error` では leader の `agent get` の出力も変わっていない)なら、30 分は件にしない。違う様子なら待たずに新しい件になる。受信箱や履歴が読めないときと、`CAUSE` のない前の版の件のあとも、待たずに出す。
+- (e) leader の雛形は、座席の ALERT を受けたら座席の画面を読み、待つと決めたら agmsg で `watchdog` に 1 行返す。見張りは ALERT の時刻よりあとの行を leader の返事とみなし、その ALERT を件にしない。stall と `result_missing` は、座席が止まったままなら 30 分後にまた ALERT が届き、leader は同じことをする。
+- (f) 残した穴は 4 つある。1 つ目は、`[org].deadman_minutes` を 1 未満にした場合である。座席の ALERT は件にならず、返事待ちのあいだは送り直しもされない。leader の stall は結果を待つあいだ立たないので、待っている leader と TASK を受けた座席がどちらも止まると、人に何も届かない。`ralph.toml` のひな形と `/org` skill に、1 以上にしておくよう書いた。2 つ目は、座席が `stall_minutes` より短い間隔で動き続け、RESULT を送らない場合で、座席にも leader にも通知が出ない。3 つ目は、herdr が `working` のままで、画面が選択画面か手番の終わりの leader で、`agent get` の出力が変わり続けるあいだは、どの理由でも立たない(この改訂の前と同じ)。4 つ目は、利用上限のほかの API のエラーで止まった codex の leader で、codex の停止の文の表(`resume_screens.go`)にその文がないので、`stopped_on_error` にならない。結果を待つ TASK があれば、座席の `result_missing` が先に届く。
+- (g) 変えていないもの。ほかの座席の stall が立つ条件、`result_missing` が立つ条件、liveness・scope_change・`usage_limited` の規則、件の届き方。
+- 本文の記述は書き換えない。2026-11-13 改訂(feat/watch-usage-limited)の (a) の「leader の待ちの除外」は (b) の 3 つを指し、同じ (a) の「通信断の文、判断できない画面、読めない画面の座席は、今までどおり stall になる」は、leader では (a) の表で読む。通信断の再試行は「今までどおり stall」という、2026-11-13 改訂(fix/claude-5h-usage-limit)の (b)、2026-11-20 改訂(fix/watch-usage-limit-retry)の (b)、2027-01-01 改訂(fix/resume-new-screen)の (b) の文も同じ(再試行中の leader は手番の途中なので `long_turn` の行になる)。2026-11-07 改訂 (c) の「claude の座席が再試行で待っているあいだは」stall の ALERT を出さないという文は、leader では (c) の分を超えるまでと読む。2026-11-22 改訂(fix/org-result-missing)の (c) の「leader の stall は変えていない」は、その改訂の時点のこと。
+
 ### 運用ノート: 既定 codex スラッグの更新手順(2026-09-18、issue #156)
 
 **(2026-11-05 改訂: 既定の `model_pool` はなくなった。既定の codex スラッグは `[org.role_models]` の codex の組(`driver_pool` に claude がないときに使う)にあり、(a) の同時に変える面は `internal/config/role_models.go` の `DefaultRoleModels` と `templates/base/ralph.toml` の `[org.role_models]` のコメントの 2 か所になった。`internal/config/defaults_sync_role_models_test.go` が 2 か所の一致を検査し、下流の直し方は `/org` skill の「役割ごとのモデル」節に書いた。(b) の検証、(c) の 2 段階の配布、(d) の観測の手順は、そのスラッグにもそのまま使える(下流の advisory diff には `model_pool` ではなく `[org.role_models]` の既定のコメントが出る)。(e) は `model_pool` があったころの記録)**

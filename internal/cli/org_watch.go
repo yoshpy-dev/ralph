@@ -96,11 +96,28 @@ func newOrgWatchCmd(orgID, stateDir, configPath *string) *cobra.Command {
 			"open or acked, a re-firing is recorded as a recurrence of it (a\n" +
 			"recurred event and count on the item, shown by ralph org inbox show),\n" +
 			"not as a new ALERT or item, and the leader is not sent the ALERT again.\n" +
-			"The leader's heartbeat-stall is not raised while its org has an\n" +
-			"unresolved QUESTION, BLOCKED, or RESULT item, or while another seat of\n" +
-			"the org is working. In an org with a reservation, worktree-scope-change\n" +
-			"fires only for paths outside the reservation, the org's own new plan and\n" +
-			"report files aside. A seat whose heartbeat-stall holds and whose screen\n" +
+			"The leader's heartbeat-stall is decided by what the leader is doing, and\n" +
+			"its ALERT and item name the cause in a CAUSE header, the first of these\n" +
+			"that fits. stopped_on_error, its screen shows that it stopped on an API\n" +
+			"error: on the time condition of every other seat, whatever it waits for.\n" +
+			"long_turn, it is in a turn: once that one turn has run for more than\n" +
+			"[org.watchdog].leader_turn_minutes (default 30). A codex leader gets no\n" +
+			"long_turn while the result of a TASK is still to come; after that its\n" +
+			"minutes count from the later of the start of the turn and the last line\n" +
+			"a seat sent it. idle, its turn ended: once nothing has moved for\n" +
+			"[org.watchdog].stall_minutes, and none while its org has an unresolved\n" +
+			"QUESTION, BLOCKED, or RESULT item, while another seat of the org is\n" +
+			"working, or while the result of a TASK is still to come.\n" +
+			"Once the item of the leader's stall is resolved, the same state brings\n" +
+			"no new one for 30 minutes, and a new one after that even if the stall\n" +
+			"never cleared. A heartbeat-stall or a result_missing of another seat\n" +
+			"that stays up is sent to the leader again 30 minutes after its last\n" +
+			"ALERT or after the item of that ALERT was resolved, whichever is later.\n" +
+			"A line the leader sends to watchdog over agmsg after the ALERT of a seat\n" +
+			"counts as its response. In an org with a reservation,\n" +
+			"worktree-scope-change fires only for paths outside the reservation, the\n" +
+			"org's own new plan and report files aside.\n" +
+			"A seat whose heartbeat-stall holds and whose screen\n" +
 			"shows a usage limit (a stop sentence ralph org resume reads as one, the\n" +
 			"CLI's wait for the limit to reset in the footer below the input box, or\n" +
 			"claude's retry line above the input box whose time matches the reset time\n" +
