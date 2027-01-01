@@ -50,6 +50,7 @@ FIXED_PATTERNS=(
   "hiroki|maintainer personal name/username fragment"
   "/Users/|hardcoded developer-machine absolute path"
   "skills/release|the /release skill is repo-maintainer-only (see .claude/skills/release/SKILL.md frontmatter: 'Manual trigger only. Repo-specific — not distributed via template.') and must never be scaffolded"
+  "outer-loop|the /outer-loop skill, scripts/outer-loop.sh, and docs/outer-loop/ are for ralph's own development (scripts/check-sync.sh ROOT_ONLY_EXCLUSIONS); not shipped under templates/"
   "check-sync.sh|scripts/check-sync.sh (templates/root parity checker) is meta-repo-only per CLAUDE.md and scripts/check-sync.sh's own ROOT_ONLY_EXCLUSIONS; it is not shipped under templates/base/scripts/, so any reference to it in template content is a broken instruction for downstream users"
   "check-template.yml|.github/workflows/check-template.yml is meta-repo-only (scripts/check-sync.sh ROOT_ONLY_EXCLUSIONS); not shipped under templates/base/.github/workflows/"
   "release.yml|.github/workflows/release.yml is meta-repo-only (scripts/check-sync.sh ROOT_ONLY_EXCLUSIONS); not shipped under templates/base/.github/workflows/"
@@ -90,6 +91,7 @@ REGEX_REASONS=(
 # shipped project content.
 PATH_PATTERNS=(
   "/.claude/skills/release/"
+  "outer-loop"
   "/.github/workflows/check-template.yml"
   "/.github/workflows/release.yml"
   "/scripts/check-sync.sh"
@@ -97,6 +99,7 @@ PATH_PATTERNS=(
 )
 PATH_REASONS=(
   "the /release skill is repo-maintainer-only (see .claude/skills/release/SKILL.md frontmatter: 'Manual trigger only. Repo-specific — not distributed via template.') and must never be scaffolded"
+  "the files of the outer loop (scripts/outer-loop.sh, docs/outer-loop/, the /outer-loop skill under .claude/ and .agents/, and its hook drop-ins) are for ralph's own development and must never ship"
   ".github/workflows/check-template.yml is meta-repo-only (scripts/check-sync.sh ROOT_ONLY_EXCLUSIONS); a scaffolded project must never receive this workflow file"
   ".github/workflows/release.yml is meta-repo-only (scripts/check-sync.sh ROOT_ONLY_EXCLUSIONS); a scaffolded project must never receive this workflow file"
   "scripts/check-sync.sh (templates/root parity checker) is meta-repo-only per CLAUDE.md and scripts/check-sync.sh's own ROOT_ONLY_EXCLUSIONS; a scaffolded project has no templates/ tree to check against, so this script must never ship as project content"

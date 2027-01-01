@@ -50,6 +50,10 @@ ROOT_ONLY_EXCLUSIONS=(
   ".claude/hooks/local/"
   # Repo-specific skills (not part of scaffolded baseline)
   ".claude/skills/release/"
+  # The outer loop of ralph's own development: tried here first, not shipped
+  ".claude/skills/outer-loop/"
+  "scripts/outer-loop.sh"
+  "docs/outer-loop/"
   # Repo-specific docs (not template content)
   "docs/architecture/design-principles.md"
   "docs/architecture/repo-map.md"

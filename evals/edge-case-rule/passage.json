@@ -1,0 +1,4 @@
+{
+  "file": ".claude/rules/ralph/testing.md",
+  "text": "Add at least one edge case when changing logic, parsing, branching, or state transitions."
+}

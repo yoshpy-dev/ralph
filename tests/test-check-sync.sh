@@ -142,6 +142,15 @@ run_check_sync nested docs/old/docs/reports/review-x.md
 assert_exit "an excluded prefix after another directory fails" 1 "$RC"
 assert_root_only "docs/old/docs/reports/review-x.md is ROOT_ONLY" docs/old/docs/reports/review-x.md "$OUT"
 
+# The outer loop is for this repository only, and only under these names.
+run_check_sync outer-loop scripts/outer-loop.sh docs/outer-loop/README.md .claude/skills/outer-loop/SKILL.md
+assert_exit "the files of the outer loop pass" 0 "$RC"
+run_check_sync outer-loop-other scripts/outer-loop-x.sh docs/outer-loop.md .claude/skills/outer-loop-x/SKILL.md
+assert_exit "files with a similar name fail" 1 "$RC"
+for _path in scripts/outer-loop-x.sh docs/outer-loop.md .claude/skills/outer-loop-x/SKILL.md; do
+  assert_root_only "$_path is ROOT_ONLY" "$_path" "$OUT"
+done
+
 # An exclusion that predates F8 still holds.
 run_check_sync self-review docs/reports/self-review-x.md
 assert_exit "self-review- report passes" 0 "$RC"
