@@ -74,8 +74,8 @@ type sendWaiter struct {
 
 	// asked is true once this Send read claude's own state, whatever came of
 	// it. hold keeps the last state Claude Code told. off is the unreadable
-	// state of a read that ran out of time before any had told it: claude is
-	// not called again in this Send, which would wait for it each time.
+	// state of a latest read that ran out of time before any had told it:
+	// claude is not called again with too little time left (timeToReadAgain).
 	asked bool
 	hold  claudeStateHold
 	off   *claudeState
@@ -151,8 +151,8 @@ func (w *sendWaiter) look(ctx context.Context) (*sendRoute, error) {
 		_, err = w.herdrWait(ctx)
 	}
 	if err != nil {
-		w.readStateForError(ctx)
-		return nil, w.waitErr(ctx, err)
+		readNow := w.readStateForError(ctx)
+		return nil, w.waitErr(ctx, err, readNow)
 	}
 
 	const herdr = "idle or done"
@@ -162,7 +162,7 @@ func (w *sendWaiter) look(ctx context.Context) (*sendRoute, error) {
 		w.refuse(state, herdr, sendScreenNotRead)
 		return nil, nil
 	case claudeStatusBusy:
-		if !w.timeForRound(ctx) {
+		if !w.timeForRound(ctx, w.o.sendBusyMargin()) {
 			verdict := "too little of --timeout-ms was left to read the screen twice"
 			if w.screen != "" {
 				verdict += " again; before that, " + w.screen
@@ -249,16 +249,19 @@ func (w *sendWaiter) lookInReserve(ctx context.Context) *sendRoute {
 // one with no reserve (sendScreenReserve) whose seat herdr never reported
 // idle or done. ctx is over by then, so the read gets a deadline of its own,
 // claudeAgentsCallTimeout for all its calls, and Send ends that much later at
-// most. A waiting or busy seat is named in the error (w.refused), and any
-// other state leaves it as it was. It is never a reason to type.
-func (w *sendWaiter) readStateForError(ctx context.Context) {
+// most. A waiting or busy seat is named in the error (w.refused), and it then
+// returns true; any other state leaves the error as it was. It is never a
+// reason to type.
+func (w *sendWaiter) readStateForError(ctx context.Context) bool {
 	if w.asked || !errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return
+		return false
 	}
 	state := w.claudeState(context.Background(), claudeAgentsCallTimeout)
-	if state.status == claudeStatusWaiting || state.status == claudeStatusBusy {
-		w.refuse(state, "neither idle nor done", sendScreenNotRead)
+	if state.status != claudeStatusWaiting && state.status != claudeStatusBusy {
+		return false
 	}
+	w.refuse(state, "neither idle nor done", sendScreenNotRead)
+	return true
 }
 
 // takePaneLock takes the seat's pane lock (pane_lock.go; plan
@@ -297,7 +300,10 @@ func (w *sendWaiter) lookUnderLock(ctx context.Context, route *sendRoute) (ok bo
 	if route.screen != nil {
 		herdr = "neither idle nor done"
 	} else if err := w.o.sendWaitUnderLock(ctx, w.p, w.seat, w.name, w.timeoutMS); err != nil {
-		return false, w.withClaudeNote(err, route.claude)
+		if route.claude.readable() {
+			err = fmt.Errorf("%w; %s: claude agents --json: %s", err, sendReadBeforeWait, w.hold.text(route.claude))
+		}
+		return false, err
 	}
 
 	state := w.claudeState(ctx, w.claudeReadLimit(ctx))
@@ -332,26 +338,32 @@ func (w *sendWaiter) lookUnderLock(ctx context.Context, route *sendRoute) (ok bo
 }
 
 // pause waits the read gap before the next round, and reports false, at once,
-// when what is left of ctx is not enough for one (timeForRound).
+// when what is left of ctx is not enough for one (timeForRound). It asks for
+// no margin: the seat may be idle in that round, and an idle seat needs none.
 func (w *sendWaiter) pause(ctx context.Context) bool {
-	return w.timeForRound(ctx) && waitOrCtxDone(ctx, w.o.sendScreenReadGap()) == nil
+	return w.timeForRound(ctx, 0) && waitOrCtxDone(ctx, w.o.sendScreenReadGap()) == nil
 }
 
 // timeForRound reports whether ctx has more left than the read gap, which
-// two reads of the screen and pause both take, and the pause before Enter.
-func (w *sendWaiter) timeForRound(ctx context.Context) bool {
+// two reads of the screen and pause both take, the pause before Enter, and
+// margin: sendBusyMargin before the two reads of a busy seat's screen. A
+// round that starts can still end with too little left to type, since the
+// calls in it take time too; Send's budget check then types nothing.
+func (w *sendWaiter) timeForRound(ctx context.Context, margin time.Duration) bool {
 	deadline, ok := ctx.Deadline()
-	return !ok || time.Until(deadline) > w.o.sendScreenReadGap()+w.enterDelay
+	return !ok || time.Until(deadline) > w.o.sendScreenReadGap()+w.enterDelay+margin
 }
 
 // claudeState reads the seat's own state in at most limit, and gives the one
 // to go by (claudeStateHold): a waiting or busy seat stays so when a later
-// read fails.
+// read fails. After a first read that ran out of time, it reads again only
+// with timeToReadAgain, and gives that first one otherwise.
 func (w *sendWaiter) claudeState(ctx context.Context, limit time.Duration) claudeState {
 	w.asked = true
-	if w.off != nil {
+	if w.off != nil && !w.timeToReadAgain(ctx) {
 		return *w.off
 	}
+	w.off = nil
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	read := w.o.readClaudeState(ctx, claudeSeat{driver: w.seat.Driver, agentName: w.name, paneID: w.seat.PaneID})
@@ -359,6 +371,29 @@ func (w *sendWaiter) claudeState(ctx context.Context, limit time.Duration) claud
 		w.off = &read
 	}
 	return w.hold.next(read)
+}
+
+// timeToReadAgain reports whether claude, which did not answer this Send's
+// first read in time, is asked again at this look. One slow answer (a loaded
+// machine, or the read of the herdr server's environment that the CLI does
+// with the first one) must not take the state away from a Send that has
+// minutes left. But a claude that never answers must take no message away
+// either, so the line is where half of what is left over the pause before
+// Enter (claudeReadLimit) is claudeAgentsCallTimeout or more: 6.75 s left at
+// the defaults. Then `claude agents --json` gets all the time it ever gets,
+// and if it does not answer again, at least as much is left to type in.
+// A second read that says waiting, or says busy with too little left for a
+// round that reads the screen, does hold the message back: that state is what
+// the read is for.
+//
+// The next look after such a first read is the one under the pane lock: by an
+// unreadable state Send goes on to the lock. So a Send reads twice at most
+// unless the second read tells the state. On the screen path less than that
+// is left there at the defaults (the reserve is 10 s), and the state is not
+// read again; the screen is, right before the typing, and one with a dialog
+// is refused by it.
+func (w *sendWaiter) timeToReadAgain(ctx context.Context) bool {
+	return w.claudeReadLimit(ctx) >= claudeAgentsCallTimeout
 }
 
 // claudeReadLimit is how long a read of claude's own state may take outside
@@ -383,6 +418,13 @@ func (w *sendWaiter) refuse(state claudeState, herdr, verdict string) {
 	w.check = nil
 }
 
+// sendReadBeforeWait comes before claude's own state in the error of a wait on
+// herdr that failed after that state was read. The wait can last for most of
+// --timeout-ms, so a dialog read before it may be closed by now. The state is
+// not read again for the error: Send would end later for it, and the reader
+// looks at the pane either way.
+const sendReadBeforeWait = "as last read before that wait (it may have changed since)"
+
 // claudeNote is claude's own state for an error that something else caused:
 // "; claude agents --json: idle", or "" when Claude Code did not tell it, so
 // that error is then the same as with no such state.
@@ -402,11 +444,17 @@ func (w *sendWaiter) withClaudeNote(err error, state claudeState) error {
 
 // waitErr is the error of herdr's wait failing before the pane lock:
 // sendWaitErr's, followed by why the latest look did not end in typing, when
-// there was one, and where to look (sendScreenNextSteps).
-func (w *sendWaiter) waitErr(ctx context.Context, err error) error {
+// there was one, and where to look (sendScreenNextSteps). Unless readNow
+// (readStateForError), that look was before the wait, and the error says so
+// (sendReadBeforeWait).
+func (w *sendWaiter) waitErr(ctx context.Context, err error, readNow bool) error {
 	switch {
 	case w.refused != "":
-		return fmt.Errorf("%w; %s; %s", sendWaitErr(ctx, w.p.To, err, w.timeoutMS), w.refused, sendScreenNextSteps(w.p, w.name))
+		refused := w.refused
+		if !readNow {
+			refused = sendReadBeforeWait + ": " + refused
+		}
+		return fmt.Errorf("%w; %s; %s", sendWaitErr(ctx, w.p.To, err, w.timeoutMS), refused, sendScreenNextSteps(w.p, w.name))
 	case w.check != nil:
 		return sendScreenWaitErr(ctx, w.p, w.name, w.timeoutMS, err, *w.check)
 	}

@@ -456,10 +456,13 @@ func (e taskNotSentError) Unwrap() error { return e.refusal }
 // and after it, both herdr's (confirmSubmitted) and the screen's
 // (SendScreenSubmitted) must confirm the submit. Details hold
 // `claude_state=<state> `, right before `submit_unconfirmed=true `, when the
-// state was read. A Send that keeps no reserve, and to whose seat herdr's
-// wait ran to the --timeout-ms deadline, has not read the state by then. It
-// reads it once after that deadline, in at most claudeAgentsCallTimeout
-// (3 s), so that its error can name a waiting or busy seat.
+// state was read. A first read that ran out of time is done again at the next
+// look when enough of --timeout-ms is left (timeToReadAgain), and otherwise
+// Send goes on with no such state. A Send that keeps no reserve, and to whose
+// seat herdr's wait ran to the --timeout-ms deadline, has not read the state
+// by then. It reads it once after that deadline, in at most
+// claudeAgentsCallTimeout (3 s), so that its error can name a waiting or busy
+// seat.
 //
 // On both paths the `sent` event also carries TextSHA256, the sha256 of the
 // whole of Text as written (sentTextSHA256), since Details holds only its
@@ -495,7 +498,8 @@ func (e taskNotSentError) Unwrap() error { return e.refusal }
 //     doc comment explains) -- so this case must NOT be told to retype or
 //     press Enter.
 //
-// A --timeout-ms budget too small to even fund the pre-Enter wait is
+// A --timeout-ms budget too small to even fund the pre-Enter wait (for a busy
+// claude seat, that wait and sendBusyMargin for the herdr calls around it) is
 // instead caught before PaneSendText is ever called (see the budget check
 // after the idle/done waits and the approval checks below), so that
 // case never types anything and leaves Progress at its
@@ -528,7 +532,9 @@ func (e taskNotSentError) Unwrap() error { return e.refusal }
 // herdr's wait failed last, after that wait's error and hint. When a state
 // was read and did not refuse the seat, the error of a failed screen check,
 // and the two errors of the wait and the screen read under the pane lock,
-// give it too ("; claude agents --json: idle").
+// give it too ("; claude agents --json: idle"). A state read before the wait
+// that failed comes after sendReadBeforeWait's words, in both errors of a
+// wait, since the seat may have left it during that wait.
 func (o *Org) Send(p SendParams) (result SendResult) {
 	msg, parseErr := protocol.Parse(p.Text)
 	if !p.Raw {
@@ -655,18 +661,23 @@ func (o *Org) Send(p SendParams) (result SendResult) {
 	// messages as one (self-review MEDIUM-2,
 	// docs/reports/self-review-2026-09-19-org-send-enter-timing.md).
 	// Refusing here, before PaneSendText, means that case never types
-	// anything at all.
+	// anything at all. A busy claude seat gets a margin for the herdr calls
+	// around the pause (sendBusyMargin): one of them is the read of the
+	// input box that only it and the screen path have.
 	if deadline, ok := ctx.Deadline(); ok {
 		remaining := time.Until(deadline)
-		if remaining <= enterDelay {
+		need, needs := enterDelay, "the pause before Enter needs"
+		if route.claude.status == claudeStatusBusy {
+			need, needs = enterDelay+o.sendBusyMargin(), "the pause before Enter and the herdr calls around it need"
+		}
+		if remaining <= need {
 			remainingMS := int(remaining / time.Millisecond)
 			if remainingMS < 0 {
 				remainingMS = 0
 			}
-			enterDelayMS := int(enterDelay / time.Millisecond)
 			return SendResult{Err: fmt.Errorf(
-				"org: send: %dms of --timeout-ms left after waiting for seat %q, but the pause before Enter needs %dms; nothing was typed (raise --timeout-ms or lower --enter-delay-ms)",
-				remainingMS, p.To, enterDelayMS)}
+				"org: send: %dms of --timeout-ms left after waiting for seat %q, but %s %dms; nothing was typed (raise --timeout-ms or lower --enter-delay-ms)",
+				remainingMS, p.To, needs, int(need/time.Millisecond))}
 		}
 	}
 

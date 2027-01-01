@@ -85,6 +85,19 @@ func (o *Org) sendScreenReserveMax() time.Duration {
 	return defaultSendScreenReserve
 }
 
+// sendBusyMargin is the time a send to a seat whose own state is busy
+// (send_ready.go) needs over the waits it knows of, for the herdr calls
+// around them: after the budget check, the typing, the read of the input box,
+// and Enter. Without it, a send with little of --timeout-ms left typed the
+// message and ran out of time before Enter. It is a third of the read gap,
+// 1 s at the default, where such a call took 20 to 30 ms on the machine of
+// the review that found this (docs/reports/
+// review-2027-01-01-seat-claude-state-reviewer.md, M1). Every other send
+// keeps its budget as it was.
+func (o *Org) sendBusyMargin() time.Duration {
+	return o.sendScreenReadGap() / 3
+}
+
 // sendScreenReserve is how much of timeout Send keeps from herdr's first
 // idle/done wait for the screen check (D1): o's reserve (10 s by default),
 // at most a third of timeout. It is 0, and Send waits on herdr alone for

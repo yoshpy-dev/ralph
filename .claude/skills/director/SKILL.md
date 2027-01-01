@@ -1461,9 +1461,13 @@ ALERT の項のどちらか(leader に知らせるか、人に送るか)を済�
    同じで、上の Claude Code 自身の状態のために打たなかった。
 
    どの文でも、そのあとに `claude agents --json: waiting (…)` が続くときは、
-   打ち直さない。leader は許可を聞く画面かダイアログで人の答えを待っていて、
-   人が答えるまで届かない。`ralph org read --org-id <org> --seat leader` で
-   leader の pane に何が出ているかを読み、人に伝える。人が答えたら打ち直す。
+   打ち直す前に `ralph org read --org-id <org> --seat leader` で leader の
+   pane に何が出ているかを読む。許可を聞く画面かダイアログが出ていれば、
+   leader は人の答えを待っていて、人が答えるまで届かない。人に伝え、人が
+   答えたら打ち直す。その画面がもう出ていなければ、上と同じように打ち直す
+   (`as last read before that wait` が前に付く状態は、herdr の待ちの前に
+   読んだものなので、今は違うことがある)。打ち直しても同じ文で終わるなら、
+   それ以上は打ち直さず、人に伝える。
 
    ほかの失敗は、エラーの文と note の指示に従う。
 
