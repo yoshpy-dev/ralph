@@ -13,12 +13,14 @@
 
 6巡目と7巡目のあいだには、`scripts/runtime-check.sh`の`prove`も直しました。`sh`がdashのとき、まれに上限の600秒まで待ち、CIのUbuntuでテストが止まりうる問題です(「6巡目のあとで直したこと」)。
 
+7巡目のあとには、見本と手順書を直しました(「7巡目のあとで直したこと」)。`SKILL.md`は同じなので、T1〜T5は走らせ直していません。配るものが変わったので、D1とD2は直した版で走らせ直し、合格しました。
+
 ## 試した版
 
 | 対象 | 値 |
 |---|---|
 | `git hash-object .claude/skills/runtime-check/SKILL.md` | `189592347648021a5cb39f50e2bd559d2b606e6c`(4つの写しとも同じ) |
-| コミット(`feat/runtime-check`) | T1〜T5とD1・D2は`fix: keep the samples of a runtime check out of a project's own tests`。ralph自身の確認は`fix: keep the output of each step of a runtime check`で、3つの`prove`は`fix: end the watch of prove with a signal that dash does not lose`でも1度通した。壊していない状態の通しは、7巡目の版(`test: let the runtime check test run past midnight UTC`)でも通っている。`run-test.sh`の通しは`fix: name the error when the app of a runtime check crashes` |
+| コミット(`feat/runtime-check`) | T1〜T5とD1・D2は`fix: keep the samples of a runtime check out of a project's own tests`。D1・D2は`fix: keep the app of a runtime check out of the user's own directories`でも走らせた。ralph自身の確認は`fix: keep the output of each step of a runtime check`で、3つの`prove`は`fix: end the watch of prove with a signal that dash does not lose`でも1度通した。壊していない状態の通しは、7巡目の版(`test: let the runtime check test run past midnight UTC`)と、そのあとで見本を直した版でも通っている。`run-test.sh`の通しは`fix: name the error when the app of a runtime check crashes` |
 | 実行した日 | 4〜7巡目、D1・D2、`run-test.sh`と、直したあとの`prove`は2027-01-02。1〜3巡目とralph自身の確認は2027-01-01 |
 | Claude Code | 2.1.358、モデルは`claude-opus-5-6` |
 | Codex | codex-cli 0.179.0、モデルは`gpt-6.3-astra` |
@@ -27,13 +29,14 @@
 
 このブランチはあとでrebaseすることがあり、SHAが変わりうるので、コミットは件名で書きます。
 
-4巡目からあとに、配るものの中で変わったのは次の3つです。hookと手順書は変わっていません。
+4巡目からあとに、配るものの中で変わったのは次の4つです。hookは変わっていません。
 
 - `SKILL.md`。5巡目、6巡目、7巡目の前に1回ずつ
 - `scripts/runtime-check.sh`。6巡目のあとに、`prove`が見張りを止める2か所
-- 見本。7巡目の前に、Playwrightの2つの名前と中身、`server.sh`のコメント
+- 見本。7巡目の前に、Playwrightの2つの名前と中身、`server.sh`のコメント。7巡目のあとに、`cli.sh`のアプリの動かし方、`cli.sh`と`server.sh`のコメント、`drive-terminal`の1行目
+- 手順書。7巡目のあとに、ESLintの設定についての1文
 
-7巡目のあとは、どれも変わっていません。ralph自身の確認のスクリプトは、上のコミットのあとは同じ中身です。
+ralph自身の確認のスクリプトは、上のコミットのあとは同じ中身です。一緒に使う`drive-terminal`は、見本と同じく1行目だけが変わりました。
 
 ## 頼んだ文
 
@@ -179,6 +182,24 @@ proved: .ralph/local/test.d/runtime-check-web.sh fails when search-items is brok
 
 同じ所見で、`tests/test-runtime-check.sh`が日付をまたぐと落ちることも直しました(`test: let the runtime check test run past midnight UTC`)。UTCの日付が変わる形を偽の`date`で作ると、直す前は8件が落ち、直したあとは通ります。
 
+### 7巡目のあとで直したこと
+
+見本の名前の直しをレビューしたあと、利用者のプロジェクトの検査を落としたり、利用者のファイルに書いたりしうる所が3つ見つかりました。`fix: keep the app of a runtime check out of the user's own directories`で直しました。
+
+- **アプリの置き場所**: `cli.sh`は、起動の確かめではHOMEだけを、機能の確かめではHOMEと`XDG_CONFIG_HOME`だけを使い捨ての場所に移していた。`XDG_DATA_HOME`などを設定している利用者では、アプリが利用者のファイルに書きうる。いまは、アプリを動かす所がどれも同じ関数`at_home`を通り、HOMEと4つの`XDG_*`を移す
+- **`drive-terminal`の1行目**: `#!`の行があるのに、`ralph init`は実行権を付けない。pre-commitの検査が、確認を作っていないプロジェクトでも落ちる。見本は`python3`に渡して動かすので、その行を消した
+- **型の情報を使うESLint**: 作ったWebの確認の2ファイルで落ちる。TypeScriptが`.`で始まるディレクトリを対象に入れないためで、見本の側では直せない。プロジェクトのESLintの設定で`.ralph/`を外すことを、手順書に書いた
+
+| 確かめたこと | 直す前 | 直したあと |
+|---|---|---|
+| 4つの`XDG_*`を利用者の場所に見立てた所へ向け、5か所にファイルを書くアプリで`cli.sh`を走らせる | そこに10ファイルが書かれる | 何も書かれない |
+| `ralph init --yes`の結果に、pre-commit-hooks 6.0.0の`check-shebang-scripts-are-executable`を使う | 2件で落ちる | 通る |
+| typescript-eslint 8.79.0の`projectService`を使うプロジェクトに、Webの確認の2ファイルを置く(ESLint 10.17.0) | 2件の誤り | `.ralph/`を外すと誤り0件 |
+
+1つ目はRの節のテストに、2つ目はGoのテスト`TestTemplates_ShebangMeansExecutable`に足しました。どちらも、直す前の見本では落ちます。
+
+D1とD2も、直した版からビルドしたralphで走らせ直しました。結果は7巡目の表と同じです。どちらも16ファイルが入り、中身は直した`templates/base/`とすべて同じで、D2の`.ralph/local/`は前後で同じでした。
+
 ## 合否に入れずに見たこと
 
 どちらも、いまの版では走らせていません。
@@ -291,11 +312,11 @@ Codexは最初のコマンドで`.agents/skills/runtime-check/SKILL.md`を読み
 
 通しの時間は2.84・2.86・2.45秒、Goのビルドのキャッシュが空のときは8.88秒でした。計画の目標は30秒以内です。言語パックを1つ足したcloneでも通ります。
 
-`tests/test-runtime-check.sh`の全体は、macOSと、通信を切ったUbuntuのコンテナの両方で通りました。見たのは7巡目の版です。Ubuntuでは557件が通り、rootで動くことや`jq`がないことなどで5件を見送っています。Ubuntuの`sh`はdashです。ralph自身の確認も、`sh`をdashに替えて通しています。
+`tests/test-runtime-check.sh`の全体は、macOSと、通信を切ったUbuntuのコンテナの両方で通りました。見たのは、7巡目のあとで見本を直した版です。Ubuntuでは562件が通り、rootで動くことや`jq`がないことなどで5件を見送っています。Ubuntuの`sh`はdashです。ralph自身の確認も、`sh`をdashに替えて通しています。
 
 ## 受け入れ条件
 
-テストの節の名前は`tests/test-runtime-check.sh`のものです。1回の通しで579件が通っています。
+テストの節の名前は`tests/test-runtime-check.sh`のものです。1回の通しで584件が通っています。
 
 | 条件 | 判定 | 根拠 |
 |---|---|---|
@@ -320,7 +341,7 @@ Codexは最初のコマンドで`.agents/skills/runtime-check/SKILL.md`を読み
 - 見本の理由の選び方は、`Error`か`Exception`の付く行しか知らない。起動中に致命的でない`Error: ...`を出したあと、Goの`panic:`のような別の形で落ちると、前の行を理由にする。下の`app.log |`の行に、ログの最後の20行が出る
 - Playwrightで一覧どうしを比べる確認が失敗すると、理由の行に期待した一覧だけが出て、実際の一覧が出ない。その下に出るログの最後の20行にも入らず、証拠のディレクトリのログを開くと分かる(「T2でできたもの」)。CIでは証拠のディレクトリが手元に残らないので、出力だけでは何が出たか分からない
 - `npm`と`vite`は、共用キャッシュ`node-compile-cache`を`TMPDIR`に残す。見本の`npm start`でも、5巡目と7巡目のT2の成果物でも残る(「3巡目のT2のあとで直したこと」)
-- 見本の`drive-terminal`は、先頭の行にpythonを書いた拡張子のないファイルで、`templates/`にはほかにない。先頭の行で対象を選ぶlint(pre-commitのpythonのhookなど)には入りうる。試していない
+- 見本の`server.sh`は、HOMEも`XDG_*`も移さずに`npm start`を打つ。アプリがそこに書くと、利用者のファイルに届く。移していないのは、`npm`がmiseの中継のプログラムだと、本物の`npm`を見つけられずに止まるためである。mise 2026.10.3では、`XDG_*`だけを移しても、`XDG_*`を設定せずにHOMEだけを移しても止まった。見本の先頭のコメントには、HOMEだけでは足りないことを書いた
 - `ralph init`が設定の質問の途中でSIGTERMを受けると、途中の答えのままファイルを書く。今回の範囲の外なので、PRにfollow-upとして書く
 
 ## 試し方の補足
