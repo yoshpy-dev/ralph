@@ -1,0 +1,23 @@
+
+❯ quote it
+
+⏺ The seat showed:
+
+  ∷ API Error: Connection refused
+
+  That is all.
+
+✻ Churned for 0s · done 5:20 PM
+
+❯ quote it again
+
+⏺ The seat showed:
+
+  ∷ API Error: Connection refused
+
+✻ Cogitated for 0s · done 5:20 PM
+
+─────────────────────────────────────────────────────
+❯
+─────────────────────────────────────────────────────
+  ⏵⏵ bypass permissions on (shift+tab to cycle)

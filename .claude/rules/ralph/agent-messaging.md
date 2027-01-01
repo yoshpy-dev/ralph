@@ -261,9 +261,14 @@ own text) or waits for the limit to reset (claude's
 reply above it; or claude's retry status line right above the input box,
 `Retrying in 29m (Nov 21 at 3pm) · attempt 1/55`, under a usage limit
 sentence of the current turn, after `⎿` or `⏺`, that resets at the same time,
-`⎿  You've hit your weekly limit · resets Nov 21 at 3pm (Asia/Tokyo)`; a
+`⎿  You've hit your weekly limit · resets Nov 21 at 3pm (Asia/Tokyo)`; or the
+retry line of Claude Code 2.1.357 and later, which names the limit itself,
+`Weekly limit reached · retrying in 11s (Jan 6 at 5:16pm) · attempt 1/3`; a
 retry line with no such time, the retry after a network error, is not read as
-a limit), the watch raises no stall for it and gathers the org's seats
+a limit), or shows the menu that Claude Code opens in place of the input box
+after a limit that resets more than 24 hours later (`What do you want to do?`
+with `Stop and wait for limit to reset`), the watch raises no stall for it and
+gathers the org's seats
 that hit a usage limit into one `ALERT` item, recorded in the same cycle
 without waiting for the leader, with `REASON: usage_limit`. Its `SEAT` is the
 leader's seat id, `leader`, only because the item belongs to the org; a
@@ -343,7 +348,9 @@ connection failure or a usage limit) ended the seat's turn. It begins
 `ralph org resume` からの続行の指示です。 and carries no TYPE. It is not a
 message from another seat, and it only tells the seat to continue its own work
 from where it stopped. Seats treat it that way (the role prompts say so); the
-rule above for everything else does not change.
+rule above for everything else does not change. When the seat shows the menu
+of a usage limit (above), resume presses Esc once to close it before it types
+the sentence; it presses no key in any other choice.
 
 ## Enforcing implementation
 

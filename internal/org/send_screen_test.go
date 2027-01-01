@@ -136,6 +136,38 @@ var sendScreenFixtureWants = map[string]sendScreenWant{
 		SendScreenBusy, sendScreenReasonWaiting,
 		"✻ Weekly    · Retrying in 29m (Nov 21 at 3pm) · attempt li…      1/55",
 	},
+	// claude 2.1.357 and 2.1.358, docs/evidence/claude-error-screens-probe-2027-01-01.md:
+	// an API error, whose input box holds a hint a read as text cannot tell
+	// from a draft; a turn that retries; and a reply that quotes an error.
+	"claude-error-dropped-2.1.357.txt":            {SendScreenUnknown, sendScreenReasonInputHasText, claudeErrorHint},
+	"claude-error-dropped-2.1.358.txt":            {SendScreenUnknown, sendScreenReasonInputHasText, claudeErrorHint},
+	"claude-error-529-2.1.357.txt":                {SendScreenUnknown, sendScreenReasonInputHasText, claudeErrorHint},
+	"claude-error-529-2.1.358.txt":                {SendScreenUnknown, sendScreenReasonInputHasText, claudeErrorHint},
+	"claude-error-after-tool-2.1.357.txt":         {SendScreenUnknown, sendScreenReasonInputHasText, claudeErrorHint},
+	"claude-error-after-tool-2.1.358.txt":         {SendScreenUnknown, sendScreenReasonInputHasText, claudeErrorHint},
+	"claude-error-hint-unfocused.txt":             {SendScreenUnknown, sendScreenReasonInputHasText, claudeErrorHint},
+	"claude-error-400-2.1.357.txt":                {SendScreenUnknown, sendScreenReasonNoTurnEnd, claudeError400Line},
+	"claude-error-400-2.1.358.txt":                {SendScreenUnknown, sendScreenReasonNoTurnEnd, claudeError400Line},
+	"claude-retrying-network-2.1.357.txt":         {SendScreenBusy, sendScreenReasonWaiting, ""},
+	"claude-retrying-network-2.1.358.txt":         {SendScreenBusy, sendScreenReasonWaiting, ""},
+	"claude-retrying-5h-limit.txt":                {SendScreenBusy, sendScreenReasonWaiting, ""},
+	"claude-retrying-weekly-limit.txt":            {SendScreenBusy, sendScreenReasonWaiting, ""},
+	"claude-retrying-weekly-limit-after-tool.txt": {SendScreenBusy, sendScreenReasonWaiting, ""},
+	"claude-reply-quotes-error-line.txt":          {SendScreenIdle, sendScreenReasonTurnEnded, "✻ Cogitated for 0s · done 5:20 PM"},
+	// A draft under such an error.
+	"claude-error-draft-japanese.txt":                {SendScreenUnknown, sendScreenReasonInputHasText, "これは下書き"},
+	"claude-error-draft-slash.txt":                   {SendScreenUnknown, sendScreenReasonInputHasText, "/mod"},
+	"claude-error-draft-same-words.txt":              {SendScreenUnknown, sendScreenReasonInputHasText, claudeErrorHint},
+	"claude-error-draft-same-words-cursor-first.txt": {SendScreenUnknown, sendScreenReasonInputHasText, claudeErrorHint},
+	"claude-error-draft-one-character.txt":           {SendScreenUnknown, sendScreenReasonInputHasText, "S"},
+	// The menu after a usage limit that resets more than 24 hours later, and
+	// the same pane once it closed.
+	"claude-limit-menu-2-choices-2.1.358.txt":        {SendScreenChoice, sendScreenReasonChoiceDialog, "❯ 1. Stop and wait for limit to reset"},
+	"claude-limit-menu-2-choices-2.1.358-closed.txt": {SendScreenUnknown, sendScreenReasonNoTurnEnd, ""},
+	"claude-limit-menu-3-choices-2.1.358.txt":        {SendScreenChoice, sendScreenReasonChoiceDialog, "❯ 1. Stop and wait for limit to reset"},
+	"claude-limit-menu-3-choices-2.1.358-closed.txt": {SendScreenUnknown, sendScreenReasonNoTurnEnd, ""},
+	"claude-limit-menu-3-choices-2.1.357.txt":        {SendScreenChoice, sendScreenReasonChoiceDialog, "❯ 1. Stop and wait for limit to reset"},
+	"claude-limit-menu-3-choices-2.1.357-closed.txt": {SendScreenUnknown, sendScreenReasonNoTurnEnd, ""},
 	"codex-network-waiting.txt": {
 		SendScreenBusy, sendScreenReasonWaiting,
 		"• Reconnecting... waiting for network (2m 56s • esc t… └ Connection failed: error sending request └ Tip: Use /mcp to list configured MCP tools.",

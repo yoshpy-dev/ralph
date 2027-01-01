@@ -10,6 +10,8 @@
 
 そのあと、cross-review の cycle 2 の指摘 3 件を受けて FR-5a をもう一度改訂した。`Send` は計画の承認を、ロックの中の待ち直しのあと、打つ直前にも確かめる。herdr の director に設定された `wake_cmd` も、同じロックの中で走らせる。止まった文は、印、空白、文の順で始まるときだけ一致とする。改訂の文は FR-5a の「改訂(2026-11-07、cross-review cycle 2)」にある。パイプラインの回数の上限は、人の方針で 2 から 3 に上げた。この改訂と計画の承認し直し(digest `104ee2d3ca75`)も、上の方針に従い、承認の確認を出さずに行った。
 
+2027-01-01 に、Claude Code 2.1.357 以降の画面に合わせて改訂した(issue #389、計画 `2027-01-01-resume-new-screen`)。FR-2 の 4 と FR-3 に改訂を足し、利用上限の選択画面を閉じてから打つ FR-5b を足した。非機能要件と Security considerations の「選択の画面には打たない」に、この画面の例外を書いた。
+
 ## Summary
 
 通信断や利用上限で止まった herdr の座席を、人が director に「続けて」と言うだけで続けられるようにする。claude の座席(leader と headless の director を含む)の pane には Claude Code の再試行の設定を足し、止まる回数そのものを減らす。それでも止まった座席は、新しい動詞 `ralph org resume` が決まった規則で見つけ、続行の文を打つ。director は、人に頼まれたときにだけ resume を打つ。
@@ -61,12 +63,20 @@ You've hit your session limit · resets 3:45pm
      - まとまりの先頭まで頭がないときは、そのまとまりが、prompt の行のあとの最初の `⎿` の行で始まったもの(手順 1 の区切り。prompt の行と `⎿` の行のあいだに 1 桁目の `⏺` の行のような項目の頭がない、prompt の行のすぐ下の結果のまとまり)である。prompt の行のすぐ下に返答の頭(`⏺ The seat showed:`)があるときは、その下の `⎿` の行は頭のまとまりに入り、頭が決める。空行のあとで `⎿` から始まるまとまり(返答が座席の画面の `⎿` の行を 2 行以上、段落として引用した形)は数えない。
 
      照合した行(結果の行と `resumed` に出す行)は、上限の行からまとまりの終わりまでで、リセットの時刻と折り返された時間帯を含む。通信断の文(`API Error:` など)は今までどおり候補の先頭でだけ数える。codex の座席にはこの読み方を当てない(codex の上限の画面を実機で見ていない)。見張りの `usage_limited` は resume の「止まった」の判定を使うので、同じ画面の座席を利用上限と読む。上の cycle 1 の改訂と FR-5a の cycle 2 の改訂の「止まった文はまとまりの先頭に来るときだけ一致とする」は、この形を除いて読む。
+
+     改訂(2027-01-01、fix/resume-new-screen、issue #389): Claude Code 2.1.357 以降の画面を読むようにした。画面の形は `docs/evidence/claude-error-screens-probe-2027-01-01.md`、実機の確かめは `docs/evidence/claude-error-screens-live-2027-01-01.md` にある。どれも claude の座席と director だけの規則で、codex の判定と、前の版の画面の判定は変えていない。
+     - エラーの行の頭が `⏺` から `∷` に変わった(`∷ API Error: …`)。`∷` を、止まった文の印と項目の印に足した。数えるのは画面の 1 桁目にあるときだけである。返事の 2 段落目以降は 2 桁字下げして描かれるので、返事が `∷ API Error: …` を引用した段落は止まったと読まない。
+     - API エラーで止まると、空の入力欄に案内(`Send a message to try again`)が薄い字で出る。入力欄に文があるときは、pane を `herdr pane read --format ansi` で読み直し、案内か入力の候補と分かれば入力欄を空とみなして判定し直す。条件は、すべての字が薄いことである。カーソルが重なった先頭の 1 字だけは、反転していれば薄くなくてよいが、そのうしろに薄い字が 1 つ以上要る。それ以外の文は人の下書きかもしれないので、今までどおり打たない。`unknown screen: input box has text` のあとに、そう判断した訳が付く。薄くない字がある、貼り付けの印がある、2 回の読みのあいだに画面が変わった、色を読めない、のどれかである。
+     - Enter だけを求める画面では、案内か候補が入力欄にあるときは Enter も押さない。Enter が候補を送るおそれがあるためで、結果は `skipped` になる。理由のうしろには、下書きの訳の代わりに、入力欄の文が Claude Code のもので、Enter がそれを送るおそれがあることが付く。
+     - 解除が 24 時間より先の利用上限で手番が終わると、入力欄の代わりに選択画面が開き、herdr は `blocked` と報告する。この画面だけは、resume が Esc を 1 回押して閉じ、続行の文を打つ(FR-5b)。手順 3 の「`blocked` は飛ばす」は、この画面を除いて読む。`blocked` の claude の座席では pane を読み、この選択画面でなければ、今までどおり `skipped` にする。
 - [x] FR-3: 画面の文の一覧を 1 つのファイルにまとめ、driver(claude、codex)ごとに 3 種類に分ける。CLI の版で文が変わったら、このファイルだけを直す。各項目には出どころを添える。実機の画面で確かめたものは CLI の版、公式のドキュメントにあるものは「ドキュメントから」、CLI のバイナリの文字列にしかないもの(codex の上限の文)は「バイナリの文字列から」と書く。
   - 止まった(続行の文を打つ): claude の `API Error:` で始まる行(通信断、`Repeated 529 Overloaded`、`No response from API` など)、`Connection lost before a response was produced`、`You've hit your session limit`・`weekly limit`・`5-hour limit`・`Opus limit`・`Sonnet limit`。codex の `You've hit your usage limit`、`Usage limit reached`。
   - Enter だけ(Enter を 1 回押す): claude の `Press enter to continue`(スリープ中に上限がリセットされたとき)。
   - 待ち中(打たない): claude の `Retrying in`、`Continuing automatically at`、`Continuing shortly`。codex の `Reconnecting... waiting for network`。見張りの `usage_limited` は、このうち `Continuing automatically at` と `Continuing shortly` が入力欄の下の footer にある画面を利用上限の画面と読む(`docs/specs/2026-08-01-org-runtime.md` の 2026-11-13 改訂 fix/claude-5h-usage-limit)。resume の判定は変わらず、待ち中のまま打たない。
 
   改訂(2026-11-20、fix/watch-usage-limit-retry、issue #353): 見張りが利用上限の画面と読む形に、3 つ目を足した(`docs/specs/2026-08-01-org-runtime.md` の 2026-11-20 改訂 fix/watch-usage-limit-retry)。claude の座席が手番の中で再試行して上限の解除を待つ画面で、入力欄のすぐ上の `Retrying in … (<時刻>) · attempt n/m` の状態行が括弧に持つ時刻が、今の手番の上限の文(`⎿` か `⏺` のあと)の `resets <時刻>` と同じときである。`Retrying in` は今も待ち中の文で、resume はこの画面にも何も打たない。時刻のない通信断の再試行は、待ち中のまま、上限とは読まない。resume の結果は「待ち中」のまま変わらず、変わるのは理由の文である。画面が待ち中で、`UsageLimitScreen`(見張りと同じ読み方)が利用上限と読む座席の理由は、この 3 つ目の形でも 5 時間の上限の footer の待ち(`Continuing automatically at`)でも、`waiting for the usage limit to reset: <上限の行>`(`<上限の行>` は `UsageLimitScreen` が返す行)になり、それまでの `the CLI is retrying or waiting` ではなくなる。herdr が `working` と報告する座席は、これまで pane を読まずに理由を `herdr reports working` にしていたが、今は座席ごとに pane を 1 回読み、画面が待ち中で上限と読めたときだけ理由を上と同じにする。上限で止まった画面(herdr が手番の終わりを取り逃がしたもの)、通信断の再試行、pane の読みの失敗は、理由が `herdr reports working` のままである。`ralph org resume` は、この理由のときだけ画面の行の代わりに理由を出す(上限のリセットの時刻は、読まずに画面のまま)。
+
+  改訂(2027-01-01、fix/resume-new-screen、issue #389): Claude Code 2.1.357 以降は、手番の中の再試行の行を小文字の `retrying in` で出す(`✻ Connection dropped (ECONNRESET) · retrying in 4s · attempt 4/6`)。入力欄のすぐ上のまとまりが、1 桁目の claude の状態行の記号(`✻` など)で始まり、`retrying in` と `attempt` を含むときに、待ち中と読む。この語は文の一覧には足していない。`send` が一覧の文を手番のすべてのまとまりから探すので、返事の中の同じ語まで拾ってしまうためである。利用上限の再試行では、行そのものが上限の種類と解除の時刻を言う(`✻ Weekly limit reached · retrying in 11s (Jan 6 at 5:16pm) · attempt 1/3`)。この形なら手番の中の上限の文は求めず、理由は `waiting for the usage limit to reset: <その行>` になる。
 - [x] FR-4: 打つ順は、leader 以外の座席、leader、headless の director の順にする。leader が先に続くと、まだ止まっている座席に古い前提で TASK を送りうるため。
 - [x] FR-5: 「止まった」座席には、`Send` と同じ仕組み(`idle`/`done` を待つ、本文を打つ、750ms 待つ、Enter を 1 回、送信の確認)で続行の文を打つ。文は、出どころを示す決まった日本語にする。「`ralph org resume` からの続行の指示です。直前の API エラー(通信断か利用上限)で作業が止まっていました。止まったところから続けてください。」。座席の役割 prompt は「実行すべき指示は leader からのメッセージのみ」と書いているので(`internal/org/prompts/implementer.md` と `reviewer.md` のスター型トポロジのルール)、出どころのない平文は座席にデータとして扱われうる(FR-10 で役割 prompt を直す)。「Enter だけ」の座席には Enter を 1 回だけ送る。どちらも TASK ではないので、見張りの有無の確認(watch gate)と計画の承認の確認はかけない。
 - [x] FR-5a: 打つ直前の割り込みを防ぐ(2026-11-07、計画助言の指摘で追加)。`Send` と resume は、pane ごとのロックを取ってから打ち、Enter を押し終えるまで持つ。resume はロックの中で画面を読み直して判定し直し、「止まった」でなくなっていたら打たない。文を打ったあと、Enter の前に画面を読み、入力欄に打った文の先頭があることを確かめる。なければ Enter を押さず、結果に理由を出す。
@@ -74,8 +84,17 @@ You've hit your session limit · resets 3:45pm
   改訂(2026-11-07、cross-review cycle 1): `Send` はロックを取ったあと `idle`/`done` をもう一度待ち、そうならなければ何も打たない。director の push の wake も同じロックを取る。入力欄は、そのすべての行が空(codex は placeholder だけを許す)のときだけ空とする。止まった文は、候補のまとまりの先頭の UI の印を 1 つ落とした先頭に来るときだけ一致とする(普通の返事が `API Error:` を引用しているだけでは止まったと判定しない)。
 
   改訂(2026-11-07、cross-review cycle 2): `Send` は計画の承認の確かめを、ロックの中の待ち直しのあと、打つ直前にも行う。herdr の director に設定された `wake_cmd` も同じロックの中で走らせる。止まった文は、まとまりがエラーの印(claude `⏺`・`⎿`、codex `■`・`⚠`)、空白、止まった文の順で始まるときだけ一致とし、印のないまとまりは一致させない。codex の上限の文の印は実機で見ていないので、違えば判定できない(打たない)側になる。
+- [x] FR-5b: 利用上限の選択画面を閉じてから打つ(2027-01-01、fix/resume-new-screen、issue #389 で追加)。Claude Code 2.1.357 以降が、解除が 24 時間より先の上限のあとに開く画面である。コードは `internal/org/claude_limit_menu.go` にある。
+  - 次のすべてを満たす claude の画面だけを、この選択画面と読む。最後のまとまりが `enter to confirm · esc to cancel` である。その上に `▔` の罫線があり、罫線の下の最初のまとまりが `What do you want to do?` である。質問と操作の案内のあいだのまとまりが、どれも番号の付いた選択肢で始まる(返事がこの画面を引用し、その下に別の確認が開いている画面を、取り違えないため)。選択肢の 1 つが `Stop and wait for limit to reset` で始まる(選択肢の数と並びは見ない)。罫線の上が、利用上限で止まった画面と読める。
+  - Claude Code 自身の状態が `waiting` のときは、理由が `dialog open` の場合だけ進む。`busy` のときは、ほかの画面と同じく、3 秒あけた 2 回とロックの下の 1 回で画面が同じなら進む。
+  - ロックを取り、同じ上限の行の選択画面のままなら、Esc を 1 回押す。ロックを持ったまま、次のすべてがそろうのを最大 10 秒待ち、そろえば続行の文を打つ。herdr が `idle` か `done` と報告する。画面が同じ上限の行で止まっていて、入力欄が空である。Claude Code 自身の状態が、Esc のあとの読みで `idle` である。`busy` なら、Esc のあとに 3 秒あけた 2 回の画面が同じである。初めから状態を読めなかった座席では、最後の条件を見ない。
+  - 10 秒でそろわなければ、文も Enter も打たず、`failed`(終了コード 1)にする。エラーの文が、Esc を 1 回押したこと、何がそろわなかったか、pane を読むコマンドを言う。Esc は 2 回押さない。閉じた画面に届いた Esc は、入力欄に働くためである。上限の行で止まったまま残った座席は、もう一度の resume で続けられる。`failed` の座席は manifest には記録しない。
+  - `--dry-run` は何も押さず、`would_resume` と上限の行を出す。続けた座席の `resumed` の記録は `kind=stopped limit_menu_closed=true` で始まる。
+  - 待ちの上限は、初め 5 秒だった。実機では、そのとき 18 回のうち 17 回で続行の文が届いた。背景のコマンドを残した `busy` の座席は、Esc から打つまでに 3.5〜4.9 秒かかり、1 回は 5 秒に収まらず `failed` になった(`docs/evidence/claude-error-screens-live-2027-01-01.md` の 2)。そこで上限を 10 秒に延ばした。延ばしたあとは、背景のコマンドか Monitor を残した座席で 12 回のすべてが届き、機械が混んでいた 3 回は 5.1〜5.6 秒かかった(同じ記録の 4)。
 - [x] FR-6: 打った座席ごとに、manifest に状態を変えないイベント `resumed` を追記する。中身は、判定の種類(止まった、Enter だけ)と照合した画面の行である。`--dry-run` は記録しない。
 - [x] FR-7: 結果を座席ごとに 1 行で出す。org、座席、結果(続けた、Enter を押した、待ち中、飛ばした)、理由か照合した行。上限のリセット時刻を含む行(`resets 3:45pm`、`try again at …`)は、解釈せずにそのまま出す。終了コードは、打とうとした送信がすべて成功したか、打つ座席がなかったとき 0、送信が 1 つでも失敗したか台帳を読めなかったとき 1 にする。
+
+  改訂(2027-01-01、fix/resume-new-screen、issue #389): 終了コードが 1 になるのは、`failed` の座席があるとき、`resumed` を記録できなかったとき、台帳を読めなかったときである。`failed` には、利用上限の選択画面に Esc を送ったあと、何も打たずに終わった座席も入る(FR-5b)。
 - [x] FR-8: `[org].api_wait_minutes`(整数、既定 30)を足す。1 以上のとき、driver が claude の座席(leader を含む)と、driver が claude の headless の director(herdr の中と `launch_cmd` の起動スクリプト)の環境に次の 3 つを足す。0 のときは何も足さない(この仕様より前の挙動)。負の値は設定の読み込みで断る。`ralph.local.toml` でも設定できる。
   - `CLAUDE_CODE_RETRY_WATCHDOG=1`
   - `CLAUDE_CODE_RETRY_WATCHDOG_MAX_WAIT_MS=<api_wait_minutes × 60000>`(上限と混雑の 429/529 の待ちを区切る)
@@ -94,7 +113,7 @@ You've hit your session limit · resets 3:45pm
 ### Non-functional requirements
 
 - [x] 判定は決定的で、LLM を呼ばない。ralph の一覧と規則だけで決める。
-- [x] 一覧に当たらない画面、知らない選択画面、承認画面には何も打たない。herdr は知らない選択画面を `idle` と報告することがある(記録の 4)ので、herdr の状態だけでは打たない。
+- [x] 一覧に当たらない画面、知らない選択画面、承認画面には何も打たない。herdr は知らない選択画面を `idle` と報告することがある(記録の 4)ので、herdr の状態だけでは打たない。**(2027-01-01 改訂: 例外は claude の利用上限の選択画面だけで、Esc 1 回で閉じてから打つ。FR-5b)**
 - [x] herdr の各呼び出しは、ほかの動詞と同じく時間で区切る(`driverCallTimeout`)。1 つの座席の失敗で、残りの座席の判定を止めない。
 - [x] テストは偽物の Runner で書き、本物の herdr を起動しない。画面の判定のテストには、実機で取った画面(記録の 2〜4)を使う。
 - [x] FR-8 の変数は、この版で spawn した座席から入る。すでに動いている座席の環境は変わらない。
@@ -112,6 +131,7 @@ You've hit your session limit · resets 3:45pm
 - [x] AC-9: Given `api_wait_minutes` が負のとき、then 設定の読み込みが断る。既定値はテンプレートの `ralph.toml` のコメントと一致し、既定値の一致を確かめるテストが通る。
 - [ ] AC-10: 分離した herdr で、claude の座席を通信断で止め(例: `HTTPS_PROXY` に向けたプロキシを止める)、通信を戻したあと `ralph org resume` を打つと、その座席が続きを最後まで進める。実機の記録を `docs/evidence/` に残す。
   - 一部だけ確認した(2026-11-07 時点)。実機で確かめたのは、通信断で座席が止まること、`--dry-run` が `would_resume` を出すこと、resume が文を打って Enter を 1 回押し `resumed` を記録すること、座席が API へ要求を出し直すことまで(`docs/evidence/org-seat-resume-live-2026-11-07.md` の 1)。座席が作業を最後まで進めることは、claude のアカウントが週の利用上限(日本時間 2026-11-07 23 時にリセット)で要求を `rate_limit` で返したため確かめていない。やり直す手順は tech-debt の AC-10 の行にある。
+  - 2027-01-01 に、残りの一部を確かめた。通信断で止まった `worker` の座席が、resume のあと、頼まれたファイルを作って手番を終えた(`docs/evidence/claude-error-screens-live-2027-01-01.md` の 1)。
 - [x] AC-11: 30 分に見合う `CLAUDE_CODE_MAX_RETRIES` の回数を実測し、計画と記録に書く。
 - [x] AC-12: director の手順書に FR-10 の手順と禁止があり、skill の写しの一致の検査(`scripts/check-skill-sync.sh`)とテンプレートの一致の検査が通る。
 - [x] AC-13: leader、implementer、reviewer の役割 prompt に FR-10 の 1 行があり、役割 prompt のテストがそれを確かめる。
@@ -195,7 +215,7 @@ You've hit your session limit · resets 3:45pm
 ## Security considerations
 
 - 続行の文は決まった 1 文で、画面や受信箱から読んだ文字を含めない。画面の行は判定と結果の表示にだけ使い、コマンドの文字列に入れない。
-- 打つのは、一覧に当たる「止まった」画面で入力欄が空のときだけにする。承認・信頼・選択の画面には打たない(director の手順書の禁止と同じ考え方)。
+- 打つのは、一覧に当たる「止まった」画面で入力欄が空のときだけにする。承認・信頼・選択の画面には打たない(director の手順書の禁止と同じ考え方)。**(2027-01-01 改訂: 例外は claude の利用上限の選択画面だけで、押すのは Esc 1 回である。選択肢を選ぶキーと Enter は押さない。FR-5b)**
 - FR-8 の変数に秘密は含まれない。herdr の argv(`ps` で見える)に出てもよい値である。
 
 ## Open questions

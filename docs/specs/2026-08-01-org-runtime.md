@@ -192,6 +192,22 @@ Ralph Loop(/loop)の自律実行系を撤去し、Lead LLM が herdr(実行・�
 - (j) 実機の確かめは `docs/evidence/claude-agents-state-live-2026-12-31.md` にある(Claude Code 2.1.358 と 2.1.357、herdr 0.7.5、macOS)。Monitor を残した座席には 15 回すべて届き、下書きのある `busy` の座席、`/config` か許可の画面の座席、手番の途中の座席などには 14 回とも何も打たなかった。残る穴は 3 つある。公式が `idle` の座席は画面を読まないので、人の下書きがあれば、この改訂の前と同じく下書きのあとに打ち、1 つの文として送る。手番の終わりの行が出ない画面は、短い手番を 11 回試して再現しなかった。API エラーで止まった `busy` の座席への resume と、herdr が `working` のままの場面は、実機で確かめていない(`docs/tech-debt/README.md` の「Known gaps of feat/seat-claude-state」)。
 - 本文の記述は書き換えない。2026-11-07 改訂 (a) の resume の判定は (g) を、同じ改訂の (b) のロックの下の確かめは (d) と (e) を足して読む。2026-11-12 改訂(fix/send-screen-fallback)の (a) の「`--no-screen-fallback` を付けると、今までの動きに戻る」は、claude の座席では (f) を足して読み、同じ改訂の (b) と (c) は (d) を、(e) の `mismatch:` の行は (h) を足して読む。FR-3 の「追加指示は `send` 動詞経由」と FR-9 の send の記録は、(d) から (f) を足して読む。
 
+### 2027-01-01 改訂(fix/resume-new-screen)
+
+- (a) `ralph org resume` は、Claude Code 2.1.357 以降の画面で止まった座席も続ける(issue #389、計画 `2027-01-01-resume-new-screen`)。規則は `docs/specs/2026-11-07-org-seat-resume.md` の FR-2・FR-3 の改訂(2027-01-01)と FR-5b にある。変わったのは 3 点である。エラーの行の頭の `∷` を読む。空の入力欄に出る薄い字の案内を、人の下書きと見分ける。利用上限の選択画面を Esc 1 回で閉じてから続行の文を打つ。
+- (b) 見張りの `usage_limited` が利用上限と読む claude の画面に、4 つ目と 5 つ目の形を足した。4 つ目は、入力欄のすぐ上の再試行の行が、上限の種類と解除の時刻を自分で言う画面である(`✻ Weekly limit reached · retrying in 11s (Jan 6 at 5:16pm) · attempt 1/3`)。手番の中の上限の文は求めず、件の本文にはこの行が出る。5 つ目は、解除が 24 時間より先の上限のあとの選択画面で、本文には罫線の上の上限の行が出る。どちらの座席も stall にはせず、`usage_limited` の件に入れる。時刻のない再試行の行は通信断の再試行なので、今までどおり stall になる。
+- (c) 選択画面の座席では、Claude Code 自身の状態は `waiting`(`dialog open`)である。resume は、この理由の `waiting` だけは続けるほうへ進み、Esc のあとに状態を読み直す。2027-01-01 改訂(feat/seat-claude-state)の (g) の表に、次の行を足して読む。
+
+  | 公式の状態 | 画面 | resume |
+  | --- | --- | --- |
+  | `waiting`(`dialog open`) | 利用上限の選択画面 | Esc で閉じ、状態が `idle` か、画面の変わらない `busy` になれば打つ。10 秒でならなければ `failed`(終了コード 1) |
+  | `waiting`(ほかの理由) | 利用上限の選択画面 | 打たない(`skipped`) |
+
+- (d) send も 2 か所だけ変わった。新しい再試行の行を、手番の途中と読む。フォーカスのある pane の入力の候補も、候補と読む。カーソルが重なる先頭の 1 字は薄くならないので、同じ改訂の (e) の「入力欄の文が全部薄い字なら」では、反転した先頭の 1 字を除いて見る。選択画面の座席には、今までどおり打たない。
+- (e) 変えていないもの。codex の座席の読み方、前の版の画面の判定、`usage_limited` の件の形と届き方、`ralph org status --live` の画面の欄、見張りが自分では resume を打たないこと。
+- (f) 実機の確かめは `docs/evidence/claude-error-screens-live-2027-01-01.md` にある(Claude Code 2.1.358、herdr 0.7.5、macOS)。利用上限は偽の API サーバーで起こしたもので、本物の上限の画面は見ていない。残した穴は `docs/tech-debt/README.md` の「Known gaps of fix/resume-new-screen (#389)」にある。
+- 本文の記述は書き換えない。2026-11-07 改訂 (a) の「承認・フォルダ信頼・選択の画面」に何も打たないという文は、利用上限の選択画面を除いて読む。2026-11-13 改訂(feat/watch-usage-limited)と 2026-11-20 改訂(fix/watch-usage-limit-retry)の、利用上限と読む画面の形には (b) を足して読む。
+
 ### 運用ノート: 既定 codex スラッグの更新手順(2026-09-18、issue #156)
 
 **(2026-11-05 改訂: 既定の `model_pool` はなくなった。既定の codex スラッグは `[org.role_models]` の codex の組(`driver_pool` に claude がないときに使う)にあり、(a) の同時に変える面は `internal/config/role_models.go` の `DefaultRoleModels` と `templates/base/ralph.toml` の `[org.role_models]` のコメントの 2 か所になった。`internal/config/defaults_sync_role_models_test.go` が 2 か所の一致を検査し、下流の直し方は `/org` skill の「役割ごとのモデル」節に書いた。(b) の検証、(c) の 2 段階の配布、(d) の観測の手順は、そのスラッグにもそのまま使える(下流の advisory diff には `model_pool` ではなく `[org.role_models]` の既定のコメントが出る)。(e) は `model_pool` があったころの記録)**

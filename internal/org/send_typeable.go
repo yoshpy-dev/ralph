@@ -74,11 +74,16 @@ const sendClaudePasteMark = "[Pastedtext"
 // sendWithoutSuggestion takes the suggestion out of the input box of screen,
 // a claude seat's pane read as text, with ansi, the same pane read with its
 // styles right after it. Claude Code draws the input it suggests in the empty
-// input box, dim (`ESC[2m`), and a text read cannot tell it from a draft. The
-// text is a suggestion only when every character of it is dim and it holds no
-// paste placeholder; one that is not may be a person's draft. ansi without
-// its styles must be the same screen (sendScreenComparable), or the box may
-// have changed between the two reads.
+// input box, and its hint there after an API error (`Send a message to try
+// again`), dim (`ESC[2m`), and a text read cannot tell either from a draft.
+// The text is a suggestion only when every character of it is dim and it
+// holds no paste placeholder; one that is not may be a person's draft. In a
+// pane with the focus the cursor stands on the first character, drawn in
+// reverse (`ESC[7m`) and not dim. That one is let pass when dim text follows
+// it, so a draft of one character with the cursor on it is none
+// (docs/evidence/claude-error-screens-probe-2027-01-01.md, section 1). ansi
+// without its styles must be the same screen (sendScreenComparable), or the
+// box may have changed between the two reads.
 //
 // It returns the screen with an empty input box and "", or "" and the reason,
 // one of the sendNoSuggestion ones. It is deterministic and does no I/O.
@@ -98,15 +103,17 @@ func sendWithoutSuggestion(screen, ansi string) (without, reason string) {
 	if strings.Contains(resumeDropSpace(box.text(lines)), sendClaudePasteMark) {
 		return "", sendNoSuggestionPaste
 	}
+	var input sendStyledLine
 	for i := box.marker; i < box.inputEnd; i++ {
-		input := styled[i]
-		if i == box.marker {
-			input = input.trimSpace(true)[1:] // the marker, which is not dim, is no input
-		}
-		if !input.dim() {
-			return "", sendNoSuggestionDraft
-		}
+		input = append(input, styled[i].trimSpace(true)...)
 		lines[i] = ""
+	}
+	input = input[1:].trimSpace(true) // the marker, which is not dim, is no input
+	if len(input) > 1 && input[0].reverse {
+		input = input[1:] // the cursor; the rest has a character, as white space at its end is off
+	}
+	if !input.dim() {
+		return "", sendNoSuggestionDraft
 	}
 	lines[box.marker] = resumeMarker("claude")
 	return strings.Join(lines, "\n"), ""
@@ -121,11 +128,14 @@ func sendScreenComparable(screen string) string {
 	return strings.Join(resumeScreenLines(strings.TrimSpace(screen)), "\n")
 }
 
-// sendStyledRune is a character of a pane and whether it is dim.
+// sendStyledRune is a character of a pane and its style.
 type sendStyledRune struct {
-	r   rune
-	dim bool
+	r rune
+	sendStyle
 }
+
+// sendStyle is what sendWithoutSuggestion looks at of a style.
+type sendStyle struct{ dim, reverse bool }
 
 type sendStyledLine []sendStyledRune
 
@@ -168,15 +178,15 @@ var sendSGR = regexp.MustCompile("\x1b\\[([0-9;:]*)m")
 // out, in the form of sendScreenComparable.
 func sendStyledLines(ansi string) []sendStyledLine {
 	var all sendStyledLine
-	dim, from := false, 0
+	style, from := sendStyle{}, 0
 	add := func(text string) {
 		for _, r := range text {
-			all = append(all, sendStyledRune{r, dim})
+			all = append(all, sendStyledRune{r, style})
 		}
 	}
 	for _, m := range sendSGR.FindAllStringSubmatchIndex(ansi, -1) {
 		add(ansi[from:m[0]])
-		dim, from = sendSGRDim(ansi[m[2]:m[3]], dim), m[1]
+		style, from = sendSGRStyle(ansi[m[2]:m[3]], style), m[1]
 	}
 	add(ansi[from:])
 
@@ -192,12 +202,13 @@ func sendStyledLines(ansi string) []sendStyledLine {
 	return append(lines, line.trimSpace(false))
 }
 
-// sendSGRDim is whether text is dim after a style sequence with params, given
-// whether it was before: 2 makes it dim, 22, 0, and an empty parameter end
-// that, and the others leave it. The numbers of a color (`38;2;136;136;136`,
-// `48;5;3`) are not styles of their own. Parameters it cannot read end dim,
-// so the text counts as a draft.
-func sendSGRDim(params string, dim bool) bool {
+// sendSGRStyle is the style of the text after a style sequence with params,
+// given the one before it: 2 makes it dim and 22 ends that, 7 draws it in
+// reverse and 27 ends that, 0 and an empty parameter end both, and the others
+// leave it. The numbers of a color (`38;2;136;136;136`, `48;5;3`) are not
+// styles of their own. Parameters it cannot read end both, so the text counts
+// as a draft.
+func sendSGRStyle(params string, style sendStyle) sendStyle {
 	fields := strings.Split(params, ";")
 	for i := 0; i < len(fields); i++ {
 		if strings.Contains(fields[i], ":") {
@@ -207,23 +218,29 @@ func sendSGRDim(params string, dim bool) bool {
 		if fields[i] != "" {
 			var err error
 			if n, err = strconv.Atoi(fields[i]); err != nil {
-				return false
+				return sendStyle{}
 			}
 		}
 		switch n {
-		case 0, 22:
-			dim = false
+		case 0:
+			style = sendStyle{}
 		case 2:
-			dim = true
+			style.dim = true
+		case 22:
+			style.dim = false
+		case 7:
+			style.reverse = true
+		case 27:
+			style.reverse = false
 		case 38, 48, 58:
 			numbers := map[string]int{"5": 2, "2": 4}
 			if i+1 >= len(fields) || numbers[fields[i+1]] == 0 || i+numbers[fields[i+1]] >= len(fields) {
-				return false
+				return sendStyle{}
 			}
 			i += numbers[fields[i+1]]
 		}
 	}
-	return dim
+	return style
 }
 
 // sendANSIPaneReader is the `herdr pane read --format ansi` of the typeable
@@ -258,7 +275,7 @@ func (o *Org) sendReadTypeableScreen(ctx context.Context, seat SeatStatus) (scre
 func (o *Org) sendTypeableVerdict(ctx context.Context, seat SeatStatus, screen string) string {
 	s, typeable := sendTypeableScreen(screen)
 	if s.Reason == sendScreenReasonInputHasText {
-		without, reason := o.sendReadWithoutSuggestion(ctx, seat, screen)
+		without, reason := o.readWithoutSuggestion(ctx, seat.PaneID, screen)
 		if reason != "" {
 			return "the screen was " + sendScreenText(s) + ", " + reason
 		}
@@ -270,10 +287,11 @@ func (o *Org) sendTypeableVerdict(ctx context.Context, seat SeatStatus, screen s
 	return ""
 }
 
-// sendReadWithoutSuggestion is sendWithoutSuggestion of screen, the text just
-// read from seat's pane, with the read of its styles, under sendScreenCall. A
-// read that fails, and a herdr client that cannot make it, are reasons too.
-func (o *Org) sendReadWithoutSuggestion(ctx context.Context, seat SeatStatus, screen string) (without, reason string) {
+// readWithoutSuggestion is sendWithoutSuggestion of screen, the text just
+// read from the pane paneID of a claude seat, with the read of its styles,
+// under sendScreenCall. A read that fails, and a herdr client that cannot
+// make it, are reasons too. Send and readSeatScreen use it.
+func (o *Org) readWithoutSuggestion(ctx context.Context, paneID, screen string) (without, reason string) {
 	reader, ok := o.Herdr.(sendANSIPaneReader)
 	if !ok {
 		return "", "and the herdr client cannot read its styles"
@@ -281,11 +299,11 @@ func (o *Org) sendReadWithoutSuggestion(ctx context.Context, seat SeatStatus, sc
 	var ansi string
 	err := o.sendScreenCall(ctx, func(ctx context.Context) error {
 		var err error
-		ansi, err = reader.PaneReadANSI(ctx, seat.PaneID, resumeReadLines)
+		ansi, err = reader.PaneReadANSI(ctx, paneID, resumeReadLines)
 		return err
 	})
 	if err != nil {
-		return "", "and its styles could not be read (herdr pane read " + seat.PaneID + " --format ansi failed: " + err.Error() + ")"
+		return "", "and its styles could not be read (herdr pane read " + paneID + " --format ansi failed: " + err.Error() + ")"
 	}
 	return sendWithoutSuggestion(screen, ansi)
 }

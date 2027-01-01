@@ -21,7 +21,7 @@ type usageLimitFixtureWant struct {
 
 // usageLimitFixtureWants holds an expectation for every file of
 // testdata/resume/ (TestUsageLimitScreen_EveryFixture fails on a file with
-// none). Only the ten usage limit screens are true.
+// none). Only the usage limit screens are true.
 var usageLimitFixtureWants = map[string]usageLimitFixtureWant{
 	// The usage limits. claude-5h-limit-continuing.txt is the real screen of
 	// Claude Code 2.1.316 waiting for its 5-hour limit to reset (evidence
@@ -91,6 +91,16 @@ var usageLimitFixtureWants = map[string]usageLimitFixtureWant{
 	// Stopped on a network error, which resume continues: no usage limit.
 	"claude-enotfound.txt": {},
 
+	// The same of Claude Code 2.1.357 and 2.1.358.
+	"claude-error-dropped-2.1.357.txt":    {},
+	"claude-error-dropped-2.1.358.txt":    {},
+	"claude-error-529-2.1.357.txt":        {},
+	"claude-error-529-2.1.358.txt":        {},
+	"claude-error-after-tool-2.1.357.txt": {},
+	"claude-error-after-tool-2.1.358.txt": {},
+	"claude-error-400-2.1.357.txt":        {},
+	"claude-error-400-2.1.358.txt":        {},
+
 	// The CLI waits for Enter after a limit reset (an old session limit is
 	// above it), or waits or retries on its own after a limit or a network
 	// error. claude-continuing-automatically.txt has its waiting sentence in
@@ -100,6 +110,20 @@ var usageLimitFixtureWants = map[string]usageLimitFixtureWant{
 	"claude-continuing-automatically.txt": {},
 	"claude-retrying.txt":                 {},
 	"codex-network-waiting.txt":           {},
+	"claude-retrying-network-2.1.357.txt": {},
+	"claude-retrying-network-2.1.358.txt": {},
+	// The retry line of Claude Code 2.1.357 and later names the limit.
+	"claude-retrying-5h-limit.txt":                {line: limitRetry5hLine},
+	"claude-retrying-weekly-limit.txt":            {line: limitRetryWeeklyLine},
+	"claude-retrying-weekly-limit-after-tool.txt": {line: limitRetryWeeklyAfterToolLine},
+	// Its menu after a limit that resets more than 24 hours later, open and
+	// closed.
+	"claude-limit-menu-2-choices-2.1.358.txt":        {line: usageLimitLine(limitMenuLine519)},
+	"claude-limit-menu-2-choices-2.1.358-closed.txt": {line: usageLimitLine(limitMenuLine519)},
+	"claude-limit-menu-3-choices-2.1.358.txt":        {line: usageLimitLine(limitMenuLine517)},
+	"claude-limit-menu-3-choices-2.1.358-closed.txt": {line: usageLimitLine(limitMenuLine517)},
+	"claude-limit-menu-3-choices-2.1.357.txt":        {line: usageLimitLine(limitMenuLine519)},
+	"claude-limit-menu-3-choices-2.1.357-closed.txt": {line: usageLimitLine(limitMenuLine519)},
 
 	// A limit or an error quoted in a prompt, in a reply, or in a tool
 	// result, or an old one above a later reply: never a stop.
@@ -108,8 +132,18 @@ var usageLimitFixtureWants = map[string]usageLimitFixtureWant{
 	"claude-prompt-quotes-error-then-reply.txt":  {},
 	"claude-reply-error-paragraph.txt":           {},
 	"claude-reply-quotes-error.txt":              {},
+	"claude-reply-quotes-error-line.txt":         {},
 	"claude-tool-output-error-paragraph.txt":     {},
 	"claude-old-error-in-history.txt":            {},
+
+	// Text in the input box under an API error: Claude Code's hint, and
+	// drafts.
+	"claude-error-hint-unfocused.txt":                {},
+	"claude-error-draft-japanese.txt":                {},
+	"claude-error-draft-slash.txt":                   {},
+	"claude-error-draft-same-words.txt":              {},
+	"claude-error-draft-same-words-cursor-first.txt": {},
+	"claude-error-draft-one-character.txt":           {},
 
 	// Text in the input box. codex-input-typed.txt and the two codex drafts
 	// are typed under a usage limit (the drafts under the history of
@@ -320,6 +354,12 @@ func TestUsageLimitScreen_EveryFixture(t *testing.T) {
 				}
 			}
 			assertUsageLimitLineShape(t, line)
+			if kind, ok := claudeLimitNewForms[name]; ok {
+				if got := ClassifyResumeScreen(driver, screen); got.Kind != kind {
+					t.Errorf("ClassifyResumeScreen says %q, want %q", got.Kind, kind)
+				}
+				return
+			}
 			switch got := ClassifyResumeScreen(driver, screen); got.Kind {
 			case ResumeScreenStopped:
 			case ResumeScreenWaiting:

@@ -1,0 +1,17 @@
+❯ say hi net
+
+  Ran 1 shell command
+
+❯ run echo wd
+  ⎿  You've hit your weekly limit · resets Jan 6 at
+     5:19pm (Asia/Tokyo)
+
+
+
+
+
+
+──────────────────────────────────────────────────────
+❯
+──────────────────────────────────────────────────────
+  ⏵⏵ bypass permissions on (shift+tab to cycle)

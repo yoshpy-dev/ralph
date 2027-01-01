@@ -41,12 +41,21 @@ func newOrgResumeCmd(orgID, stateDir, configPath *string) *cobra.Command {
 			"continue), it presses Enter once and types nothing. It never types into a\n" +
 			"seat that is working, retrying or waiting on its own, or shows an\n" +
 			"approval, a choice, or any screen it does not know: those are listed as\n" +
-			"waiting or skipped. It holds the pane's lock, the one ralph org send\n" +
-			"takes, while it reads the screen again and types, and presses Enter only\n" +
-			"once the input box holds the sentence. It goes through the seats that\n" +
-			"are not leaders first, then the leaders, then the headless directors, and\n" +
-			"skips the pane it runs in (HERDR_PANE_ID). Each seat it typed into gets a\n" +
-			"resumed event in the manifest.\n" +
+			"waiting or skipped. One choice is the exception, the menu Claude Code\n" +
+			"opens when a usage limit resets more than 24 hours later (What do you\n" +
+			"want to do? with Stop and wait for limit to reset), which herdr reports\n" +
+			"blocked. It presses Esc once to close that menu and types the sentence\n" +
+			"once herdr, the screen, and Claude Code's own state all say the seat is\n" +
+			"stopped. When they do not all say so within 10 seconds, it types nothing,\n" +
+			"and the seat is listed as failed (exit 1) with the command that reads its\n" +
+			"pane. It never presses Esc twice, and presses nothing in any other choice.\n" +
+			"\n" +
+			"It holds the pane's lock, the one ralph org send takes, while it reads the\n" +
+			"screen again and types, and presses Enter only once the input box holds\n" +
+			"the sentence. It goes through the seats that are not leaders first, then\n" +
+			"the leaders, then the headless directors, and skips the pane it runs in\n" +
+			"(HERDR_PANE_ID). Each seat it typed into gets a resumed event in the\n" +
+			"manifest.\n" +
 			"\n" +
 			"For a claude seat whose screen it would type into, it also reads the state\n" +
 			"Claude Code itself reports (`claude agents --json`, run with the running\n" +
@@ -55,9 +64,10 @@ func newOrgResumeCmd(orgID, stateDir, configPath *string) *cobra.Command {
 			"person (a permission prompt, an open dialog), unless the screen asks for\n" +
 			"Enter alone, and a busy one unless its screen stays the same, on two reads\n" +
 			"3 seconds apart and under the lock: Claude Code also calls a seat busy\n" +
-			"whose turn ended with a Monitor or a background command left. The reason\n" +
-			"of such a seat starts with \"claude agents --json:\". When the state cannot\n" +
-			"be read, it goes by herdr and the screen alone.\n" +
+			"whose turn ended with a Monitor or a background command left. The usage\n" +
+			"limit menu above is the one open dialog it does not skip. The reason of a\n" +
+			"seat skipped for that state starts with \"claude agents --json:\". When the\n" +
+			"state cannot be read, it goes by herdr and the screen alone.\n" +
 			"\n" +
 			"It prints one line per seat: what it did (resumed, entered, waiting,\n" +
 			"skipped, or failed), the seat (<org_id>/<seat_id>, or director <id>), its\n" +
@@ -89,8 +99,8 @@ func newOrgResumeCmd(orgID, stateDir, configPath *string) *cobra.Command {
 				return err
 			}
 			wireOrgClaudeAgents(rt)
-			result := rt.Resume(org.ResumeParams{OrgID: *orgID, DryRun: dryRun})
 			hintStateDir := orgInboxHintStateDir(cmd, filepath.Dir(rt.Manifest.Path()))
+			result := rt.Resume(org.ResumeParams{OrgID: *orgID, DryRun: dryRun, HintStateDir: hintStateDir})
 			return printResumeResult(cmd.OutOrStdout(), cmd.ErrOrStderr(), result, dryRun, hintStateDir)
 		},
 	}
@@ -243,14 +253,8 @@ func printResumeTargetNotes(w io.Writer, t org.ResumeTargetResult, hintStateDir 
 	}
 }
 
-// resumeReadCommand is the command that reads the pane of t, escaped: for a
-// seat `ralph org read --org-id <org_id> --seat <seat_id>`, with --state-dir
-// only when it was given (orgVerbHint, hintStateDir from
-// orgInboxHintStateDir); for a director, which is not a seat of the manifest,
-// `herdr pane read <pane_id>` of the 60 lines Resume read.
+// resumeReadCommand is org.ResumeReadCommand, escaped, with hintStateDir from
+// orgInboxHintStateDir.
 func resumeReadCommand(t org.ResumeTargetResult, hintStateDir string) string {
-	if t.Kind == org.ResumeTargetDirector {
-		return org.PrintableInboxText("herdr pane read "+org.ShellWord(t.PaneID)+" --source recent --lines 60 --format text", false)
-	}
-	return org.PrintableInboxText(orgVerbHint("read --org-id "+org.ShellWord(t.OrgID)+" --seat "+org.ShellWord(t.ID), hintStateDir), false)
+	return org.PrintableInboxText(org.ResumeReadCommand(t, hintStateDir), false)
 }
