@@ -142,3 +142,41 @@ L1、L2、L3 のコメントは直っている。上限の 10 秒は、コード
 
 - フルの test。gate の TASK で走る。
 - 実機の動き。記録を読んだだけで、打ち直していない。
+
+# review-3: main(PR #397)への rebase のあと
+
+- HEAD: 4a9481e44787c180ae347b181265d7ac4f5aa786
+- BASE: b9ad7acee85c9a83e326160e57649fc7b11da37b(origin/main)
+- GATE: pass(`./scripts/run-static-verify.sh`、終了コード 0、記録は `docs/evidence/verify-2027-01-01-113948.log`)
+- 所見: CRITICAL 0、HIGH 0、MEDIUM 0、LOW 0
+- Merge: merge してよい
+
+rebase で中身は変わっていない。増えた 2 コミットの文は、コードと記録に合う。
+
+## 見てほしい点への答え
+
+1. **rebase の前後**: 変わっていない。
+   - `git range-diff 78305f06..84572c99 origin/main..HEAD` では、前の 17 コミットのうち 16 が同じで、違うのは「docs: describe how resume reads and closes the new screens」だけだった。違いは `docs/tech-debt/README.md` の前後の行である。
+   - main と rebase 前の先頭を `git merge-tree` で機械的にマージし、増えた 2 コミットの手前の内容と比べた。違いは、`docs/tech-debt/README.md` の衝突の印の 4 行だけだった。両方が変えた `AGENTS.md` と `README.md` も一致する。
+   - `docs/tech-debt/README.md` には、main が足すか書き直した 6 行と、この branch の 2 行がすべてあり、main が消した行は戻っていない。
+2. **増えた 2 コミット**: 合っている。
+   - N1 の記録は、ロックの待ちが既定で 10 秒(`defaultDriverCallTimeout`)、失敗のあとの再試行が 5 分(`directorWakeRetry`)であることと合う。コードの変更はコメントだけである。(g) は、実行せずコードを読んで見つけたことも書いている。
+   - 実機の記録は、コミットを題名で指すようになった。2 つの題名に当たるコミットは、この branch に 1 つずつあり、どちらも rebase の前と同じ変更である。
+3. **PR #397 との食い違い**: 直すものはない。
+   - この branch が足した文に、廃止された `/verify`、`/test`、`verifier`、`tester` はない。PR #397 は、`internal/org`、`/org` と `/director` の skill、`agent-messaging.md`、仕様を変えていない。
+   - 計画の Progress checklist には、前のひな形の `Verification artifact created` と `Test artifact created` が残っている。今のひな形では `Checks passed (./scripts/run-checks.sh)` の 1 項目である。項目の文を直すと承認のダイジェストが変わるので、所見にしない。
+
+## この報告書の前の節にあるコミット ID
+
+review-1 と review-2 の ID は rebase の前のもので、今はどのブランチにもない。今のコミットとの対応は次のとおり。前の節は、見たときの記録として書き換えない。
+
+| 前の ID | 今の ID | 題名 |
+|---|---|---|
+| `8f74cab0` | `99553d2f` | docs: plan a 10 second wait after the Esc of resume |
+| `64676e8d` | `169fc879` | docs: approve the 10 second wait of the resume-new-screen plan |
+| `4b6106cb` | `4a12114c` | docs: review slices S1 to S6 of resume-new-screen |
+| `b1bd4bfe` | `8a02aa24` | docs: record the live check of the 10 second wait |
+
+## 確かめていないこと
+
+- rebase のあとのテスト。gate の TASK で走る。PR #397 が変えた Go のコードは `internal/cli` の insights、`internal/insights`、`internal/scaffold` のテストで、この branch が変えたファイルとは重ならない。
