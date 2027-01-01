@@ -93,6 +93,8 @@ You've hit your session limit · resets 3:45pm
   - 待ちの上限は、初め 5 秒だった。実機では、そのとき 18 回のうち 17 回で続行の文が届いた。背景のコマンドを残した `busy` の座席は、Esc から打つまでに 3.5〜4.9 秒かかり、1 回は 5 秒に収まらず `failed` になった(`docs/evidence/claude-error-screens-live-2027-01-01.md` の 2)。そこで上限を 10 秒に延ばした。延ばしたあとは、背景のコマンドか Monitor を残した座席で 12 回のすべてが届き、機械が混んでいた 3 回は 5.1〜5.6 秒かかった(同じ記録の 4)。
 - [x] FR-6: 打った座席ごとに、manifest に状態を変えないイベント `resumed` を追記する。中身は、判定の種類(止まった、Enter だけ)と照合した画面の行である。`--dry-run` は記録しない。
 - [x] FR-7: 結果を座席ごとに 1 行で出す。org、座席、結果(続けた、Enter を押した、待ち中、飛ばした)、理由か照合した行。上限のリセット時刻を含む行(`resets 3:45pm`、`try again at …`)は、解釈せずにそのまま出す。終了コードは、打とうとした送信がすべて成功したか、打つ座席がなかったとき 0、送信が 1 つでも失敗したか台帳を読めなかったとき 1 にする。
+
+  改訂(2027-01-01、fix/resume-new-screen、issue #389): 終了コードが 1 になるのは、`failed` の座席があるとき、`resumed` を記録できなかったとき、台帳を読めなかったときである。`failed` には、利用上限の選択画面に Esc を送ったあと、何も打たずに終わった座席も入る(FR-5b)。
 - [x] FR-8: `[org].api_wait_minutes`(整数、既定 30)を足す。1 以上のとき、driver が claude の座席(leader を含む)と、driver が claude の headless の director(herdr の中と `launch_cmd` の起動スクリプト)の環境に次の 3 つを足す。0 のときは何も足さない(この仕様より前の挙動)。負の値は設定の読み込みで断る。`ralph.local.toml` でも設定できる。
   - `CLAUDE_CODE_RETRY_WATCHDOG=1`
   - `CLAUDE_CODE_RETRY_WATCHDOG_MAX_WAIT_MS=<api_wait_minutes × 60000>`(上限と混雑の 429/529 の待ちを区切る)
