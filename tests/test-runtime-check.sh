@@ -1560,8 +1560,8 @@ if [ -n "$(sh -c 'echo "${BASH_VERSION:-}"')" ]; then
   leaves_nothing "a check that cannot use ps"
 else
   skip "Q. sh is not bash here, so a child of npm may be left"
+  while IFS= read -r pid; do kill -KILL "$pid" 2> /dev/null; done < "$repo/pids"
 fi
-while IFS= read -r pid; do kill -KILL "$pid" 2> /dev/null; done < "$repo/pids"
 mv "$repo/bin/ps" "$area/"
 
 # Only the tools that the frame needs, so curl is missing.
@@ -1641,7 +1641,7 @@ new_cli_repo() {
 root="$(cd "$(dirname "$0")/.." && pwd)"
 if [ "$(cat "$root/app")" = no-build ]; then echo "main.go:3: syntax error" >&2; exit 1; fi
 [ "$1 $2" = "build -o" ] || exit 2
-sed -e "s|@MODE@|$(cat "$root/app")|" -e "s|@ROOT@|$root|" "$root/stand-in" > "$3"
+sed -e "s|@MODE@|$(cat "$root/app")|" -e "s|@ROOT@|$root|g" "$root/stand-in" > "$3"
 chmod +x "$3"
 EOF
   chmod +x "$repo/bin/go"
@@ -1655,6 +1655,7 @@ case "$mode $1" in
   "fails convert") echo "cannot read items.csv" >&2; exit 7 ;;
   "fails4 convert") echo "cannot read items.csv" >&2; exit 4 ;;
   "hangs convert") sleep 600 ;;
+  "leaves convert") sh -c 'sleep 600 & echo "$!" | tee -a "@ROOT@/pids" > "@ROOT@/left"' ;;
   "silent setup") sleep 600 ;;
 esac
 case "$1" in
@@ -1693,6 +1694,28 @@ sample_ends "the answers are not used" forgets 1 "ok: convert
 broken: setup: expected \"license = \"2\"\" in demo.toml, got \"name = \"demo\" license = \"1\" \""
 sample_ends "the build fails" no-build 3 "app did not start: main.go:3: syntax error"
 sample_ends "the program does not run" no-version 3 "app did not start: cannot read the settings"
+
+# A step that has ended gets no signal at the end, because another process may
+# have its number by then. The process group of a step counts as long as
+# something runs in it.
+new_cli_repo -e 's/^all_checked$/echo "to stop:$children"; all_checked/'
+to_stop() { printf '%s\n' "$out" | sed -n 's/^to stop://p' | wc -w | tr -d ' '; }
+sample_ends "nothing is left of the steps" ok 0 "ok: convert
+ok: setup
+passed"
+assert_eq "R. only the clock is still to be stopped" 1 "$(to_stop)"
+put app leaves
+run_sample
+assert_eq "R. a program that leaves a process behind passes" 0 "$rc"
+assert_eq "R. the process it left is among those looked for" 1 "$(grep -cxF "$(cat "$repo/left")" "$repo/pids")"
+# shellcheck disable=SC2016 # for the other shell
+if [ -n "$(sh -c 'echo "${BASH_VERSION:-}"')" ]; then
+  assert_eq "R. the group of its step is still to be stopped" 2 "$(to_stop)"
+  leaves_nothing "a program that leaves a process behind"
+else
+  skip "R. sh is not bash here, so a process whose parent has ended is not found"
+  kill -KILL "$(cat "$repo/left")"
+fi
 
 new_cli_repo -e 's/^TOTAL_LIMIT=.*/TOTAL_LIMIT=6/'
 over="still not done at the time limit (30s to start, 6s in all)"
@@ -1820,23 +1843,100 @@ shows "a repeated character" "====" '=\033[3b'
 # Written at once, so that the first line is gone before anyone looks.
 drives "text that scrolled off the screen" 0 "line 60" "wait first
 wait line 60" awk 'BEGIN { text = "first"; for (i = 2; i <= 60; i++) text = text "\nline " i; print text }'
-# Lines 2 to 4 scroll, and line 1 stays.
-drives "a part of the screen that scrolls" 0 "d" "wait top
-wait d" --size 20x5 sh -c "printf 'top\n\033[2;4r\033[2;1Ha\nb\nc\nd\033[r\033[4;1H'"
+# They count until the next key.
+drive "wait line 60
+key enter
+wait next" sh -c 'awk "BEGIN { for (i = 1; i <= 60; i++) print \"line \" i }"; read -r key; echo next'
+assert_eq "S. a key ends the wait for what scrolled off before" "0|next|" \
+  "$rc|$last|$(printf '%s\n' "$out" | grep -x 'line 1')"
 
-# A program that asks where the cursor is waits for the answer.
+# draws <name> <screen> <what a program writes, for printf> -- the whole screen,
+# 20 columns wide and 5 lines high, with "|" between the lines. tmux 3.8 shows
+# the same, unless a comment says what it does instead.
+draws() {
+  drive "" --size 20x5 sh -c "printf '$3'"
+  assert_eq "S. $1" "0|$2" "$rc|$(printf '%s' "$out" | tr '\n' '|')"
+}
+draws "a line that is too long" "aaaaaaaaaaaaaaaaaaaa|b" 'aaaaaaaaaaaaaaaaaaaab'
+draws "a line that is just full" "aaaaaaaaaaaaaaaaaaaa|b" 'aaaaaaaaaaaaaaaaaaaa\nb'
+draws "a wide character without room" "aaaaaaaaaaaaaaaaaaa|名" 'aaaaaaaaaaaaaaaaaaa名'
+draws "text over the left half of a wide character" "x b" '名b\rx'
+draws "text over the right half of a wide character" " xb" '名b\033[2Gx'
+# tmux shows the accent too.
+draws "an accent takes no cell" "eY" 'e\314\201x\bY'
+draws "a tab at the end of the line" "a                  b" 'a\t\t\t\tb'
+draws "back to the tab stop before" "abcdefghXj" 'abcdefghij\033[ZX'
+draws "back from a tab stop to the one before" "Xbcdefgh" 'abcdefgh\033[ZX'
+draws "back by two tab stops" "abcdefghXjklmnopqr" 'abcdefghijklmnopqr\033[2ZX'
+draws "back by more tab stops than there are" "Xb" 'ab\033[9ZX'
+# On leaving the other screen, tmux shows the first one again.
+draws "another screen starts empty" "new" 'old\033[?1049h\033[Hnew'
+draws "another screen, the older way" "new" 'old\033[?47h\033[Hnew'
+draws "another screen, without the cursor" "new" 'old\033[?1047h\033[Hnew'
+draws "after another screen" "new" '\033[?1049h\033[Hmenu\033[?1049l\rnew'
+draws "settings that do not change the screen" "abcde" 'a\033[?25lb\033[>4;1mc\033=d\033[2 qe'
+draws "up from the first line" "new|a|b" 'a\nb\033[H\033Mnew'
+draws "up from another line" "ac|b" 'a\nb\033Mc'
+draws "down in the same column" "ab|  c" 'ab\033Dc'
+draws "to the next line" "ab|c" 'ab\033Ec'
+draws "a reset" "new" 'ab\ncd\033cnew'
+draws "a saved place" "abc|xyz" 'ab\0337\nxyz\0338c'
+draws "a saved place, the other way" "abc|xyz" 'ab\033[s\nxyz\033[uc'
+draws "up by one" "ac|b" 'a\nb\033[Ac'
+draws "up by two" "ad|b|c" 'a\nb\nc\033[2Ad'
+draws "down by two" "a|| b" 'a\033[2Bb'
+# xterm knows the next two, and tmux does not.
+draws "down by two, the other way" "a|| b" 'a\033[2eb'
+draws "to the right, the other way" "a  b" 'a\033[2ab'
+draws "to the left" "aXc" 'abc\033[2DX'
+draws "to the start of a line below" "ab||c" 'ab\033[2Ec'
+draws "to the start of a line above" "X|b|c" 'a\nb\nc\033[2FX'
+draws "to a column" "aXcd" 'abcd\033[2GX'
+draws "to a column, the other way" "aXcd" 'abcd\033[2`X'
+draws "to a line" "aX|b|c" 'a\nb\nc\033[1dX'
+draws "to a place, the other way" "abc| X" 'abc\033[2;2fX'
+draws "clear from the cursor on" "a" 'abc\ndef\033[1;2H\033[J'
+draws "clear up to the cursor" "  f|ghi" 'abc\ndef\nghi\033[2;2H\033[1J'
+draws "clear all" "   x" 'abc\ndef\033[2Jx'
+draws "clear the line up to the cursor" "   def" 'abcdef\033[1;3H\033[1K'
+draws "clear the whole line" "      x" 'abcdef\033[2Kx'
+draws "clear three characters" "a   ef" 'abcdef\033[1;2H\033[3X'
+draws "a new line between two" "a||b|c" 'a\nb\nc\033[2;1H\033[L'
+draws "a line that was deleted" "b|c" 'a\nb\nc\033[H\033[M'
+draws "the screen moves up" "a|b|c| X" 'a\nb\nc\033[SX'
+draws "the screen moves down" "aX|b" 'a\nb\033[TX'
+draws "a part of the screen moves up" "top|b|c|d|end" \
+  'top\n\033[2;4r\033[2;1Ha\nb\nc\nd\033[r\033[5;1Hend'
+draws "a new part starts at the first place" "Xb" 'ab\033[2;4rX'
+# tmux puts one in. The manual of the VT510 says that nothing happens there.
+draws "below the part, no line is put in" "a|b|c" 'a\nb\nc\033[1;2r\033[3;1H\033[L'
+
+drive "" --size 20x5 sh -c "printf 'ab\\033['; sleep 0.3; printf '2DX'"
+assert_eq "S. a sequence that comes in two parts" "0|Xb" "$rc|$out"
+
+# The renderer of bubbletea v2 puts the cursor below a word with a step back to
+# the tab stop. It writes to a terminal in which a line feed keeps the column.
+drive "" --size 40x5 sh -c "stty -onlcr
+printf 'Row number one: first\r\nRow number two: alpha\033[A\033[Zsecond\n\033[Zgamma'"
+assert_eq "S. words that are replaced below each other" "0|Row number one: second
+Row number two: gamma" "$rc|$out"
+
+# A program that asks the terminal something waits for the answer.
 cat > "$repo/asks" <<'EOF'
 import os, sys, tty
 
+question, end = sys.argv[1:]
 tty.setraw(0)
-sys.stdout.write("ab\x1b[6n")
+sys.stdout.write("ab\x1b[" + question)
 sys.stdout.flush()
 answer = b""
-while not answer.endswith(b"R"):
+while not answer.endswith(end.encode()):
     answer += os.read(0, 16)
-print("\r\nat", answer[2:-1].decode())
+print("\r\nanswer", answer[2:-1].decode())
 EOF
-drives "the cursor's place is answered" 0 "at 1;3" "wait at 1;3" --limit 20 python3 asks
+drives "the cursor's place is answered" 0 "answer 1;3" "wait answer" --limit 20 python3 asks 6n R
+drives "the terminal's state is answered" 0 "answer 0" "wait answer" --limit 20 python3 asks 5n n
+drives "the kind of terminal is answered" 0 "answer ?1;2" "wait answer" --limit 20 python3 asks c c
 
 drives "the program ends too early" 1 \
   'expected "Name" on the screen, but the program ended with exit code 5; it showed "no settings"' \
@@ -1847,8 +1947,8 @@ drives "the exit code that was asked for" 0 "done" "wait done" --exit 5 sh -c 'e
 drives "the program is not there" 1 \
   'expected "x" on the screen, but the program ended with exit code 127; it showed "cannot run no-such-program: No such file or directory"' \
   "wait x" no-such-program
-drives "the program does not end" 1 'expected the program to end within 1s; it showed "ready"' \
-  "wait ready" --limit 1 sh -c 'echo ready; read -r line'
+drives "the program does not end" 1 'expected the program to end within 3s; it showed "ready"' \
+  "wait ready" --limit 3 sh -c 'echo ready; read -r line'
 drives "a step that does not exist" 2 'drive-terminal: step 2: unknown step "press"' "wait a
 press enter" sh -c 'echo started > started'
 drives "a key that does not exist" 2 'drive-terminal: step 1: unknown key "return"' "key return" \

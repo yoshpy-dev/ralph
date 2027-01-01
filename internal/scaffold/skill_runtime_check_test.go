@@ -111,6 +111,9 @@ func TestRuntimeCheckSkill_Frontmatter(t *testing.T) {
 				t.Errorf("name = %q, want runtime-check", keys["name"])
 			}
 			description := keys["description"]
+			if !strings.Contains(description, "when an approved plan has a slice that builds or extends one") {
+				t.Error("the description leaves out the approved plan, which is where a check gets built")
+			}
 			if n := utf8.RuneCountInString(description); n > maxSkillDescription {
 				t.Errorf("description has %d characters, want at most %d", n, maxSkillDescription)
 			}
@@ -196,7 +199,9 @@ func TestRuntimeCheckSkill_KeepsTheRulesOfAProposal(t *testing.T) {
 		`pick at most five features`,
 		`with "build nothing" always among the choices`,
 		"`./scripts/runtime-check.sh answer <name>... none`",
-		"`./scripts/runtime-check.sh answer <name>... chosen`, then `/plan`",
+		"`./scripts/runtime-check.sh answer <name>... chosen` for those with a picked feature, and `./scripts/runtime-check.sh answer <name>... none` for the others. Then `/plan`",
+		"run neither `proposed` nor `answer`",
+		"`check-plan` does not see the check of such an app",
 		"Undo the break, and look at `git diff`",
 	} {
 		if !strings.Contains(text, want) {
@@ -237,11 +242,17 @@ func TestRuntimeCheck_PlanReadsTheStateAndAsksForTheLine(t *testing.T) {
 				" 6. Create one active plan file",
 				"`./scripts/runtime-check.sh status`",
 				"[runtime-check](../runtime-check/SKILL.md)",
+				"`pending` has names",
+				"`./scripts/runtime-check.sh answer <name>... none`",
 				"propose a check now",
+				"or you have just recorded the answer `none`",
 				"`./scripts/runtime-check.sh save`",
+				// Whoever implements the slice may not have the skill at hand.
+				"follow \"Build\" in `.claude/skills/runtime-check/SKILL.md`",
 				" 7. Fill in:",
 				"`- Runtime check: <what to add to the check>`",
 				"`- Runtime check: none, because <reason>`",
+				"The first one needs a slice",
 				" 12. **Approval gate**",
 				"`./scripts/runtime-check.sh check-plan <plan-path>`",
 				`"Approve this plan?"`,
@@ -309,7 +320,8 @@ func TestRuntimeCheck_WorkflowRuleHoldsThePlanLine(t *testing.T) {
 }
 
 // TestRuntimeCheck_RecipeTellsTheResultsApart keeps the recipe's table of
-// results in step with what a check prints.
+// results in step with what a check prints, and looks for the one case in which
+// no script asks for the line of a plan.
 func TestRuntimeCheck_RecipeTellsTheResultsApart(t *testing.T) {
 	for _, root := range []string{"", "templates/base/"} {
 		rel := root + "docs/recipes/runtime-check.md"
@@ -324,6 +336,9 @@ func TestRuntimeCheck_RecipeTellsTheResultsApart(t *testing.T) {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s has no row that starts with %q", rel, want)
 			}
+		}
+		if want := "`check-plan` does not see the check of an app that ralph does not recognize"; !strings.Contains(spacedText(t, rel), want) {
+			t.Errorf("%s does not say %q", rel, want)
 		}
 	}
 }

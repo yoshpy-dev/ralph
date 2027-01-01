@@ -32,9 +32,11 @@ worktree.
    - All subsequent plan creation and edits happen inside the returned worktree path.
 6. Create one active plan file inside the task worktree with `./scripts/new-feature-plan.sh --type <type> <slug> [issue-number]` or from [template.md](template.md). Set `Branch:` to the branch recorded in the worktree state rather than leaving it as `TBD`.
    Then run `./scripts/runtime-check.sh status` there, for the scripts that start the app and use it (the [runtime-check](../runtime-check/SKILL.md) skill):
-   - `pending` has names: tell the user that the checks they chose for these are not built yet, and ask whether this plan builds them.
+   - `pending` has names: tell the user that the checks they chose for these are not built yet, and ask whether this plan builds them. When they no longer want one, run `./scripts/runtime-check.sh answer <name>... none`.
    - `unanswered` has names that `proposed` does not have, or this plan adds another kind of app or another framework: propose a check now, as the skill says under "Propose". What the user picks becomes slices of this plan.
-   - `unsaved` has names, or the user has just answered "build nothing": run `./scripts/runtime-check.sh save`. It writes the answers into this branch, so the PR brings them to the team. Commit the file it names with the plan.
+   - `unsaved` has names, or you have just recorded the answer `none`: run `./scripts/runtime-check.sh save`. It writes the answers into this branch, so the PR brings them to the team. Commit the file it names with the plan.
+
+   A slice that builds a check, or adds a feature to one, tells whoever implements it to follow "Build" in `.claude/skills/runtime-check/SKILL.md`.
 7. Fill in:
    - objective
    - scope and non-goals
@@ -45,7 +47,7 @@ worktree.
    - implementation outline: one item per slice, each ending with that slice's verification command, the narrowest check that covers the slice's files
      (see the comment in the template's `## Implementation outline`)
    - verify plan (static analysis checks, spec compliance criteria, documentation drift checks, evidence to capture)
-   - test plan (unit tests, integration tests, regression tests, edge cases, evidence to capture). When `checks` in step 6 was not empty and the plan adds a feature (`Type: feat`), it has the line `- Runtime check: <what to add to the check>` or `- Runtime check: none, because <reason>`
+   - test plan (unit tests, integration tests, regression tests, edge cases, evidence to capture). When `checks` in step 6 was not empty and the plan adds a feature (`Type: feat`), it has the line `- Runtime check: <what to add to the check>` or `- Runtime check: none, because <reason>`. The first one needs a slice that adds it, written as step 6 says
    - risk register
    - rollout or rollback notes
    - evidence targets

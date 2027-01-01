@@ -47,7 +47,7 @@ if ! tmp="$(mktemp -d "${TMPDIR:-/tmp}/runtime-check.XXXXXX")"; then
 fi
 mkdir "$tmp/evidence" "$tmp/home" "$tmp/work"
 feature=""  # the one that is being checked; empty while the app starts
-children="" # what background started
+children="" # what background started and may still run
 result=0
 
 # background <log> <function> [<argument>...] -- starts it, and sets pid. In bash
@@ -66,7 +66,8 @@ background() {
 # started_here -- what has to be stopped: the process groups of the children, and
 # every process below this script. Each finds some that the other does not: a
 # process whose parent has ended, and, in a sandbox that refuses ps, a child of a
-# child.
+# child. dash has no groups here, so there a process whose parent has ended is
+# not found and stays. When a step starts one, end it in "yours".
 started_here() {
   for child in $children; do echo "-$child $child"; done
   ps -A -o pid= -o ppid= | awk -v top="$$" '
@@ -192,6 +193,8 @@ run() {
   rc=0
   background "$tmp/evidence/step.log" "$@"
   wait "$pid" || rc=$?
+  # Another process may get its number, unless something still runs in its group.
+  if ! kill -s 0 -- "-$pid" 2> /dev/null; then children="${children% "$pid"}"; fi
   if [ -e "$tmp/missing" ]; then cannot_run "$(cat "$tmp/missing")"; fi
 }
 

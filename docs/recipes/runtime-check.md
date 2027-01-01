@@ -60,7 +60,9 @@ of these lines under `## Test plan`:
 ```
 
 `./scripts/runtime-check.sh check-plan <plan>` fails without it, and `/plan` runs
-that before it asks you to approve the plan.
+that before it asks you to approve the plan. `check-plan` does not see the check
+of an app that ralph does not recognize, so there the line has to be written
+without being asked for.
 
 ## Running it
 

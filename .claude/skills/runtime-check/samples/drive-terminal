@@ -206,6 +206,8 @@ class Screen:
             column -= count
         elif end in "EF":
             row, column = row + (count if end == "E" else -count), 0
+        elif end == "Z":  # back to the tab stop before
+            column = ((column + 7) // 8 - count) * 8
         elif end in "G`":
             column = count - 1
         elif end == "d":

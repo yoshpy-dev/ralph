@@ -1,6 +1,6 @@
 ---
 name: runtime-check
-description: Propose, build, fix, and run runtime checks, the scripts that start this project's app and use it the way a user does, for the features the user picks. Use it when a "Runtime check" line at the start of the session says that nothing was proposed yet for a stack, when /plan adds a new kind of app to the project, when a runtime check fails, or when the user asks to make, extend, fix, or run a check that starts the app, such as "test that the app really works", "add E2E tests", "動作の確認を作って", or "アプリを起動して確かめるテストを足して", or names this skill. Do not use it for unit tests, for static checks, or to look at a screen once.
+description: Propose, build, fix, and run runtime checks, the scripts that start this project's app and use it the way a user does, for the features the user picks. Use it when a "Runtime check" line at the start of the session says that nothing was proposed yet for a stack, when /plan adds a new kind of app to the project, when an approved plan has a slice that builds or extends one, when a runtime check fails, or when the user asks to make, extend, fix, or run a check that starts the app, such as "test that the app really works", "add E2E tests", "動作の確認を作って", or "アプリを起動して確かめるテストを足して", or names this skill. Do not use it for unit tests, for static checks, or to look at a screen once.
 ---
 A runtime check starts the app and uses it the way a user does. It is a script in
 `.ralph/local/test.d/`, so `./scripts/run-test.sh`, `ralph org gate`, and CI run
@@ -22,7 +22,8 @@ answered, and what was built. `--help` explains its commands. Its names, such as
   app is for finding bugs, and never decides whether a check passes. Turn a bug
   found that way into a feature of a check that reproduces it.
 - **No user, no proposal.** In a run that does not talk with a user (an org seat, a
-  review, `claude -p`, `codex exec`), propose nothing and record nothing.
+  review, `claude -p`, `codex exec`), propose nothing, and run neither `proposed` nor
+  `answer`. Building what an approved plan contains is no proposal.
 
 ## Which part to read
 
@@ -39,7 +40,9 @@ answered, and what was built. `--help` explains its commands. Its names, such as
    that are not in `proposed`; in `/plan`, also for the app that the plan adds; when
    the user asked for a check, for all they mean, whatever was answered before. The
    table `KNOWN_STACK` in the script has every name. An app that is not in it has
-   none: leave out the commands below that take one.
+   none: leave out the commands below that take one. `check-plan` does not see the
+   check of such an app, so write the `- Runtime check:` line into each later plan
+   for a feature without being asked.
 2. Read the code (screens, routes, commands, the README) and pick at most five
    features: what the app is for, and what hurts when it breaks. Give each a name of
    `a-z`, `0-9`, and `-`.
@@ -58,9 +61,10 @@ answered, and what was built. `--help` explains its commands. Its names, such as
      and so the team, with the PR of the next plan (in `/plan`, of this one, which
      runs `save` in its step 6). Whoever wants it there now runs
      `./scripts/runtime-check.sh save` on a branch and commits the file it names.
-   - They picked some: `./scripts/runtime-check.sh answer <name>... chosen`, then
-     `/plan` with exactly those features, or, when `/plan` led here, its plan with
-     slices for them. Build them when the plan is approved.
+   - They picked some: `./scripts/runtime-check.sh answer <name>... chosen` for those
+     with a picked feature, and `./scripts/runtime-check.sh answer <name>... none` for
+     the others. Then `/plan` with exactly the picked features, or, when `/plan` led
+     here, its plan with slices for them. Build them when the plan is approved.
 
 ## Tools
 
