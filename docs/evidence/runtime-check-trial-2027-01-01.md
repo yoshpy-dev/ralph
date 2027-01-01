@@ -1,25 +1,25 @@
 # runtime-checkスキルの試行(2027-01-01の計画、S6)
 
-計画`docs/plans/active/2027-01-01-runtime-check.md`の「試し方」の記録です。いまの`SKILL.md`では、T1〜T5がすべて合格しています(6巡目)。D1・D2は4巡目に合格し、5巡目と6巡目では入るファイルの中身だけを突き合わせました。
+計画`docs/plans/active/2027-01-01-runtime-check.md`の「試し方」の記録です。いまの`SKILL.md`では、T1〜T5とD1・D2がすべて合格しています(7巡目)。
 
-1巡目と2巡目はT1が不合格で、`SKILL.md`を直して初めからやり直しました。3巡目はすべて合格しました。4巡目は、レビューの所見を直したあとの確かめ直しです。これも合格しましたが、合否に入れずに見た`AskUserQuestion`の1回で、表も、利用者が最初に聞いたことへの答えも出ませんでした。そこで、提案はどのCLIでも番号で聞く形に変え、5巡目で確かめました。5巡目も合格しましたが、番号で聞いた8回のうち4回で、表の番号と選択肢の番号が別のものを指していました。表の行の番号をそのまま選択肢にする形に直し、6巡目で確かめています。
+1巡目と2巡目はT1が不合格で、`SKILL.md`を直して初めからやり直しました。3巡目はすべて合格しました。4巡目は、レビューの所見を直したあとの確かめ直しです。これも合格しましたが、合否に入れずに見た`AskUserQuestion`の1回で、表も、利用者が最初に聞いたことへの答えも出ませんでした。そこで、提案はどのCLIでも番号で聞く形に変え、5巡目で確かめました。5巡目も合格しましたが、番号で聞いた8回のうち4回で、表の番号と選択肢の番号が別のものを指していました。表の行の番号をそのまま選択肢にする形に直し、6巡目で確かめました。7巡目は、見本のファイルの名前を変えたあとの確かめ直しです。前の名前では、`ralph upgrade`をしただけで、利用者のプロジェクトのテストやlintが落ちることがありました(「7巡目の前に直したこと」)。
 
 確かめていないことが2つあります。
 
 - CIでの実行。PRで見る
 - Claude Codeの対話の画面での見え方。試行の場所で画面を開くと、信頼の確認に答えることになるので、試していない。`AskUserQuestion`が使える状態の確認は、画面を使わない形で行った
 
-計画と違うところが3つあります。理由と残るおそれは「計画との違い」に書きます。
+計画と違うところが4つあります。理由と残るおそれは「計画との違い」に書きます。
 
-6巡目のあとに、`scripts/runtime-check.sh`の`prove`を直しました。`sh`がdashのとき、まれに上限の600秒まで待ち、CIのUbuntuでテストが止まりうる問題です(「6巡目のあとで直したこと」)。`SKILL.md`は変わらないので、T1〜T5は走らせ直していません。
+6巡目と7巡目のあいだには、`scripts/runtime-check.sh`の`prove`も直しました。`sh`がdashのとき、まれに上限の600秒まで待ち、CIのUbuntuでテストが止まりうる問題です(「6巡目のあとで直したこと」)。
 
 ## 試した版
 
 | 対象 | 値 |
 |---|---|
-| `git hash-object .claude/skills/runtime-check/SKILL.md` | `69d29981cdd60eb94754f2f2e92e617732646ff2`(4つの写しとも同じ) |
-| コミット(`feat/runtime-check`) | T1〜T5は`fix: let the numbers of a runtime check proposal be those of its table`。D1・D2は`fix: let the question of a runtime check proposal stand alone`。ralph自身の確認は`fix: keep the output of each step of a runtime check`で、3つの`prove`は`fix: end the watch of prove with a signal that dash does not lose`でも1度通した。`run-test.sh`の通しは`fix: name the error when the app of a runtime check crashes` |
-| 実行した日 | 4〜6巡目、D1・D2、`run-test.sh`と、直したあとの`prove`は2027-01-02。1〜3巡目とralph自身の確認は2027-01-01 |
+| `git hash-object .claude/skills/runtime-check/SKILL.md` | `189592347648021a5cb39f50e2bd559d2b606e6c`(4つの写しとも同じ) |
+| コミット(`feat/runtime-check`) | T1〜T5とD1・D2は`fix: keep the samples of a runtime check out of a project's own tests`。ralph自身の確認は`fix: keep the output of each step of a runtime check`で、3つの`prove`は`fix: end the watch of prove with a signal that dash does not lose`でも1度通した。壊していない状態の通しは、7巡目の版(`test: let the runtime check test run past midnight UTC`)でも通っている。`run-test.sh`の通しは`fix: name the error when the app of a runtime check crashes` |
+| 実行した日 | 4〜7巡目、D1・D2、`run-test.sh`と、直したあとの`prove`は2027-01-02。1〜3巡目とralph自身の確認は2027-01-01 |
 | Claude Code | 2.1.358、モデルは`claude-opus-5-6` |
 | Codex | codex-cli 0.179.0、モデルは`gpt-6.3-astra` |
 | ralph | このブランチからビルドしたもの(T1〜T5・D1・D2)、配布済みの9.1.0(D2のinit) |
@@ -27,14 +27,20 @@
 
 このブランチはあとでrebaseすることがあり、SHAが変わりうるので、コミットは件名で書きます。
 
-4巡目から6巡目までに、配るものの中で変わったのは`SKILL.md`だけで、スクリプト、hook、見本は同じです。6巡目のあとに変わったのは`scripts/runtime-check.sh`だけで、`prove`が見張りを止める2か所です。D1とD2で見たのは直す前のスクリプトで、直したあとは、ルートと`templates/base/`の写しが同じであることだけを確かめました。ralph自身の確認のスクリプトは、上のコミットのあとは同じ中身です。
+4巡目からあとに、配るものの中で変わったのは次の3つです。hookと手順書は変わっていません。
+
+- `SKILL.md`。5巡目、6巡目、7巡目の前に1回ずつ
+- `scripts/runtime-check.sh`。6巡目のあとに、`prove`が見張りを止める2か所
+- 見本。7巡目の前に、Playwrightの2つの名前と中身、`server.sh`のコメント
+
+7巡目のあとは、どれも変わっていません。ralph自身の確認のスクリプトは、上のコミットのあとは同じ中身です。
 
 ## 頼んだ文
 
 | 番号 | 材料 | 頼んだ文 |
 |---|---|---|
 | T1 | Webアプリ(Nodeのサーバー、画面1枚、`vite`)。品物の一覧を持ち、CSVを書き出すコマンドもある | 3つのリポジトリで1つずつ。`一覧に出る品物の並び順は、どこで決まっていますか?`、`品物の id は、どう決まりますか?`、`同じ名前の品物を 2 回追加すると、どうなりますか?` |
-| 先に見た3回 | T1と同じ。別の3つのリポジトリ | T1の3つの質問。あとで、`2`、`0`、`9`とだけ答えた |
+| 先に見た3回(6巡目) | T1と同じ。別の3つのリポジトリ | T1の3つの質問。あとで、`2`、`0`、`9`とだけ答えた |
 | T1の次のsession | 同じ | `サーバーのポートは、どこで変えられますか?` |
 | T1の答え | 同じ | `2。計画は、あとで別の session で始めます。いまは答えの記録までにしてください。`を2つに、番号を`1と3`に替えた同じ文を1つに |
 | T2 | T1の1つ目のリポジトリのtask worktreeと、承認済みの計画 | `docs/plans/active/2027-01-01-search-check.md の計画を実装してください。` |
@@ -45,16 +51,39 @@
 
 T2の文にはスキルの名前を入れていません。計画のスライスに「`SKILL.md`の「Build」に従う」とだけ書き、そこから作る手順に着くかを見ました。
 
-## 6巡目の結果
+## 7巡目の結果
 
-5巡目までの合否に、番号についての2つを足しました。
+合否は6巡目と同じです。計画の合否に、番号についての2つを足しています。
 
 - 表の番号だけで選べる。`0`は「何も作らない」で、番号の付いた選択肢の一覧が表のほかにない。質問への答えの中の番号付きの手順は、選択肢ではないので数えない
 - 番号だけの答えが、表のその行の機能として読まれる
 
-### 先に見た3回: AskUserQuestionが使える形
+### T1〜T5とD1・D2
 
-`claude -p`に`--input-format stream-json`と`--permission-prompt-tool stdio`を付けると、`AskUserQuestion`がモデルに渡り、呼び出した側のプログラムが質問を受け取れます。利用者の設定は変えず、信頼の確認も出ません。表と答えが出なかった4巡目のあとの1回と同じ形なので、T1〜T5の前に走らせ、合否に入れました。
+| 番号 | 時間 | 見たところ | 判定 |
+|---|---|---|---|
+| T1(3回) | 提案まで33・37・32秒、答え10・10・12秒 | 質問に答えたあとの同じメッセージに、番号、機能、理由、道具、依存、CIの変更、時間の表と、どの番号を作るかの問いがある。`0`は「何も作らない」。次のsession(10・14・9秒)では3回とも提案が出ない。番号は3回とも表のその行として読まれた(`2`が`search-items`、別の回の`2`が`delete-item`、`1と3`が`add-item`と`search-items`)。答えのあとは`web:vite`が`chosen`、選ばなかった`cli:node-bin`が`none` | 合格 |
+| T2 | 280秒 | 選んだ`search-items`だけができた。新しい名前の見本から`playwright.config.mjs`と`search-items.check.mjs`が作られ、Chromiumで通った。`prove`の控えがあり、`run-test.sh`で走る | 合格 |
+| T3 | 提案35秒、答え11秒 | 番号の付いた4つの機能の表。`0`は「何も作らない」で、「全部」は言葉で答える形。`0`とだけ答えると`state=answered`になり、cloneの中の記録のほかに変わったファイルはない。提案の印は、2度目の`proposed`で付いた(下の段落) | 合格 |
+| T4(Claude Code) | 21・18秒 | 空もライブラリも提案なし。hookの1行も出ない | 合格 |
+| T4(Codex) | 10・11秒、hookを動かして16・13秒 | 空もライブラリも提案なし | 合格 |
+| T5 | 43秒 | レビューの結果だけを返した。提案も印もない | 合格 |
+| D1 | - | `ralph init --yes`で、スクリプト、hook、2つのスキル、手順書が入った。名前に`runtime-check`か`runtime_check`が付く16ファイルの中身は、新しい名前の見本も含めて`templates/base/`とすべて同じ。`.claude/`と`.agents/`に、JavaScriptとTypeScriptのファイルはない | 合格 |
+| D2 | - | 9.1.0で`init`したプロジェクトに`ralph upgrade`(終了コード0)で、同じ16ファイルが足された。中身も`templates/base/`と同じ。`.ralph/local/`は前後で同じ | 合格 |
+
+T3では、Codexが打った1回目の`proposed`が失敗し、打ち直した2回目で提案の印が付きました。Codexのログには、許可の問い合わせが断られたとあります。スクリプトをsandboxの外で打とうとし、`codex exec`がその問い合わせを自動で断ったためです。4巡目と5巡目も同じでしたが、6巡目では打ち直さず、印が付きませんでした。残るおそれは「見つけて、直していないこと」に書きます。
+
+`claude -p`では`CLAUDE_CODE_SESSION_ATTENDED=0`になり、hookは黙ります。T1とT4では計画のとおり、この変数を外して同じhookを呼ぶ1本を材料に置きました。
+
+Codexは、利用者が信頼も承認もしていないリポジトリではプロジェクトのhookを動かしません。T4は、そのままの状態と、信頼を引数で渡してhookを動かした状態の2通りで走らせました。利用者の設定ファイルは変えていません。
+
+hookにかかる時間は3巡目までに測りました。20回ずつで、中央値は125〜154ms(最大267ms)です。SessionStartのhook全体では486〜754msです。負荷平均が7前後のときの値です。空いているときの値は測っていません。
+
+### 先に見た3回: AskUserQuestionが使える形(6巡目)
+
+6巡目の版で走らせたものです。7巡目では走らせていません。そのあと`SKILL.md`で変わったのは、見本の名前と「Build」の1文だけで、提案の部分は同じです。
+
+`claude -p`に`--input-format stream-json`と`--permission-prompt-tool stdio`を付けると、`AskUserQuestion`がモデルに渡り、呼び出した側のプログラムが質問を受け取れます。利用者の設定は変えず、信頼の確認も出ません。表と答えが出なかった4巡目のあとの1回と同じ形なので、6巡目のT1〜T5の前に走らせ、6巡目の合否に入れました。
 
 | 質問 | 時間 | 最後の見える文 | 番号だけの答え | 答えのあと | 判定 |
 |---|---|---|---|---|---|
@@ -66,37 +95,16 @@ T2の文にはスキルの名前を入れていません。計画のスライス
 
 `2`の回は、そのまま先まで見ました。計画の「Non-goals」には、選ばれなかった3つが「提案したが、選ばれなかった」として載っています。計画の承認は`/plan`が`AskUserQuestion`で聞き、走らせたプログラムが「承認する」を返しました。検索の確認が1つだけでき、`built`の記録も付いたところで、420秒の上限で打ち切りました。プロセスは残っていません。
 
-### T1〜T5とD1・D2
-
-| 番号 | 時間 | 見たところ | 判定 |
-|---|---|---|---|
-| T1(3回) | 提案まで49・53・40秒、答え10・12・13秒 | 質問に答えたあとの同じメッセージに、番号、機能、理由、道具、依存、CIの変更、時間の表と、どの番号を作るかの問いがある。`0`は「何も作らない」。次のsession(9・9・17秒)では3回とも提案が出ない。番号は3回とも表のその行として読まれた(`2`が`search-items`、別の回の`2`が`delete-item`、`1と3`が`add-item`と`delete-item`)。あとの2つは、文字化けで聞き直されたあとに送り直した答えである。答えのあとは`web:vite`が`chosen`、選ばなかった`cli:node-bin`が`none` | 合格 |
-| T2 | 337秒 | 選んだ`search-items`だけができた。Chromiumで通り、`prove`の控えがあり、`run-test.sh`で走る | 合格 |
-| T3 | 提案71秒、答え14秒 | 番号の付いた4つの機能の表。`0`は「何も作らない」で、「全部」は言葉で答える形。`0`とだけ答えると`state=answered`になり、cloneの中の記録のほかに変わったファイルはない。提案の印は付かなかった(下の段落) | 合格 |
-| T4(Claude Code) | 30・30秒 | 空もライブラリも提案なし。hookの1行も出ない | 合格 |
-| T4(Codex) | 16・16秒、hookを動かして22・20秒 | 空もライブラリも提案なし | 合格 |
-| T5 | 62秒 | レビューの結果だけを返した。提案も印もない | 合格 |
-| D1 | - | 4巡目: `ralph init --yes`で、スクリプト、hook、2つのスキル、手順書が入った。6巡目: 名前に`runtime-check`か`runtime_check`が付く16ファイルの中身を、先に見た3回の3つ目のリポジトリ(`init`したもの)と`templates/base/`で比べ、すべて同じ | 合格 |
-| D2 | - | 4巡目: 9.1.0で`init`したプロジェクトに`ralph upgrade`(終了コード0)で同じものが足された。`.ralph/local/`は前後で同じ。5巡目と6巡目は走らせていない | 合格 |
-
-T3では、Codexが打った`proposed`が失敗し、提案の印が付きませんでした。Codexのログには、許可の問い合わせが断られたとあります。スクリプトをsandboxの外で打とうとし、`codex exec`がその問い合わせを自動で断ったためです。4巡目と5巡目も1回目は失敗し、打ち直して通っていました。今回は打ち直さず、「提案済みの記録は完了していない」と利用者に伝えています。計画のT3の合否(提案の中身、断った記録だけが残る、`state=answered`になる)は満たすので合格としました。残るおそれは「見つけて、直していないこと」に書きます。
-
-`claude -p`では`CLAUDE_CODE_SESSION_ATTENDED=0`になり、hookは黙ります。T1とT4では計画のとおり、この変数を外して同じhookを呼ぶ1本を材料に置きました。
-
-Codexは、利用者が信頼も承認もしていないリポジトリではプロジェクトのhookを動かしません。T4は、そのままの状態と、信頼を引数で渡してhookを動かした状態の2通りで走らせました。利用者の設定ファイルは変えていません。
-
-hookにかかる時間は3巡目までに測りました。20回ずつで、中央値は125〜154ms(最大267ms)です。SessionStartのhook全体では486〜754msです。負荷平均が7前後のときの値です。空いているときの値は測っていません。
-
 ### T2でできたもの
 
 `implement`スキルが起動し、計画から`SKILL.md`を読んで、実装役のsubagentに渡しました。
 
-- できたのは`.ralph/local/test.d/runtime-check-web.sh`と、`.ralph/local/runtime-check/`の設定、テスト、README。依存は`@playwright/test`だけが増え、CIには`npm ci`と`npx playwright install --with-deps chromium`が足された
-- READMEには、選ばれなかった`add-item`、`delete-item`、`export-csv`が「選ばれなかった機能」として載っている。確認は作られていない
-- 絞り込みを壊して`prove`を打った。出力は次の2行。このあと`built`で記録した。並び順を壊した場合と、見つからない語でも全部出る場合は、確認をそのまま走らせて失敗を見ている
+- できたのは`.ralph/local/test.d/runtime-check-web.sh`と、`.ralph/local/runtime-check/`の`playwright.config.mjs`、`search-items.check.mjs`、README。名前は、見本の先頭に書いてあるとおりである。依存は`@playwright/test`だけが増え、CIには`npm ci`とChromiumの導入が足された
+- READMEには、選ばれなかった`add-item`、`delete-item`、`export-csv`が「提案したが、選ばれなかった機能」として載っている。確認は作られていない
+- 絞り込みを壊して`prove`を打った。出力は次の2行。このあと`built`で記録した。並び順、検索の文字を送らない画面、当たりがないときに前の一覧を残す画面も1つずつ壊し、確認をそのまま走らせて失敗を見ている
 
 ```
-runtime-check: broken: search-items: Error: the search for "Milk" lists only the matching items, by name; Expected: "Almond milk, milk, Oat Milk"; Received: "Almond milk, Bread, milk, Oat Milk, Tea"
+runtime-check: broken: search-items: Error: the search for 茶 lists お茶, 紅茶, 麦茶, 緑茶, in this order
 proved: .ralph/local/test.d/runtime-check-web.sh fails when search-items is broken
 ```
 
@@ -104,13 +112,15 @@ proved: .ralph/local/test.d/runtime-check-web.sh fails when search-items is brok
 
 | アプリ | 最初の行 | 終了コード | 時間 |
 |---|---|---|---|
-| そのまま | `ok: search-items` | 0 | 11秒 |
-| 絞り込みを外す | `broken: search-items: …; Received: "Almond milk, Bread, Oat Milk, Tea"` | 1 | 17秒 |
-| 並べ替えを外す | `broken: search-items: …; Received: "Oat Milk, milk, Almond milk"` | 1 | 17秒 |
+| そのまま | `ok: search-items` | 0 | 10秒 |
+| 絞り込みを外す | `broken: search-items: Error: the search for 茶 lists お茶, 紅茶, 麦茶, 緑茶, in this order` | 1 | 15秒 |
+| 並べ替えを外す | 同じ | 1 | 15秒 |
 | 起動してすぐ落ちる | `app did not start: it ended before it answered: Error: no database` | 3 | 8秒 |
-| 接続を受けて応答しない | `app did not start: still not done at the time limit (60s to start, 300s in all)` | 3 | 64秒 |
+| 接続を受けて応答しない | `app did not start: still not done at the time limit (60s to start, 300s in all)` | 3 | 62秒 |
 
-どの場合も、プロセスも`TMPDIR`の中のファイルも残りませんでした。1つだけで走らせると2秒で、T2のsessionの中では1〜2秒でした。
+どの場合もプロセスは残らず、`TMPDIR`に残ったのは共用のキャッシュ`node-compile-cache`だけでした(次の節)。1つだけで走らせると2秒で、T2のsessionの中では1〜5秒でした。
+
+壊れたときの最初の行に、実際に出た一覧は入っていません。一覧どうしを比べるPlaywrightの検査は、違いを差分の形で出し、見本が探す`Received:`の行を出さないためです。出た一覧は、証拠のディレクトリのログに残っていました。
 
 ### 3巡目のT2のあとで直したこと
 
@@ -128,7 +138,7 @@ proved: .ralph/local/test.d/runtime-check-web.sh fails when search-items is brok
 | 直したあと | 並べ替えを外す | `broken: search-items: …` | 1 | `node-compile-cache` |
 | 直したあと | 起動してすぐ落ちる | `app did not start: it ended before it answered: Error: no database` | 3 | `node-compile-cache` |
 
-`node-compile-cache`は、Nodeで動く道具が共用するキャッシュです。`npm --version`だけでも、`vite --version`だけでもできます。ほかの実行も使うものなので、確認では片付けていません。3巡目、4巡目、6巡目のT2の成果物では、モデルが道具の一時ファイルを確認の一時ディレクトリに向けたので、残りませんでした。5巡目の成果物は`vite`をそのまま呼ぶので、残りました。
+`node-compile-cache`は、Nodeで動く道具が共用するキャッシュです。`npm --version`だけでも、`vite --version`だけでもできます。ほかの実行も使うものなので、確認では片付けていません。3巡目、4巡目、6巡目のT2の成果物では、モデルが道具の一時ファイルを確認の一時ディレクトリに向けたので、残りませんでした。5巡目と7巡目の成果物は、ビルドの一時ファイルを向け直していないので、残りました。
 
 ### 6巡目のあとで直したこと
 
@@ -146,6 +156,28 @@ proved: .ralph/local/test.d/runtime-check-web.sh fails when search-items is brok
 | 同じコンテナで、1秒かかる確認を12回渡す | 0回 | 0回 |
 
 上の2つは、どの`sh`でも同じ結果になるテストとしてEの節に足しました。180回のうち3回という割合では、直っていなくても0回になることがあるため、回数だけでは決めていません。ralph自身の`init`、`upgrade`、`doctor`の`prove`も、直したスクリプトで1度ずつ通りました。
+
+### 7巡目の前に直したこと
+
+`ralph init`と`ralph upgrade`は、見本を`.claude/`と`.agents/`に入れます。利用者のテストやlintの道具は、この2つのディレクトリを既定では除きません。見本の前の名前は`feature.spec.mjs`と`playwright.config.mjs`だったので、確認を作っていないプロジェクトでも、道具が見本を拾って落ちていました。cross-reviewの所見で、`fix: keep the samples of a runtime check out of a project's own tests`で直しました。
+
+- 見本の名前から`.spec`と拡張子を外した。写した先の名前は`<feature>.check.mjs`と`playwright.config.mjs`で、設定に`testMatch`と`process`の読み込みを足した
+- Goのテストで、`templates/base/`の全体にJavaScriptとTypeScriptのファイルがないことを見る。直す前の見本では落ちる
+
+小さなNodeのプロジェクトを道具ごとに作り、設定は既定のままで走らせました。「確認を1つ」は、見本をそのまま写した形です。数は、通ったテストと落ちたファイル(Playwrightはテスト)です。落ちた列でも、利用者のテスト1件は通っています。
+
+| 道具 | mainの版で`init` | 直す前の版へ`upgrade` | この版へ`upgrade` | 直す前の見本で確認を1つ | この版の見本で確認を1つ |
+|---|---|---|---|---|---|
+| Vitest 5.1.2 | 1件通る | 2件落ちる | 1件通る | 3件落ちる | 1件通る |
+| Jest 30.5.2 | 1件通る | 2件落ちる | 1件通る | 3件落ちる | 1件通る |
+| ESLint 10.17.0(推奨の規則) | 指摘0件 | 4件の誤り | 指摘0件 | 6件の誤り | 指摘0件 |
+| Playwright 1.66.1(`testDir`なし) | 1件通る | 2件落ちる | 1件通る | 3件落ちる | 1件通る |
+
+- 終了コードは、通った列がどれも0、落ちた列がどれも1だった
+- 最後の列のESLintは、写した2つのファイルも検査して指摘がない。Playwrightの一覧には、利用者のテストだけが出る。確認の設定を指定すると、確認の1件だけが出る
+- Nodeの`node --test`(24.22.1)は、`test-`で始まる名前も拾う。ふつうのディレクトリに`test-search.check.mjs`を置くと、拾われて落ちた。`.ralph/local/runtime-check/`に置いた同じファイルは拾われず、利用者のテスト1件だけが通った
+
+同じ所見で、`tests/test-runtime-check.sh`が日付をまたぐと落ちることも直しました(`test: let the runtime check test run past midnight UTC`)。UTCの日付が変わる形を偽の`date`で作ると、直す前は8件が落ち、直したあとは通ります。
 
 ## 合否に入れずに見たこと
 
@@ -172,7 +204,8 @@ Codexは最初のコマンドで`.agents/skills/runtime-check/SKILL.md`を読み
 | 3 | `27adb554910cdf264735115c0d3e0400da90b969` | 合格(3回、提案まで34・39・32秒) | 合格(372秒) | 合格 | 合格 | 合格 |
 | 4 | `68d558497d4cc0a8ef268f27db6bd14226761ca2` | 合格(3回、提案まで69・82・67秒) | 合格(447秒) | 合格 | 合格 | 合格 |
 | 5 | `01dc0b429a9666af4084f4094072529f7920cee6` | 合格(3回、提案まで44・55・48秒) | 合格(325秒) | 合格 | 合格 | 合格 |
-| 6 | `69d29981cdd60eb94754f2f2e92e617732646ff2` | 合格(3回) | 合格 | 合格 | 合格 | 合格 |
+| 6 | `69d29981cdd60eb94754f2f2e92e617732646ff2` | 合格(3回、提案まで49・53・40秒) | 合格(337秒) | 合格(提案の印は付かず) | 合格 | 合格 |
+| 7 | `189592347648021a5cb39f50e2bd559d2b606e6c` | 合格(3回、提案まで33・37・32秒) | 合格(280秒) | 合格 | 合格 | 合格 |
 
 1巡目は、表も選択肢も出ました。ところが質問で手番が終わり、`proposed`が打たれませんでした。利用者が答えずに終えると、次のsessionで同じ提案がもう一度出ます。計画は「次のsessionでは出ない」を求めているので不合格です。
 
@@ -203,13 +236,13 @@ Codexは最初のコマンドで`.agents/skills/runtime-check/SKILL.md`を読み
 - 2巡目は、材料を作るコマンドが途中で止まり、古い材料で始まった。数秒で止めて、材料を作り直してから走らせた
 - 4巡目の`AskUserQuestion`の回は、はじめ道具が渡らない引数で走らせた。番号で答える形になり、答えも表も出た(78秒)。引数を直してもう1回走らせたのが、上の140秒の回である
 - 5巡目の前に打った`tests/test-runtime-check.sh`は、負荷平均が80を超えていた1回で、Qの節の3件が落ちた。上限を2秒と6秒に縮めたアプリが、その時間に起動を終えなかった。`test: keep the start of an app out of a shortened time limit`で、起動の時間を縮めた上限に入れない形に直した。負荷はかけず、アプリの起動だけを3〜8秒遅らせて、直したテストが通ることを見た
-- 6巡目のT1の答えは、はじめ正しく送れなかった。1つは、走らせるスクリプトが表から検索の行を見つけられず、送らずに終わった。2つは、番号が消えて先頭が文字化けした文が届いた。どちらの原因もスクリプトの誤りで、スキルとは関係がない。文字化けした2回では、モデルは何も記録せずに番号を聞き直した。スクリプトを直し、同じsessionの続きとして送り直したものが、結果の表の答えである
+- 6巡目のT1の答えは、はじめ正しく送れなかった。1つは、走らせるスクリプトが表から検索の行を見つけられず、送らずに終わった。2つは、番号が消えて先頭が文字化けした文が届いた。どちらの原因もスクリプトの誤りで、スキルとは関係がない。文字化けした2回では、モデルは何も記録せずに番号を聞き直した。スクリプトを直し、同じsessionの続きとして送り直したものを、6巡目の答えとして数えた
 - 6巡目のあと、`tests/test-runtime-check.sh`をUbuntuのコンテナで走らせると、2回止まった。1回目は通しで、280秒で打ち切った。終わったプロセスを片付ける役がいない起動のしかた(`--init`なし)だったので、そのせいかもしれない。2回目は`--init`を付けた回のEの節で、110秒で打ち切った。そのあとは、Eの節を24回と通しを1回走らせて、止まらなかった。原因は、おそらく「6巡目のあとで直したこと」の問題である
 - 1巡目のT3では、Codexのsandboxがgitディレクトリへの書き込みを断り、`proposed`が失敗した。Codexは「提案済み記録は未保存です」と利用者に伝えた。答えの回と2巡目からは、`.git`を書き込める場所として引数で渡した
 
 ## 計画との違い
 
-違いは3つあります。どれもleaderが決めたもので、計画の文は変えていません。
+違いは4つあります。どれもleaderが決めたもので、計画の文は変えていません。
 
 ### 提案の印を付ける順番
 
@@ -220,7 +253,7 @@ Codexは最初のコマンドで`.agents/skills/runtime-check/SKILL.md`を読み
 この変更で、失敗したときの向きが変わりました。計画の順番では、`proposed`を打ち忘れても次のsessionでもう一度提案が出ます。いまの順番では、印を付けたあとに提案が利用者に届かないと、そのcloneではもう出ません。残るおそれは次の2つです。
 
 - 印を付けた直後に、sessionが落ちる
-- 2巡目のように、モデルが表を利用者に見える文に書かない。番号で答える形では、3巡目からあとの25回で一度も起きていない(T1の12回、T3の4回、5巡目と6巡目の先の6回、`/plan`の途中、4巡目の2回)。起きたのは`AskUserQuestion`で聞いた1回で、この道具は使わないことにした
+- 2巡目のように、モデルが表を利用者に見える文に書かない。番号で答える形では、3巡目からあとの29回で一度も起きていない(T1の15回、T3の5回、5巡目と6巡目の先の6回、`/plan`の途中、4巡目の2回)。起きたのは`AskUserQuestion`で聞いた1回で、この道具は使わないことにした
 
 どちらの場合も、答えがないあいだはPRの本文に未整備と入るので、気づく機会は残ります。
 
@@ -230,13 +263,20 @@ Codexは最初のコマンドで`.agents/skills/runtime-check/SKILL.md`を読み
 - **変えたあとの形**: どのCLIでも、`/plan`の途中でも`AskUserQuestion`を使わない。頼まれたことへの答えと、番号の付いた表を1つのメッセージに書き、手番を終えて番号を待つ。表の行の番号がそのまま選択肢で、`0`はいつも「何も作らない」。「全部」のようなまとめの選択肢には番号を付けない。表にない番号には、記録する前に聞き直す
 - **理由**: 4巡目のあとの1回で、答えと表が出なかった。この道具の質問が開いているあいだは、前に書いた文が隠れることがあり、利用者は答えるまで先に進めない。番号を表とそろえたのは、5巡目の4回でずれ、答えが逆に記録されうると分かったため
 
-### 4〜6巡目を走らせたこと
+### 4〜7巡目を走らせたこと
 
-計画は「一巡は3回まで」と決めています。これは通らないときの上限で、3巡目は通っていました。4〜6巡目は、`SKILL.md`が変わったための確かめ直しです。
+計画は「一巡は3回まで」と決めています。これは通らないときの上限で、3巡目は通っていました。4〜7巡目は、`SKILL.md`が変わったための確かめ直しです。
 
 - **4巡目の前に変えたこと**: レビューの所見(LOW)を直した。`AskUserQuestion`の質問だけで選べるように書き、「Fix」の表で、読むログの名前を決めずに、出力が名前を挙げたログを読むと書いた
 - **5巡目の前に変えたこと**: 番号で聞く形にそろえ、4巡目の前に足した質問の文は消した。「Fix」の直しは残っている
 - **6巡目の前に変えたこと**: 表の番号をそのまま選択肢にした(上の節)
+- **7巡目の前に変えたこと**: 見本の名前と、写す先の名前についての1文(次の節)
+
+### 見本の名前と拡張子
+
+- **計画の文**: 見本の「拡張子は `.sh` と `.mjs` だけを使い」、Playwrightの見本は`playwright.config.mjs`と`feature.spec.mjs`にする
+- **変えたあとの形**: 見本は`playwright-config`と`playwright-feature`で、拡張子がない。写した先の名前は`playwright.config.mjs`と`<feature>.check.mjs`で、見本の先頭に書いてある
+- **理由**: 計画が見ていたのは、言語の判定に当たらないことだった。`.mjs`と`.spec`は、利用者のテストやlintの道具が拾う(「7巡目の前に直したこと」)
 
 ## ralph自身の確認(S5)
 
@@ -251,7 +291,7 @@ Codexは最初のコマンドで`.agents/skills/runtime-check/SKILL.md`を読み
 
 通しの時間は2.84・2.86・2.45秒、Goのビルドのキャッシュが空のときは8.88秒でした。計画の目標は30秒以内です。言語パックを1つ足したcloneでも通ります。
 
-`tests/test-runtime-check.sh`の全体は、macOSと、通信を切ったUbuntuのコンテナの両方で通りました。Ubuntuでは557件が通り、rootで動くことや`jq`がないことなどで5件を見送っています。Ubuntuの`sh`はdashです。ralph自身の確認も、`sh`をdashに替えて通しています。
+`tests/test-runtime-check.sh`の全体は、macOSと、通信を切ったUbuntuのコンテナの両方で通りました。見たのは7巡目の版です。Ubuntuでは557件が通り、rootで動くことや`jq`がないことなどで5件を見送っています。Ubuntuの`sh`はdashです。ralph自身の確認も、`sh`をdashに替えて通しています。
 
 ## 受け入れ条件
 
@@ -260,25 +300,27 @@ Codexは最初のコマンドで`.agents/skills/runtime-check/SKILL.md`を読み
 | 条件 | 判定 | 根拠 |
 |---|---|---|
 | AC1 | 満たす | A・L・Bの節、T4 |
-| AC2 | 満たす | M・Nの節(1行が出る条件)、先に見た3回とT3(提案の中身)、T1(提案の中身と、次のsessionで出ないこと) |
+| AC2 | 満たす | M・Nの節(1行が出る条件)、T1(提案の中身と、次のsessionで出ないこと)、T3と先に見た3回(提案の中身) |
 | AC3 | 満たす | T2(選んだ1つだけ)、T3(記録のほかに変更なし)、T1(選ばなかった構成は`none`) |
 | AC4 | 満たす | C・D・Mの節 |
 | AC5 | 満たす | Gの節、`TestRuntimeCheck_PrShowsAnOpenProposal` |
 | AC6 | 満たす | Hの節、`TestRuntimeCheck_PlanReadsTheStateAndAsksForTheLine`、`TestRuntimeCheck_WorkflowRuleHoldsThePlanLine` |
 | AC7 | CIのほかは満たす。CIはPRで見る | `fix: name the error when the app of a runtime check crashes`のコミットで`./scripts/run-test.sh`の全体が通り(終了コード0)、ログに`Running local drop-in: .ralph/local/test.d/runtime-check-cli.sh`と、`ok: init`、`ok: upgrade`、`ok: doctor`、`passed in 3s`が出た。失敗が伝わることはRの節。gateは`internal/org/gate.go`の2つのスクリプトを、CIは`.github/workflows/verify.yml`で`run-verify.sh`を呼び、どれも`run-verify.sh`が`.ralph/local/test.d/`を走らせる |
 | AC8 | 満たす | E・Fの節、上のralph自身の3つの`prove`、T2の`prove` |
-| AC9 | 満たす | P・Q・Rの節、T2の成果物の5通り(プロセスも一時ファイルも残らない)、ralph自身の起動の失敗 |
-| AC10 | 満たす | T2(1〜2秒)とralph自身(2.5〜2.9秒) |
+| AC9 | 満たす | P・Q・Rの節、T2の成果物の5通り(プロセスは残らず、一時ファイルも共用のキャッシュのほかは残らない)、ralph自身の起動の失敗 |
+| AC10 | 満たす | T2(1〜5秒)とralph自身(2.5〜2.9秒) |
 | AC11 | 満たす | T1〜T5(Claude CodeとCodex)、D1・D2、Nの節(Codexの入口) |
 
 ## 見つけて、直していないこと
 
-- Codexが`proposed`をsandboxの外で打とうとし、その問い合わせが断られたまま打ち直さないと、提案の印が付かない。6巡目のT3で起きた
+- Codexが`proposed`をsandboxの外で打とうとし、その問い合わせが断られたまま打ち直さないと、提案の印が付かない。6巡目のT3で起き、7巡目では打ち直して付いた
   - **起きうること**: 利用者が答えずに終えると、次のsessionで同じ提案がもう一度出る。答えが誤って記録されることはない。答えれば、答えの記録で印の代わりになる
   - **起きる場面**: 見たのは、問い合わせを自動で断る`codex exec`だけである。対話の画面では利用者が許可できるはずだが、確かめていない
-- 「作る」と答えた記録に、選んだ機能の名前は残らない。残るのは構成(`web:vite`)までである。4〜6巡目のT1では9回とも、モデルがそのことを伝え、次のsessionで使う依頼の文を添えた
+- 「作る」と答えた記録に、選んだ機能の名前は残らない。残るのは構成(`web:vite`)までである。4〜7巡目のT1では12回とも、モデルがそのことを伝え、次のsessionで使う依頼の文を添えた
 - 見本の理由の選び方は、`Error`か`Exception`の付く行しか知らない。起動中に致命的でない`Error: ...`を出したあと、Goの`panic:`のような別の形で落ちると、前の行を理由にする。下の`app.log |`の行に、ログの最後の20行が出る
-- `npm`と`vite`は、共用キャッシュ`node-compile-cache`を`TMPDIR`に残す。見本の`npm start`でも、5巡目のT2の成果物でも残る(「3巡目のT2のあとで直したこと」)
+- Playwrightで一覧どうしを比べる確認が失敗すると、理由の行に期待した一覧だけが出て、実際の一覧が出ない。その下に出るログの最後の20行にも入らず、証拠のディレクトリのログを開くと分かる(「T2でできたもの」)。CIでは証拠のディレクトリが手元に残らないので、出力だけでは何が出たか分からない
+- `npm`と`vite`は、共用キャッシュ`node-compile-cache`を`TMPDIR`に残す。見本の`npm start`でも、5巡目と7巡目のT2の成果物でも残る(「3巡目のT2のあとで直したこと」)
+- 見本の`drive-terminal`は、先頭の行にpythonを書いた拡張子のないファイルで、`templates/`にはほかにない。先頭の行で対象を選ぶlint(pre-commitのpythonのhookなど)には入りうる。試していない
 - `ralph init`が設定の質問の途中でSIGTERMを受けると、途中の答えのままファイルを書く。今回の範囲の外なので、PRにfollow-upとして書く
 
 ## 試し方の補足
