@@ -46,16 +46,21 @@ answered, and what was built. `--help` explains its commands. Its names, such as
 2. Read the code (screens, routes, commands, the README) and pick at most five
    features: what the app is for, and what hurts when it breaks. Give each a name of
    `a-z`, `0-9`, and `-`.
-3. Show one table with a row per feature: the feature, why it is worth a check, the
-   tool ([Tools](#tools)), new dependencies, the change to CI, and about how much
-   longer each test run takes.
-4. Ask which to build, with "build nothing" always among the choices. In Claude Code
-   use `AskUserQuestion` with `multiSelect`; a question holds four options, so put at
-   most three features and "build nothing" into each. In Codex, or where that tool is
-   missing, number the choices and wait for the numbers.
-5. Record it, with every name you proposed for:
-   - The user saw the proposal: `./scripts/runtime-check.sh proposed <name>...`, also
-     when they do not answer. Until they do, the body of each PR says so.
+3. Work out one table with a row per feature: the feature, why it is worth a check,
+   the tool ([Tools](#tools)), new dependencies, the change to CI, and about how much
+   longer each test run takes. Have it ready, but do not write it to the user yet.
+4. Run `./scripts/runtime-check.sh proposed <name>...` with every name you propose
+   for. Make it the last command before the proposal: where you wait for numbers,
+   your turn ends with the question, and a note left for later is lost when the user
+   does not answer. Until they answer, the body of each PR says that they have not.
+5. Write the proposal as one message: the whole table, and the question which to
+   build, with "build nothing" always among the choices. The user may see only this
+   message, and nothing that you thought or wrote before a command, so never point
+   to a table "above". In Claude Code ask with `AskUserQuestion` and `multiSelect`,
+   right after the table; a question holds four options, so put at most three
+   features and "build nothing" into each. In Codex, or where that tool is missing,
+   number the choices and wait for the numbers.
+6. Record the answer, for every name you proposed for:
    - They want nothing: `./scripts/runtime-check.sh answer <name>... none`. Tell them
      that this clone does not ask again, and that the answer reaches the repository,
      and so the team, with the PR of the next plan (in `/plan`, of this one, which

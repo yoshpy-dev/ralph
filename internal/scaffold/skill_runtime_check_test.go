@@ -210,6 +210,27 @@ func TestRuntimeCheckSkill_KeepsTheRulesOfAProposal(t *testing.T) {
 	}
 }
 
+// TestRuntimeCheckSkill_NotesAProposalBeforeItWritesIt: where the agent numbers
+// the choices, its turn ends with the question. A note that comes after it is
+// never made, and the next session proposes the same again. A note between the
+// table and the question hides the table: a trial saw the agent ask about "the
+// table above" that it had never written to the user.
+func TestRuntimeCheckSkill_NotesAProposalBeforeItWritesIt(t *testing.T) {
+	wantInOrder(t, spacedText(t, runtimeCheckSkillDirs[0]+"/SKILL.md"),
+		" ## Propose ",
+		" 3. Work out one table",
+		"but do not write it to the user yet",
+		" 4. Run `./scripts/runtime-check.sh proposed <name>...`",
+		"the last command before the proposal",
+		" 5. Write the proposal as one message: the whole table, and the question",
+		`with "build nothing" always among the choices`,
+		"number the choices and wait for the numbers",
+		" 6. Record the answer",
+		"`./scripts/runtime-check.sh answer <name>... none`",
+		" ## Tools ",
+	)
+}
+
 // spacedText returns a file with each run of white space as one blank, so a line
 // break does not hide a sentence.
 func spacedText(t *testing.T, rel string) string {

@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 # SessionStart hook: one line for the model when the app has a stack for which
 # no runtime check was proposed in this clone (scripts/runtime-check.sh).
-# It notes nothing itself: the model runs `proposed` once the user has seen the
+# It notes nothing itself: the model runs `proposed` right before it writes the
 # proposal. Whatever goes wrong, it says nothing and exits 0.
 set -f # a name is never a file pattern
 
@@ -22,5 +22,5 @@ for name in $(printf '%s\n' "$status" | sed -n 's/^unanswered=//p'); do
 done
 if [ -z "$names" ]; then exit 0; fi
 
-printf '%s\n' "Runtime check: no check that starts the app was proposed yet for this stack ($names). First finish what the user asks for. Then propose one, once, with the runtime-check skill, and after the user has seen the proposal run: ./scripts/runtime-check.sh proposed $names. In a run that does not talk with a user, do nothing and do not run proposed."
+printf '%s\n' "Runtime check: no check that starts the app was proposed yet for this stack ($names). First finish what the user asks for. Then propose one, once, with the runtime-check skill. As the last command before you write the proposal, run: ./scripts/runtime-check.sh proposed $names. In a run that does not talk with a user, do nothing and do not run proposed."
 exit 0

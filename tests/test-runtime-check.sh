@@ -1185,6 +1185,8 @@ run_hook
 speaks_of "a stack that was never proposed" web:next
 assert_has "M. the line names the skill" "runtime-check skill" "$out"
 assert_has "M. the line leaves the user's request first" "First finish what the user asks for" "$out"
+assert_has "M. the line wants the note right before the proposal" \
+  "As the last command before you write the proposal, run: ./scripts/runtime-check.sh proposed web:next." "$out"
 assert_has "M. the line says what to do without a user" "do nothing and do not run proposed" "$out"
 case "$out" in
   [A-Z]*) pass "M. the line is plain text" ;;
