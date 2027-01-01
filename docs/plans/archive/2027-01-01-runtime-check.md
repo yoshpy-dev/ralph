@@ -248,17 +248,17 @@ POSIX sh。jq は使わない。git のリポジトリの外では、何も見�
 
 ## Acceptance criteria
 
-- [ ] AC1: 技術構成が決まる前(空のリポジトリなど)とライブラリでは、提案しない(`status` が `state=none`、hook は何も出さない。`tests/test-runtime-check.sh`)
-- [ ] AC2: 技術構成が決まったあと、または新しい構成が加わったあとに、対象の機能、道具、理由を添えて 1 度提案する(1 行が出る条件はテストで、提案の中身は S6 の T1 と T3 で見る。提案のあとは、同じ clone で再び出ない)
-- [ ] AC3: 利用者が選んだ機能だけを作る。何も選ばなければ、断った記録だけが残る(S6 の T2 で選んだ 1 つだけができ、T3 で記録のほかに変更がない)
-- [ ] AC4: 断った記録があるあいだは、構成が変わるまで再び提案しない(テスト。記録がある clone と、記録をコミットした別の clone の両方)
-- [ ] AC5: 提案に答えていないあいだだけ、PR の本文の下書きに未整備と入る(`pr-line` のテストと、`/pr` の手順と雛形がこの 1 行を使うことの検査)
-- [ ] AC6: 動作の確認を作ったプロジェクトで機能を足す計画には、その機能の確認を足すこと、または足さない理由が書かれる(`check-plan` のテストと、`/plan` の手順とルールがこれを求めることの検査)
+- [x] AC1: 技術構成が決まる前(空のリポジトリなど)とライブラリでは、提案しない(`status` が `state=none`、hook は何も出さない。`tests/test-runtime-check.sh`)
+- [x] AC2: 技術構成が決まったあと、または新しい構成が加わったあとに、対象の機能、道具、理由を添えて 1 度提案する(1 行が出る条件はテストで、提案の中身は S6 の T1 と T3 で見る。提案のあとは、同じ clone で再び出ない)
+- [x] AC3: 利用者が選んだ機能だけを作る。何も選ばなければ、断った記録だけが残る(S6 の T2 で選んだ 1 つだけができ、T3 で記録のほかに変更がない)
+- [x] AC4: 断った記録があるあいだは、構成が変わるまで再び提案しない(テスト。記録がある clone と、記録をコミットした別の clone の両方)
+- [x] AC5: 提案に答えていないあいだだけ、PR の本文の下書きに未整備と入る(`pr-line` のテストと、`/pr` の手順と雛形がこの 1 行を使うことの検査)
+- [x] AC6: 動作の確認を作ったプロジェクトで機能を足す計画には、その機能の確認を足すこと、または足さない理由が書かれる(`check-plan` のテストと、`/plan` の手順とルールがこれを求めることの検査)
 - [ ] AC7: 作ったスクリプトが、`run-test.sh`、`ralph org gate`、CI で走る。失敗すれば止まる(ralph 自身の確認が `run-test.sh` のログに出る。失敗する写しを置いた一時リポジトリで `run-test.sh` が 0 以外になる。gate と CI は同じ `run-verify.sh` を通ることをコードで示し、CI の実行は PR で見る)
-- [ ] AC8: 作った確認が、わざと壊したアプリで失敗することを確かめてから完了とする(`built` が、控えのない機能と、`prove` のあとに中身を変えた確認を断るテストと、ralph 自身の 3 つの機能と Web の見本で `prove` が通った記録)
-- [ ] AC9: アプリの起動に失敗したときと、確かめた機能が壊れていたときを、出力で見分けられる(見本と ralph 自身の確認のそれぞれで、両方を起こして行と終了コードを見る。見本では、応答しないアプリが上限の時間で止まることも見る)
-- [ ] AC10: Web の見本と ralph 自身でそれぞれ 1 回通し、結果とかかった時間を記録している(`docs/evidence/runtime-check-trial-2027-01-01.md`)
-- [ ] AC11: Claude Code と Codex の両方で動き、`ralph init` と `ralph upgrade` で下流に配られる(S2 の Codex の入口のテスト、S6 の T1〜T5 と D1・D2)
+- [x] AC8: 作った確認が、わざと壊したアプリで失敗することを確かめてから完了とする(`built` が、控えのない機能と、`prove` のあとに中身を変えた確認を断るテストと、ralph 自身の 3 つの機能と Web の見本で `prove` が通った記録)
+- [x] AC9: アプリの起動に失敗したときと、確かめた機能が壊れていたときを、出力で見分けられる(見本と ralph 自身の確認のそれぞれで、両方を起こして行と終了コードを見る。見本では、応答しないアプリが上限の時間で止まることも見る)
+- [x] AC10: Web の見本と ralph 自身でそれぞれ 1 回通し、結果とかかった時間を記録している(`docs/evidence/runtime-check-trial-2027-01-01.md`)
+- [x] AC11: Claude Code と Codex の両方で動き、`ralph init` と `ralph upgrade` で下流に配られる(S2 の Codex の入口のテスト、S6 の T1〜T5 と D1・D2)
 
 ## Implementation outline
 
@@ -342,10 +342,10 @@ POSIX sh。jq は使わない。git のリポジトリの外では、何も見�
 
 ## Progress checklist
 
-- [ ] Plan reviewed
-- [ ] Plan approved
+- [x] Plan reviewed
+- [x] Plan approved
 - [x] Branch created
-- [ ] Implementation started
+- [x] Implementation started
 - [ ] Checks passed (./scripts/run-checks.sh)
-- [ ] Review artifact created
+- [x] Review artifact created
 - [ ] PR created
