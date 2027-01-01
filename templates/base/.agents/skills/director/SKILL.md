@@ -1297,6 +1297,26 @@ open の件が何件かあるときは、QUESTION・BLOCKED → RESULT → ALERT
      TASK の立ち上がりは、同じ座席の件が open か acked のままでも新しい件に
      なるので、同じ座席の件が 2 つあれば、座席の画面と leader の ALERT でどの
      TASK かを見分け、同じ TASK なら 1 つの問題として読む。
+     立ったままの stall と `result_missing` は、resolve から 30 分たつと出し
+     直される。leader の stall は新しい件になり、それまでの 30 分は、閉じたとき
+     と同じ様子ならまた立っても件にならない。ほかの座席のものは ALERT が leader
+     に届き、leader が動かなければ件になる(leader が結果を待っていない座席
+     では出し直されない)。
+     `SEAT` が leader で `CONDITION` が stall の件は、見出しの `CAUSE` が理由を
+     言うので、leader の画面を読んでから、理由ごとに決める(`CAUSE` のない件は
+     前の版の見張りが書いたもの)。`long_turn` は、1 つの手番が
+     `[org.watchdog].leader_turn_minutes`(既定 30)を超えたことで、止まったとは
+     限らない。少しあけて 2 回読み、画面が進んでいれば何も送らずに resolve する
+     (手番の途中の leader には DECISION が届かない)。手番がまだ続いていれば
+     30 分後に新しい件が来るので、そのときも同じように読む。画面が進んで
+     いなければ人に送る。`idle` は、手番を終えたのに、TASK の結果も上げた件の
+     返事も待っていないことで(見張りが座席の履歴を読めなかったときと、結果を
+     送る座席が利用上限で止まっているときは、待っていてもこの理由になる)、
+     画面の最後の文を読み、leader に知らせるか人に送る。利用上限で止まった
+     座席があれば `usage_limited` の件も並んで出るので、2 つを合わせて 1 つの
+     問題として読む(人がリセットを待つと決めたあとの扱いは、下の
+     `usage_limited` の件の項)。`stopped_on_error` は、画面が API エラーで
+     止まっていることで、下の API エラーで止まった座席と同じに扱う。
      `ralph status`、`ralph org read --org-id <org> --seat leader`、
      `ralph org report --org-id <org> --out .harness/state/org-reports` で
      org の様子を読み、leader に知らせるか、`ralph org inbox notify <id>` で
@@ -1365,6 +1385,19 @@ open の件が何件かあるときは、QUESTION・BLOCKED → RESULT → ALERT
      立て直すかのどちらか。別のアカウントや driver で立て直すと人が決めたら、
      下の「座席を立て直す」に従って `ralph org reseat` を打つ(人が頼んだ
      ときだけ)。立て直したあと、この `usage_limited` の件を resolve する。
+     リセットまで待つと人が決めたら、この件と、並んで出た leader の stall の件
+     (`CAUSE` は `idle`。手番の中で待つ codex の leader では `long_turn`)の
+     両方を resolve し、`--note` に人の決定、止まった座席の名前、リセットの
+     時刻を書く。leader が `SEATS:` に並んでいなければ、leader の件は、止まった
+     ままなら 30 分たつとまた出る。次の件が来たら、前の件の
+     note と止まった座席の画面を読み、座席とリセットの時刻が同じで、その時刻が
+     まだ先なら、人に聞き直さずに同じ note で resolve する。待つという決定が
+     note にないとき、座席か時刻が変わったとき、時刻を過ぎても止まったままの
+     ときは、人に聞く。
+     leader も `SEATS:` に並ぶときは、leader の stall の件は出ず、
+     `usage_limited` の件も、同じ座席が止まったままなら出し直されない。時刻を
+     過ぎても、画面が上限の文のままならどちらの件も来ないので、リセットの
+     あとに座席の再開を頼むよう人に伝えてから resolve する。
      `CONDITION` が `result_missing` の件は、`SEAT` の座席が TASK を受けた
      のに、入力待ちのまま `[org.watchdog].stall_minutes` を過ぎてもその
      TASK の RESULT を leader に送っておらず、leader もその ALERT に
@@ -2200,7 +2233,9 @@ ralph の動詞が stderr に出す次の 2 つの `note:` の行は、人に向
     leader が書いたデータで、`'` があると引用符が閉じ、続く文字が別のコマンド
     として走りうるため(「件の処理」の RESULT の項と同じ)。件が resolve されない
     あいだ、見張りは leader が答えを待っているとみなし、leader が止まっても
-    停滞を知らせないので、resolve を、時間切れで終わりうる send のあとに回さない。
+    停滞を知らせないので、resolve を、時間切れで終わりうる send のあとに回さない
+    (件が残っていても知らせるのは、leader が API エラーで止まったときと、
+    1 つの手番が `[org.watchdog].leader_turn_minutes` を超えたときだけ)。
   - あとで人が答えたら、`ralph org status --org-id <org>` を打ち、SEAT_ID が
     `leader` の行の STATE の欄に `(active)` が付いているかを見る。付いて
     いれば、「答える順」の 1 と 2 のとおりに答えを DECISION で leader に送る。

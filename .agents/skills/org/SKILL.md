@@ -68,7 +68,10 @@ Leader(座席の編成・統括を行う識別子)がその機構をどう操作
   待ちは回数で区切るので目安で、応答が返らない通信断では長くなりうる。待って
   いるあいだ座席は working で、`herdr agent get` の出力が変わり続けるので、
   見張りの stall の ALERT は出ない(stall は出力が変わらないことを条件に
-  する)。待ち切ってターンを終えた座席は、人が頼んだときに `ralph org resume`
+  する)。leader だけは、待ちを含む 1 つの手番が
+  `[org.watchdog].leader_turn_minutes`(既定 30)を超えると出る(画面が上限の
+  待ちと読めれば、stall ではなく `usage_limited` の件になる。「受信箱」節の
+  見張りの ALERT の件の項)。待ち切ってターンを終えた座席は、人が頼んだときに `ralph org resume`
   で続ける(動詞リファレンスの `resume`)。値は spawn のときに入るので、
   設定を変えても動いている座席には効かない。使うサブコマンドの `--help` に
   `--env` がない herdr でも動くが、
@@ -398,7 +401,7 @@ worktree のルート、git の toplevel、cwd の順で決まる。「前提」
 | `stop` | 座席を停止する。pane に C-c を送ったあと pane を閉じて座席のプロセスを終わらせ(画面の出力も消えるので、要るなら先に `read` で読む)、agmsg から外して `stopped` を記録する。pane が見つからないときは閉じ済みとして扱う。pane を閉じられなかったとき(herdr に繋がらない、1 回 10 秒の期限切れなど)は `stopped` を書かずに `stop_failed` を記録し、座席は active のまま終了コード 1 になる。herdr が戻ってから打ち直せば拾う。C-c を送る前に、pane の label が座席 id か(前の版で立てた座席は pane に label がないので、その tab の label が座席 id か。ただし tab の label が org_id でもある、座席 id が org_id と同じ前の版の座席は通らないので、pane は手で閉じ、`--force` で `stopped` を記録する)、workspace の label が org_id かを herdr で確かめ、違えば(herdr のセッションが失われて id が振り直された場合など)C-c も送らず pane も閉じずに `stop_failed` で終了コード 1 にする(`--force` でも閉じない)。`--all` は `--org-id` なしで全 org の active な座席を止め(`--org-id` / `--seat` とは併用不可)、1 つ止められなくても残りを止めて、止められなかった座席を `<org_id>/<seat_id>` と理由で stderr に並べ終了コード 1。`--force` は閉じられなかった座席にも `stopped` を書き、失敗を警告にして終了コード 0(pane は herdr に残っていることがある)。`--dry-run` は herdr / agmsg を呼ばず記録だけ。コマンドを打った pane(`HERDR_PANE_ID`)の座席は、記録と出力を済ませてから最後に閉じる(コマンドもそこで終わる)。`--all` でほかに止められなかった座席があれば、その座席は止めずに残す。最後の close が失敗したときは、座席を active に戻して終了コード 1 にする(打ち直すか別の pane の `--all` で閉じ直せる。台帳に新しい記録があるとき、台帳を読み書きできないときは戻さず、エラーが手で閉じる herdr のコマンドを示す。`--force` は戻さず警告で終了コード 0)。 | `ralph org stop --org-id X --seat reviewer-1`、`ralph org stop --all` |
 | `disband` | org を解散する。active な座席を `stop` と同じ手順で止めたあと、台帳に記録した org の herdr workspace を閉じて `org_workspace_closed` を記録し、すべて閉じられたときだけ `disbanded` を書く。止められなかった座席か閉じられなかった workspace があれば `disbanded` を書かず、それを stderr に並べて終了コード 1(座席が 1 つでも止まらなければ workspace は閉じない)。打ち直すと残りを片付ける。`--all` は `--org-id` なしで、まだ解散していない全 org を解散する(`--org-id` とは併用不可。解散できなかった org は次の `--all` でまた対象になる。古い ralph の `disband` が workspace を閉じずに残した org も対象になる)。`--force` は閉じられなかった座席にも `stopped`、workspace にも `org_workspace_closed` を書いて `disbanded` まで記録し、失敗を警告にして終了コード 0。`--force` でも、label で org のものと確かめた workspace は閉じるので、label の確認に落ちた座席の pane も workspace と一緒に終わる。コマンドを打った pane とそれを含む workspace(`HERDR_PANE_ID` / `HERDR_WORKSPACE_ID`)は、ほかがすべて閉じたときだけ、記録と出力を済ませてから最後に閉じる(コマンドもそこで終わる)。ほかに閉じられなかったものがあれば手を付けずに残すので、打ったセッションは失敗の一覧を見られる。最後の close が失敗したときは、その pane の座席を active に、後回しにした workspace を open に、予約があればそれも戻して終了コード 1 にする(打ち直すか別の pane の `--all` で閉じ直せる。台帳に新しい記録があるとき、台帳を読み書きできないときは戻さず、エラーが手で閉じる herdr のコマンドを示す。`--force` は戻さず警告で終了コード 0)。閉じるのは台帳に記録した pane と workspace だけで、workspace も label が org_id でなければ閉じずに終了コード 1 にする。解散した org_id でまた `spawn` すると新しい workspace を作る(最後の close の失敗で開き直した workspace は再利用する)。 | `ralph org disband --org-id X`、`ralph org disband --all` |
 | `report` | manifest + receipts から編成履歴を `docs/reports/org-manifest-<org_id>-<date>.md` に書き出す。 | `ralph org report --org-id X` |
-| `watch` | 台帳のすべての org を 1 つのプロセスで見張る。`--all` が必須で、`--org-id` は拒否される(1 org ごとの watch は廃止した)。`--interval-seconds`(既定は `[org.watchdog].interval_seconds` の 30 秒)ごとの 1 サイクルで、まず受信箱の期限が切れた件を人へ送り(「受信箱」節)、次に今の登録が `stopped` でない headless の director なら、それがまだ動いているかを確かめて、結果(`alive`・`ended`・`unknown` と、どの確かめで分かったか)を `<台帳>/director-alive.json` に上書きで書き(`director.jsonl` には何も書かず、pane も workspace も閉じず、signal も送らない。昇格したセッションの登録は確かめない。読み方は `/director` skill の「headless の director」節の「確かめを読む」)、次に登録の wake に push がある director に、まだ知らせていない open の件を決まった 1 行で知らせ(`[org.director].wake_cmd` か、それが空なら herdr の中の headless の director の pane への入力。同じサイクルの確かめが ended と読んだ headless の director には送らない。送れた件には受信箱に `woken` を書く。wake_cmd は見張りの起動時に読むので、変えたら見張りを起動し直す。手順は `/director` skill の「受信箱の処理」)、次に走っている org ごとにパルス層の決定論監視(stall/生存/スコープ変更の ALERT を leader へ送る。leader が `deadman_minutes` のうちに動かなかった ALERT と、leader 自身の ALERT は、受信箱に TYPE `ALERT` の件として記録し、受信箱の届き方の規則で人に届ける。stall が立つはずの座席の画面が利用上限の文で止まっていれば、その座席に stall は立てず、org の止まった座席を org の条件 `usage_limited` の 1 件にまとめて、leader の動きを待たずにその周期で受信箱に記録する(理由 `usage_limit`)。人に送る ALERT の件のデスクトップ通知は、送りの 1 段(期限の掃き出し 1 回、org 1 つの deadman の段)ごとに 1 回にまとまり、`[org.watchdog].alert_notify = "off"` なら出ない。同じ org・座席・条件の ALERT が leader の返事待ちか、その件が open か acked のあいだに条件がまた立っても、新しい ALERT も件も作らず、件に `recurred` と回数を足して、leader には ALERT を送り直さない(`result_missing` だけは TASK ごとに数え、別の TASK の立ち上がりは新しい ALERT と件になる)。leader の stall は、org に片付いていない QUESTION・BLOCKED・RESULT の件があるあいだと、ほかの座席が手番の中で動いているあいだは立てない。予約のある org の scope_change は、予約の外のパスの変更だけで立つ(機能の org では、分割計画の共有のパスも予約の内と数える)。TASK を受けた leader 以外の座席が、入力待ちのまま `stall_minutes` を過ぎてもその TASK の RESULT を leader に送っていなければ(座席の agmsg の履歴で見る)、見出しに `TASK_ID` を持つ座席の条件 `result_missing` の ALERT を leader へ送り、その時計が回るあいだは、その座席の stall を立てない。受信箱に書けなければ、今までどおり stderr、デスクトップ通知、`escalations.jsonl` の 1 行で人に送る。「受信箱」節の見張りの ALERT の件の項)を回し、最後に生存の印 `<台帳>/watch-alive.json` を書く(印には見張り自身の `deadman_minutes` と、`--once` の見張りなら `once` も入る)。herdr・agmsg・git の呼び出しは 1 回 10 秒で打ち切り、1 つの org の失敗は stderr に 1 行書いてその org だけ飛ばす。台帳の下の `watch.lock` を持ち続けるので、同じ台帳に 2 つ目の `watch --all` を起動すると、1 つ目の pid を添えて終了コード 1 で断られる。起動の行(`watching every org ...`)はロックを取ってから出すので、断られた 2 つ目は出さない。SIGINT と SIGTERM では、そのサイクルを終えてから止まる。`--once` は 1 サイクルで終わり、動いている間も新しい作業を受け付けない(`spawn` と TASK の `send` は断られる)。`--detach` は見張りを切り離したプロセスで起動し(stdout と stderr は `<台帳>/watch.log` に追記)、その印が running になったら `started`・pid・`watch.log` のパスを出して終了コード 0 で返る。起動したプロセスは台帳の main worktree のルート(求められなければ打った場所)で動き、`--config` を絶対パスで受け取り、環境から `HERDR_PANE_ID`・`HERDR_TAB_ID`・`HERDR_WORKSPACE_ID`・`HERDR_ENV` を外される。`--config` を渡さなければ main worktree のルートの `ralph.toml`(とそこの `ralph.local.toml`)を読む。渡した `--config` の `[org].agmsg_home` が絶対パスでも `~/` で始まるのでもなければ、見張りを起動する前に終了コード 1 で断る。起動したプロセスはそれを main worktree のルートから解くので、打った場所とは別の agmsg を指しうるため。`director start` と同じ規則と文で、どこで打っても断る(見張りがすでに動いていれば、何も起動しないので断らない)。10 秒で running にならなければ、起動したプロセスを止めて終了コード 1。長時間動く見張りがすでに動いていれば、何も起動せず `already running (pid N)` を出して終了コード 0。同時に打った別の `--detach` か start の見張りが先にロックを取った場合は、自分の子を起動したうえで、その子がロックを断られて終わるのを待ち(最大で約 3 秒)、同じく `already running (pid N)` を出して終了コード 0 で返る。ロックを持つ見張りが stale なら、起動せず最大 10 秒 running になるのを待ち、ならなければ終了コード 1。待つ間に持ち主が終われば、見張りを起動して進む。止まりかけ(stopping)か `--once` の見張りなら、起動せず終了コード 1(終わってから打ち直す)。`--stop` はシグナルを送らず、`<台帳>/watch-stop.json` に止める頼みを書いて、見張りが止まるまで最大 30 秒待つ(動いていなければ終了コード 0)。見張りが止まるのは、そのサイクルを終え、実行中のオンデマンド watcher の呼び出しの待ちも終えてから。その待ちの間は印が `stopping` になり(ロックは持ったまま。新しい作業は受け付けない)、終えてから `stopped` を書いてロックを放す。長時間動かしている見張りはその呼び出しを取り消すので待ちはすぐ終わり、`--once` の見張りは取り消さずに待つので、最大でおよそ 70 秒(呼び出し 60 秒 + ALERT の送信 10 秒)かかる。意味判定はトリガー時のみオンデマンド LLM(watcher_model。全 org で同時に 1 つまで)。 | `ralph org watch --all --detach`、`ralph org watch --stop` |
+| `watch` | 台帳のすべての org を 1 つのプロセスで見張る。`--all` が必須で、`--org-id` は拒否される(1 org ごとの watch は廃止した)。`--interval-seconds`(既定は `[org.watchdog].interval_seconds` の 30 秒)ごとの 1 サイクルで、まず受信箱の期限が切れた件を人へ送り(「受信箱」節)、次に今の登録が `stopped` でない headless の director なら、それがまだ動いているかを確かめて、結果(`alive`・`ended`・`unknown` と、どの確かめで分かったか)を `<台帳>/director-alive.json` に上書きで書き(`director.jsonl` には何も書かず、pane も workspace も閉じず、signal も送らない。昇格したセッションの登録は確かめない。読み方は `/director` skill の「headless の director」節の「確かめを読む」)、次に登録の wake に push がある director に、まだ知らせていない open の件を決まった 1 行で知らせ(`[org.director].wake_cmd` か、それが空なら herdr の中の headless の director の pane への入力。同じサイクルの確かめが ended と読んだ headless の director には送らない。送れた件には受信箱に `woken` を書く。wake_cmd は見張りの起動時に読むので、変えたら見張りを起動し直す。手順は `/director` skill の「受信箱の処理」)、次に走っている org ごとにパルス層の決定論監視(stall/生存/スコープ変更の ALERT を leader へ送る。leader が `deadman_minutes` のうちに動かなかった ALERT と、leader 自身の ALERT は、受信箱に TYPE `ALERT` の件として記録し、受信箱の届き方の規則で人に届ける。stall が立つはずの座席の画面が利用上限の文で止まっていれば、その座席に stall は立てず、org の止まった座席を org の条件 `usage_limited` の 1 件にまとめて、leader の動きを待たずにその周期で受信箱に記録する(理由 `usage_limit`)。人に送る ALERT の件のデスクトップ通知は、送りの 1 段(期限の掃き出し 1 回、org 1 つの deadman の段)ごとに 1 回にまとまり、`[org.watchdog].alert_notify = "off"` なら出ない。同じ org・座席・条件の ALERT が leader の返事待ちか、その件が open か acked のあいだに条件がまた立っても、新しい ALERT も件も作らず、件に `recurred` と回数を足して、leader には ALERT を送り直さない(`result_missing` だけは TASK ごとに数え、別の TASK の立ち上がりは新しい ALERT と件になる)。leader の stall は leader の様子で決め、ALERT と件の見出し `CAUSE` に理由を書く(画面が API エラーで止まっている `stopped_on_error`、1 つの手番が `[org.watchdog].leader_turn_minutes`(既定 30)を超えた `long_turn`、手番を終えて待つものがないまま `stall_minutes` を過ぎた `idle`)。手番を終えた leader の stall は、org に片付いていない QUESTION・BLOCKED・RESULT の件があるあいだ、座席に送った TASK の結果を待つあいだ、ほかの座席が手番の中で動いているあいだは立てない。立ったままの stall と `result_missing` は、30 分たつと出し直す(leader 以外の座席では、leader が何も待っていないと分かった座席には出し直さない)。予約のある org の scope_change は、予約の外のパスの変更だけで立つ(機能の org では、分割計画の共有のパスも予約の内と数える)。TASK を受けた leader 以外の座席が、入力待ちのまま `stall_minutes` を過ぎてもその TASK の RESULT を leader に送っていなければ(座席の agmsg の履歴で見る)、見出しに `TASK_ID` を持つ座席の条件 `result_missing` の ALERT を leader へ送り、その時計が回るあいだは、その座席の stall を立てない。受信箱に書けなければ、今までどおり stderr、デスクトップ通知、`escalations.jsonl` の 1 行で人に送る。「受信箱」節の見張りの ALERT の件の項)を回し、最後に生存の印 `<台帳>/watch-alive.json` を書く(印には見張り自身の `deadman_minutes` と、`--once` の見張りなら `once` も入る)。herdr・agmsg・git の呼び出しは 1 回 10 秒で打ち切り、1 つの org の失敗は stderr に 1 行書いてその org だけ飛ばす。台帳の下の `watch.lock` を持ち続けるので、同じ台帳に 2 つ目の `watch --all` を起動すると、1 つ目の pid を添えて終了コード 1 で断られる。起動の行(`watching every org ...`)はロックを取ってから出すので、断られた 2 つ目は出さない。SIGINT と SIGTERM では、そのサイクルを終えてから止まる。`--once` は 1 サイクルで終わり、動いている間も新しい作業を受け付けない(`spawn` と TASK の `send` は断られる)。`--detach` は見張りを切り離したプロセスで起動し(stdout と stderr は `<台帳>/watch.log` に追記)、その印が running になったら `started`・pid・`watch.log` のパスを出して終了コード 0 で返る。起動したプロセスは台帳の main worktree のルート(求められなければ打った場所)で動き、`--config` を絶対パスで受け取り、環境から `HERDR_PANE_ID`・`HERDR_TAB_ID`・`HERDR_WORKSPACE_ID`・`HERDR_ENV` を外される。`--config` を渡さなければ main worktree のルートの `ralph.toml`(とそこの `ralph.local.toml`)を読む。渡した `--config` の `[org].agmsg_home` が絶対パスでも `~/` で始まるのでもなければ、見張りを起動する前に終了コード 1 で断る。起動したプロセスはそれを main worktree のルートから解くので、打った場所とは別の agmsg を指しうるため。`director start` と同じ規則と文で、どこで打っても断る(見張りがすでに動いていれば、何も起動しないので断らない)。10 秒で running にならなければ、起動したプロセスを止めて終了コード 1。長時間動く見張りがすでに動いていれば、何も起動せず `already running (pid N)` を出して終了コード 0。同時に打った別の `--detach` か start の見張りが先にロックを取った場合は、自分の子を起動したうえで、その子がロックを断られて終わるのを待ち(最大で約 3 秒)、同じく `already running (pid N)` を出して終了コード 0 で返る。ロックを持つ見張りが stale なら、起動せず最大 10 秒 running になるのを待ち、ならなければ終了コード 1。待つ間に持ち主が終われば、見張りを起動して進む。止まりかけ(stopping)か `--once` の見張りなら、起動せず終了コード 1(終わってから打ち直す)。`--stop` はシグナルを送らず、`<台帳>/watch-stop.json` に止める頼みを書いて、見張りが止まるまで最大 30 秒待つ(動いていなければ終了コード 0)。見張りが止まるのは、そのサイクルを終え、実行中のオンデマンド watcher の呼び出しの待ちも終えてから。その待ちの間は印が `stopping` になり(ロックは持ったまま。新しい作業は受け付けない)、終えてから `stopped` を書いてロックを放す。長時間動かしている見張りはその呼び出しを取り消すので待ちはすぐ終わり、`--once` の見張りは取り消さずに待つので、最大でおよそ 70 秒(呼び出し 60 秒 + ALERT の送信 10 秒)かかる。意味判定はトリガー時のみオンデマンド LLM(watcher_model。全 org で同時に 1 つまで)。 | `ralph org watch --all --detach`、`ralph org watch --stop` |
 | `start` | headless leader 座席を spawn する糖衣(`spawn --role leader` 相当。`leader.md` 雛形にタスクを展開)。leader は `[org.role_models].leader` の driver とモデルで立ち、`--driver` と `--model` はそれを `spawn` と同じ規則で上書きする(「役割ごとのモデル」節)。形は 2 つ。`start --plan <分割計画> --feature <slug>` は、分割計画の 1 つの機能のための org を立てる(「機能ごとの org」節)。org_id は既定で slug で、`--org-id` で変えられる。worktree・予約・機能との結びつき・タスクを分割計画から作るので、`--cwd` / `--scope` / `--reserve` / `--allow-unscoped` / 位置引数の task との併用、`--plan` と `--feature` の片方だけ、空白の値は拒否される。`[org.approval].mode` を機能との結びつきに記録し、leader のタスクに `- 承認方式:` の行を入れる(`--config` がなく台帳が main worktree のものなら、main worktree のルートの `ralph.toml` から読む。「機能の計画の承認」節)。`--issue <番号>`(`--plan` が要る)は、issue に起票した機能を立てるときに、その issue の番号を渡す(`#` を付けない数だけ。1 から始まる 10 桁まで。ほかの形は何も作らずに断る)。番号は機能との結びつきに記録され、leader のタスクに `- issue:` の行が入り、leader は PR の本文に `Closes #<番号>` を書く。disband していない org のやり直しの start は、記録と同じ `--issue`(記録になければなし)のときだけ通り、違う番号か付け外しは記録と今の値を名指して断られる。`ralph org reseat` は記録の番号で leader を立てる。`start <task>` は `--cwd` の場所に leader を立て、`<task>` をタスクにする。分割計画には結びつかず、worktree も作らない。leader も他の座席と同じ AC-2b ゲートの対象(autonomous 既定では `--scope` 必須)。`--reserve <path>`(`spawn` と同じ。繰り返し可)で org の担当範囲を予約でき、渡せば `--scope` の代わりになる。どちらの形も、leader を立てる前に横断の見張りを確かめる。長時間動く見張りが running ならそのまま進む。動いていなければ、`watch --all --detach` と同じ方法で見張りを起動し(start に渡した `--config` は絶対パスにして渡す。その `[org].agmsg_home` が相対パスなら、`watch --all --detach` と同じ規則で、見張りを起動する前に断る。間隔は設定の値)、その印が running になるまで最大 10 秒待ってから進み、stderr に pid と `watch.log` のパスを 1 行出す。同時に打った別の start か `--detach` の見張りが先にロックを取っても、running になれば進む(start が起動した子はロックを断られて終わるので、その終わりを最大で約 3 秒待ってから進む)。10 秒で running にならなければ、起動したプロセスを止めて終了コード 1(leader は立てない)。起動した見張りは start が終わっても動き続ける(止めるのは `watch --stop`)。ロックを持つ見張りが stale なら、起動せず最大 10 秒 running になるのを待ち、ならなければ断る。待つ間に持ち主が終われば、見張りを起動して進む。止まりかけ(stopping)か `--once` の見張りなら、起動せずにすぐ断る(終わってから打ち直す)。見張りを確かめるのは、フラグ・分割計画・座席の入力(id の形、予約のパス)の検査のあとなので、それらで断られる start は見張りを起動しない。それより後の検査(エンベロープ、`--scope`、上限、予約の重なり、worktree)で断られた start でも、起動した見張りは動き続ける。どちらの形も、見張りのすぐあと(`--plan` は台帳の読みと worktree の作成の前)に herdr のサーバーを確かめ、止まっていれば `herdr server` を切り離して起動し、答えるまで最大 10 秒待って stderr に 1 行出す(「前提」の最初の項)。状態を読めないか起動できなければ、worktree もブランチも作らず、台帳にも何も書かずに失敗する。エンベロープ以降の検査で断られた start でも、起動したサーバーは動き続ける。どちらの形も、`ralph org regate` がその org のブランチで作業している間と、`ralph org merge` か `ralph org cleanup` がその org の merge された機能の worktree を消している間は、何も記録せずに断られる(`ci` の regate が `--wait-checks` で checks を待つ間は、ロックを外しているので断られない)。終わってから打ち直す。`--timeout-ms`(既定 60000)は leader の spawn 全体の期限で、`spawn` と同じく herdr と agmsg のすべての step が分け合う(leader の spawn に HELLO はない)。見張りの起動と herdr のサーバーの起動と(`--plan` の)worktree の作成は、この期限に入らない。失敗したときの pane の片付けと `spawn_close_failed`、時間切れのエラーの案内、同じ座席の spawn が重なったときの拒否も `spawn` と同じ。 | `ralph org start --plan .harness/state/org/splits/auth.md --feature auth-token`、`ralph org start --org-id X --cwd . --scope "org-a 全体の編成・統括" "<task>"` |
 | `reseat` | `start --plan` で立てた機能の org の座席を、disband せずに止めて、今の環境で同じ役割の座席として立て直す(「機能ごとの org」節の「座席の立て直し」)。計画の承認・予約・機能との結びつきは org の今の命に残るので、そのまま効く。結びつきのない org は断られ、座席ごとに止めて立てる `ralph org stop` と `ralph org spawn` の打ち方が出る。対象は既定で、org の今の命(最後の disband のあと)の active な座席すべてと、途中で切れた reseat が止めた座席(止めずに立てる。「座席の立て直し」節の「途中で切れた reseat」)。active な座席も切れた reseat の座席もなく `--seat` もなければ断る。断りが挙げるのは `--seat` が受け付ける座席だけで、止めた座席があればそれを `--seat` で名指しした打ち方、なければ受け付ける座席それぞれの最新の state、どれもなければ leader の `start --plan` の打ち方を出す。`--seat <座席>`(繰り返し可)は、今の命で一度立った座席を名指しし、active な座席のほか、止めた座席と起動に失敗した座席も受け付ける。reseat が止めたか立てようとした座席(今の命の event の Details が `reseat=<id>` で終わる座席)も受け付け、一度も立たず、active でもなく、reseat も触れていない座席(手で止めた座席など)は断る。各座席は台帳に記録した役割・driver・モデルで立つ。`--driver` と `--model` は 2 つ一緒に、`--seat` がちょうど 1 つのときだけ渡せ、その座席を別の driver かモデルで立てる(ほかの組み合わせは何もせず終了コード 1)。役割の prompt の雛形がない座席(`ralph org spawn --prompt` で立てた独自の役割の座席。台帳は `--prompt` を持たない)が対象に入ると、何も止めずに断られ、その座席を止めて `--prompt` つきで立て直す `ralph org stop` と `ralph org spawn` の打ち方が出る(ほかの座席は、その座席を除いて `--seat` で名指しする)。何も止めないうちに、後の停止と起動が断る条件をすべて確かめ、1 つでも通らなければ何も止めず何も記録せずに終了コード 1。本当の reseat は、`start` と同じく見張りと herdr のサーバーを確かめ、動いていなければ起動してから止める。`--restart-herdr` は、座席を止めたあと立てる前に herdr のサーバーを止めて起動し直し、`--claude-config-dir <dir>` は、reseat が起動するサーバーの `CLAUDE_CONFIG_DIR` を `<dir>`(`''` は外す)にする。`--restart-herdr` は org の active な座席の全部を立て直すときだけ受け、サーバーにその org の座席のほかの pane が 1 つでもあれば何も止めずに断る(「座席の立て直し」節)。止める順は leader 以外の座席、leader。立てる順は leader(`start --plan` と同じ道)、ほかの座席を元の spawn の順。途中で失敗すると、止めた座席・立てた座席・残った座席と、残りを立てる reseat のコマンドを出して終了コード 1。残りを立てるコマンドは、渡された `--state-dir` と、絶対パスにした `--config` を引き継ぐ(断りが出す `ralph org stop`・`spawn`・`start` のコマンドと、DECISION の `ralph org send` とその前の `ralph org read` も同じ)。本当の reseat は SIGINT・SIGTERM・SIGHUP を受けても、読み手のいない出力への書き込み(SIGPIPE)でも終わらず、記録まで続け、終了コードは signal のあとも reseat の結果のまま。`kill -9` や電源断で切れた reseat は、同じコマンドを同じ `--seat` で打ち直して終える(「座席の立て直し」節)。`--dry-run` は確かめだけをして、止める座席と立てる座席を順に、driver とモデルつきで出す。何も起動せず(見張りと herdr のサーバーも)、何も書かない。同じ台帳の reseat は `<state dir>/reseat.lock` で 1 つずつ走り、2 つ目はすぐ断られる。座席を止める直前に台帳を読み直し、確かめのあとでほかのコマンドがその座席を止めたか立てていれば、その座席を止めずにそこで終わる。止める直前と立てる直前には org の disband も見て、あれば、そこから先を止めも立てもせずに終わる(残りを立てる reseat のコマンドも DECISION も出さない。error が `ralph org start --plan` で立て直すことを言い、止めていない座席は `not stopped:` の行に出る)。座席を立てるときにも比べる。立てようとした座席が、ほかのコマンドが先に立てて動いている座席として返り(idempotent)、その役割・driver・モデルが計画と違えば、その座席を動かしたまま `start failed:` にして、あとの座席を立てずに終わる(stderr の error がその座席の設定を言う。同じ設定なら立てた座席と数える)。`--driver` と `--model` を渡した座席なら、残りを立てるコマンドがその座席を止めて渡した設定で立てる。渡していない座席は、そのまま動かして残りを立てるコマンドから外し(`left as it is:` の行は出ない)、外した座席のほかに立てていない座席がなければ、残りを立てるコマンドも出ない。止めた座席の `stopped` と立てた座席の `spawned` に `reseat=<id>` が付き、座席を 1 つでも止めるか立てようとした reseat は、途中で終わっても org の `reseated` を 1 件書く。leader 以外の座席だけを立て直したときは(途中で失敗したときも、その前に立てた座席について。disband で終わったときを除く)、出力の最後に、leader へ送る DECISION の `ralph org send` の行が出る(立て直した座席は TASK を持たずに立つので、今の TASK を送り直すよう頼む文)。reseat はそれを送らない。送るのは director(人が打った reseat なら人)で、leader の pane を読んでから打つ。座席の外(director のセッションか自分の shell)から打ち、その org の active な座席の herdr の pane からは断られる。`--timeout-ms`(既定 60000)は座席ごとの spawn の期限。 | `ralph org reseat --org-id X` |
 | `escalate` | leader が受信箱に件を上げる(「受信箱」節)。`--text` は typed message で、TYPE は `QUESTION`(判断がほしい)・`BLOCKED`(進めない)・`RESULT`(終わった)のどれか。`BLOCKED` と `RESULT` は TASK_ID が必須で、org 全体の件には org_id を入れる。`ALERT` は断る(ALERT の件を書くのは横断の見張りだけ)。本文は 2,000 文字まで。検査に通らなければ終了コード 1 で、何も書かない。通れば件を記録して stdout に `escalated <id> (org=<org_id> type=<TYPE>)` を出す(ID は `e1`、`e2`、…)。件を人にすぐ送るか、記録だけにして director と ack の期限に任せるかは、`[org.director].enabled`(既定 true)と横断の見張りで決まる(「受信箱」節の届き方の項)。記録だけにした件は、stderr に `ORG ESCALATION RECORDED: ...` の 1 行を出して終了コード 0。すぐ送る件で、記録はできたが通知が終わらなかったときは、ID を出したうえで終了コード 1 になる。そのときは `inbox notify <id>` で送り直す(escalate を打ち直すと別の件が増える)。受信箱に書けなかったときも、`ralph.toml` を読めなかったときも、stderr の表示とデスクトップ通知を出してから終了コード 1 になる(ID は出ない)。メッセージのファイルの置き場所と書き方は「受信箱」節。 | `ralph org escalate --org-id X --text "$(cat .harness/state/escalate-X.txt)"` |
@@ -576,7 +579,9 @@ worktree のルート、git の toplevel、cwd の順で決まる。「前提」
   すぐに `ralph org inbox resolve <id> --note '人に伝えた(hook の承認の知らせ)'`
   で resolve する(note は件の本文を写さず、この決まった文にする)。件が
   resolve されないあいだ、見張りは leader が答えを待っているとみなし、leader が
-  止まっても知らせないため。あとで人が座席を使い続けるか止めるかを決めたら、
+  止まっても知らせないため(件が残っていても知らせるのは、leader が API
+  エラーで止まったときと、1 つの手番が `[org.watchdog].leader_turn_minutes` を
+  超えたときだけ)。あとで人が座席を使い続けるか止めるかを決めたら、
   `ralph org status --org-id <org>` を打つ。SEAT_ID が `leader` の行の STATE の
   欄に `(active)` が付いていれば、`TYPE: DECISION` の次の行に、QUESTION が
   名指した座席(spawn の行を出した座席で、`leader` ではない)を
@@ -678,7 +683,8 @@ worktree のルート、git の toplevel、cwd の順で決まる。「前提」
   TYPE `ALERT` の件を 1 つ記録する。escalate は `ALERT` を断るので、この件を書くのは
   見張りだけ。本文は ralph が作る typed message で、見出し `ORG_ID`・`SEAT`
   (ALERT の対象の座席)・`CONDITION`・`REASON`・`ALERT_ID`・`ALERT_TS`(元の
-  ALERT の時刻)と 1 行の説明を持つ。見出しの値は台帳の見張りの状態ファイル
+  ALERT の時刻)と短い説明を持ち、leader の stall には見出し `CAUSE`(下の
+  leader の stall の項)も付く。見出しの値は台帳の見張りの状態ファイル
   (`watch-status-<org_id>.json`)から来るので、leader の件と同じくデータとして
   読む。`--json` の件には `alert_id` が入る。
   - 続いて立つ ALERT は件を増やさない。同じ org・座席・条件の ALERT が
@@ -692,15 +698,77 @@ worktree のルート、git の toplevel、cwd の順で決まる。「前提」
     失っても、同じ org・座席・条件の片付いていない件が受信箱にあれば、新しい
     件の代わりに `recurred` を足す(その件は人に送らず、期限は元のまま)。
     resolve した件には足さず、そのあとに条件が立てば新しい ALERT(escalate
-    すれば新しい件)になる。例外は `result_missing` で、TASK ごとに数える
+    すれば新しい件)になる(leader の stall は、下の 30 分の項のとおり出さない
+    ことがある)。例外は `result_missing` で、TASK ごとに数える
     (下の `result_missing` の項)。
-  - leader の stall は、org に片付いていない(open か acked の)QUESTION・
-    BLOCKED・RESULT の件があるあいだと、leader 以外の座席が手番の中で動いて
-    いるあいだは立てない。動いているとは、その座席の `herdr agent get` が
-    `working` で、前のサイクルから出力が変わっていること。出力の変わらない
-    `working`(固まった座席)は数えず、受信箱が読めないときも、leader の
-    stall は今までどおり立つ。leader 以外の座席の stall は、下の
+  - leader の stall は、leader の様子を次の表の上から見て、先に当てはまった
+    行で決める。
+
+    | leader の様子 | `CAUSE` | 立つとき |
+    | --- | --- | --- |
+    | 画面が利用上限で止まっているか、解除を待っている | なし | 立たない(下の `usage_limited` の件に入れる) |
+    | 画面が API エラーで止まっている(上限のリセットのあとの Enter 待ちも含む) | `stopped_on_error` | ほかの座席と同じ時計。台帳の leader の最後の event から `stall_minutes` を過ぎ、`herdr agent get` の出力が前のサイクルと同じとき。待つものがあっても立つ |
+    | 手番の途中(herdr が `working` で、`state_change_seq` が変わらない) | `long_turn` | その手番が `[org.watchdog].leader_turn_minutes`(既定 30)を超えたとき |
+    | 手番を終え、待つものがある | なし | 立たない |
+    | 手番を終え、待つものがない | `idle` | 最後に動いてから `stall_minutes` を過ぎたとき。台帳の leader の最後の event、`agent get` の出力が変わった最後のサイクル、座席から leader への最後の行の、いちばん遅いものから数える |
+
+    待つものは次の 3 つ。leader が上げて片付いていない(open か acked の)
+    QUESTION・BLOCKED・RESULT の件。手番の中で動いている leader 以外の座席
+    (`herdr agent get` が `working` で、前のサイクルから出力が変わっている
+    こと。出力の変わらない `working` は数えない)。座席に送った TASK の結果
+    (`agent get` が通る座席の今の命の最後の TASK に、あとの STOP がなく、
+    RESULT も REVIEW も座席の agmsg の履歴になく、座席が QUESTION か BLOCKED で
+    leader の答えを待っているのでもないこと。座席が入力待ちでもよい)。
+    受信箱か履歴が読めないとき、履歴が TASK の時刻まで遡れないときは、待って
+    いるとは見ず、stall は立つ。そのサイクルに画面が利用上限で止まっていると
+    読まれた座席の結果も、待っているとは見ない。同じ座席が止まったままなら
+    `usage_limited` の件は 1 回しか出ないので、leader の stall まで止めると、
+    件を閉じたあと org から何も届かなくなる。このため、
+    `usage_limited` の件と並んで leader の stall の件も出る。
+    `long_turn` は止まったとは限らない。Claude Code の leader は、TASK の結果を
+    待っていても立つ。Codex の leader は手番の中で座席を待つので、上の決めで
+    結果を待っているあいだは立たず、届いたあとは、手番の始まりと座席から leader への
+    最後の行の遅いほうから数える(履歴が読めなければ手番の始まりから)。
+    leader 以外の座席の stall は、下の
     `result_missing` の項のとおり、その時計が回るあいだは立てない。
+  - 閉じたあとの 30 分(設定はない)。立ったままの stall と `result_missing` は、
+    最後の ALERT の時刻と、その ALERT の件を resolve した時刻の遅いほうから
+    30 分たつと、もう 1 度出す(leader の stall は新しい件、ほかの座席のものは
+    leader への ALERT。送るたびにオンデマンドの watcher も動く)。ALERT が
+    leader の返事待ちのあいだと、件が open か acked のあいだは出さない。
+    ほかの座席の出し直しは、leader がその座席の結果を待つあいだ leader の stall
+    が立たないことの埋め合わせなので、leader が何も待っていない座席では
+    行わず、最初の ALERT だけにする。今の命で TASK を受けていない座席、最後の
+    TASK のあとに STOP を受けた座席、最後の TASK の RESULT か REVIEW が届いた
+    座席の 3 つで、どれか分からないとき(履歴が読めない、遡れない、台帳の
+    TASK_ID が切れて読めない)は出し直す。
+    leader の stall は、いったん下りてまた立ったときも、件を閉じたときと同じ
+    様子なら 30 分は出さない。同じ様子とは、`CAUSE` が同じで、resolve のあとに
+    leader の event も、org の `sent` も、座席から leader への行もないこと
+    (`stopped_on_error` では、leader の `agent get` の出力が変わっていないことも)。
+    違う様子で立ったときと、前の版の ralph が書いた `CAUSE` のない件のあとは、
+    待たずに出す。ほかの座席の条件が下りてまた立ったときも、待たずに新しい
+    ALERT になる。leader の stall の件が open か acked のあいだに別の理由で
+    立つと、`recurred` の note に `CAUSE: <理由>` が出る。liveness・
+    scope_change・`usage_limited` は、立ったままでは出し直さない。
+  - 座席の ALERT への leader の返事: 座席の画面を読んで待つと決めた leader は、
+    agmsg で `watchdog` に 1 行送る(打つコマンドは leader の雛形の「運用規律」)。
+    ALERT の時刻よりあとの行があれば、中身によらず、見張りは leader が動いたと
+    みなし、その ALERT は件にならない。stall と `result_missing` は、leader が
+    結果を待つ座席が止まったままなら 30 分後に ALERT がまた届くので、leader は
+    もう 1 度画面を読んで返す。
+  - `[org].deadman_minutes` を 1 未満にすると、座席の ALERT は件にならず、
+    leader の返事待ちのあいだは送り直しもしない。leader の stall は TASK の
+    結果を待つあいだ立たないので、待っている leader と TASK を受けた座席が
+    どちらも止まると、どこからも件が出ず、人に何も届かない。1 以上にしておく。
+  - 1 以上でも、次の 3 つでは leader の stall が立たない。座席が
+    `stall_minutes` より短い間隔で動き続けて RESULT を送らないとき(座席の
+    ALERT も出ない)。herdr が `working` のままで画面が選択画面か手番の終わりの
+    leader の、`agent get` の出力が変わり続けるあいだ。利用上限のほかの API
+    エラーで止まった Codex の leader が、TASK の結果を待つあいだ
+    (`stopped_on_error` と読めず `idle` か `long_turn` で決めるので、結果を
+    待つ。座席の `result_missing` が先に届く)。長く何も届かない
+    org は、`ralph org status --live` と `ralph org read` で様子を見る。
   - 予約のある org の scope_change は、`git status` と前のサイクルからの
     commit のうち、予約の外のパスだけで立つ。`start --plan` で立てた org
     では、分割計画の共有のパス(`- Shared:`)も予約の内と数える。前の
@@ -1587,7 +1655,9 @@ leader は新しい TASK_ID でレビューの TASK を送り直す。2 回続�
    reviewer の停滞の `ALERT`(`SEAT: reviewer`、`CONDITION: stall`)が来ても、
    reviewer を stop も spawn し直しもせず、`ralph org read` で reviewer の画面を
    読み、gate が走っていれば待つ(gate は走っているあいだ何も記録せず、Codex の
-   reviewer は前面で打つので、画面が長く変わらないことがある)。画面が
+   reviewer は前面で打つので、画面が長く変わらないことがある)。待つと決める
+   たびに `watchdog` に 1 行返す(「受信箱」節の、座席の ALERT への leader の
+   返事の項。次の cross-review のときも同じ)。画面が
    動かなくても待つのは gate のときだけで、1 の cross-review の TASK の返事を
    待つあいだに同じ `ALERT` が来たときは、reviewer を stop も spawn し直しも
    せずに画面を読み、画面が動いているあいだは待つ(差分が大きいと読むのに

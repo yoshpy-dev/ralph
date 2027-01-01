@@ -35,15 +35,18 @@ type resultMissingRead struct {
 // "No message history." for none, and the output trimmed as the driver trims
 // it. A read with no agent (the deadman's) is fakeWatchAgmsg's. err, when
 // set, fails every read with an agent; raw, when set, is the output of every
-// such read.
+// such read. The reads of the watchdog's history, which the deadman makes in
+// each cycle with a pending ALERT, are in watchdogReads (their limits), not in
+// reads.
 type resultMissingAgmsg struct {
 	*fakeWatchAgmsg
 
-	histMu  sync.Mutex
-	records []agmsgHistoryRecord
-	raw     *string
-	err     error
-	reads   []resultMissingRead
+	histMu        sync.Mutex
+	records       []agmsgHistoryRecord
+	raw           *string
+	err           error
+	reads         []resultMissingRead
+	watchdogReads []int
 }
 
 func (f *resultMissingAgmsg) History(ctx context.Context, team, agentID string, limit int) (string, error) {
@@ -52,7 +55,11 @@ func (f *resultMissingAgmsg) History(ctx context.Context, team, agentID string, 
 	}
 	f.histMu.Lock()
 	defer f.histMu.Unlock()
-	f.reads = append(f.reads, resultMissingRead{agent: agentID, limit: limit})
+	if agentID == watchdogIdentity {
+		f.watchdogReads = append(f.watchdogReads, limit)
+	} else {
+		f.reads = append(f.reads, resultMissingRead{agent: agentID, limit: limit})
+	}
 	if f.err != nil {
 		return "", f.err
 	}
@@ -1059,14 +1066,16 @@ func TestWatch_ResultMissing_DoesNotHoldTheStallWhenItsClockDoesNotRun(t *testin
 
 // AC4: the leader's stall is not held: with a TASK to it at t0, working for
 // ten minutes and then waiting for input with the same reply, the leader
-// gets its stall at t0+11m by the stall's own rule, as before, and no
-// result_missing.
+// gets its stall at t0+16m, stall_minutes after its reply last changed, by
+// its own rule (watch_leader_stall.go), and no result_missing. Before plan
+// 2027-01-01-watch-stall (D2) it got the stall at t0+11m, since the clock
+// counted from the TASK alone.
 func TestWatch_ResultMissing_DoesNotHoldTheLeadersStall(t *testing.T) {
 	f := newResultMissingFixture(t)
 	t0 := f.clk.Now()
 	f.sent(t, LeaderIdentity, "TYPE: TASK\nTASK_ID: t1\n\nlead the org")
 	var stallAt []int
-	for m := 0; m <= 14; m++ {
+	for m := 0; m <= 19; m++ {
 		f.advanceTo(t0.Add(time.Duration(m) * time.Minute))
 		f.leaderReply = watchAgentReply("working", m)
 		if m >= 10 {
@@ -1078,8 +1087,8 @@ func TestWatch_ResultMissing_DoesNotHoldTheLeadersStall(t *testing.T) {
 			stallAt = append(stallAt, m)
 		}
 	}
-	if !reflect.DeepEqual(stallAt, []int{11}) {
-		t.Errorf("the leader's stall ALERTs at minutes %v; want [11]", stallAt)
+	if !reflect.DeepEqual(stallAt, []int{16}) {
+		t.Errorf("the leader's stall ALERTs at minutes %v; want [16]", stallAt)
 	}
 	if got := f.alerts(LeaderIdentity, condResultMissing); len(got) != 0 {
 		t.Errorf("result_missing ALERTs about the leader %q; want none", got)

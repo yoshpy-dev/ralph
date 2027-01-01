@@ -95,11 +95,12 @@ type orgTemplateProbe struct {
 			CodexNetworkAccess *bool   `toml:"codex_network_access"`
 		} `toml:"permissions"`
 		Watchdog struct {
-			IntervalSeconds *int    `toml:"interval_seconds"`
-			StallMinutes    *int    `toml:"stall_minutes"`
-			WatcherEnabled  *bool   `toml:"watcher_enabled"`
-			WatcherModel    *string `toml:"watcher_model"`
-			AlertNotify     *string `toml:"alert_notify"`
+			IntervalSeconds   *int    `toml:"interval_seconds"`
+			StallMinutes      *int    `toml:"stall_minutes"`
+			LeaderTurnMinutes *int    `toml:"leader_turn_minutes"`
+			WatcherEnabled    *bool   `toml:"watcher_enabled"`
+			WatcherModel      *string `toml:"watcher_model"`
+			AlertNotify       *string `toml:"alert_notify"`
 		} `toml:"watchdog"`
 		Director struct {
 			Enabled        *bool     `toml:"enabled"`
@@ -146,6 +147,7 @@ func orgTemplateDrift(templateData []byte, def Config) ([]string, error) {
 		valueDrift("org.permissions.codex_network_access", p.Permissions.CodexNetworkAccess, d.Permissions.CodexNetworkAccess),
 		valueDrift("org.watchdog.interval_seconds", p.Watchdog.IntervalSeconds, d.Watchdog.IntervalSeconds),
 		valueDrift("org.watchdog.stall_minutes", p.Watchdog.StallMinutes, d.Watchdog.StallMinutes),
+		valueDrift("org.watchdog.leader_turn_minutes", p.Watchdog.LeaderTurnMinutes, d.Watchdog.LeaderTurnMinutes),
 		valueDrift("org.watchdog.watcher_enabled", p.Watchdog.WatcherEnabled, d.Watchdog.WatcherEnabled),
 		valueDrift("org.watchdog.watcher_model", p.Watchdog.WatcherModel, d.Watchdog.WatcherModel),
 		valueDrift("org.watchdog.alert_notify", p.Watchdog.AlertNotify, d.Watchdog.AlertNotify),
@@ -506,6 +508,7 @@ func TestOrgTemplateDrift_EachKeyIsComparedOnBothSides(t *testing.T) {
 		}},
 		{"org.watchdog.interval_seconds", "987", func(c *Config) { c.Org.Watchdog.IntervalSeconds++ }},
 		{"org.watchdog.stall_minutes", "987", func(c *Config) { c.Org.Watchdog.StallMinutes++ }},
+		{"org.watchdog.leader_turn_minutes", "987", func(c *Config) { c.Org.Watchdog.LeaderTurnMinutes++ }},
 		{"org.watchdog.watcher_enabled", strconv.FormatBool(!defaults.Org.Watchdog.WatcherEnabled), func(c *Config) {
 			c.Org.Watchdog.WatcherEnabled = !c.Org.Watchdog.WatcherEnabled
 		}},
