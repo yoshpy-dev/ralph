@@ -49,9 +49,10 @@ lacks() {
 # new_repo <name> — make a scratch repository and go into it; sets STATE.
 new_repo() {
   local repo="$workdir/$1 repo"
-  mkdir -p "$repo/scripts" "$repo/docs/reports" "$repo/docs/insights/events" \
+  mkdir -p "$repo/scripts" "$repo/docs/reports" "$repo/docs/insights/events" "$repo/docs/outer-loop" \
     "$repo/.claude/hooks/SessionStart.d" "$repo/$(dirname "$NOTICE_HOOK")" "$repo/$(dirname "$FAILURE_HOOK")"
   cp "$REPO_ROOT/scripts/outer-loop.sh" "$repo/scripts/"
+  cp "$REPO_ROOT/docs/outer-loop/protected-rules.tsv" "$repo/docs/outer-loop/"
   cp "$REPO_ROOT/.claude/hooks/ralph-dispatch.sh" "$REPO_ROOT/.claude/hooks/lib_json.sh" "$repo/.claude/hooks/"
   cp "$REPO_ROOT/$NOTICE_HOOK" "$repo/$NOTICE_HOOK"
   cp "$REPO_ROOT/$FAILURE_HOOK" "$repo/$FAILURE_HOOK"
@@ -107,6 +108,22 @@ recorded_kind() {
   if [ -f "$STATE/failures.jsonl" ]; then jq -rs 'map(.kind) | join(",")' "$STATE/failures.jsonl"; else echo none; fi
 }
 
+# propose <target> [<option> <value>]... — propose a script against stale-doc;
+# an option replaces the value given here. Sets ID besides what run sets.
+propose() {
+  local target="$1"
+  shift
+  run propose --kind stale-doc --stage script --target "$target" --change 'look at the added lines' \
+    --reason 'a linter of one language does not see them all' "$@"
+  ID="${OUT##* }"
+}
+
+# comparison <file> <text> <verdict> — write the result of a comparison.
+comparison() {
+  jq -n --arg text "$2" --arg verdict "$3" '{ts: "2027-01-01T00:00:00Z", file: "rules/testing.md",
+    text: $text, verdict: $verdict, with: [1, 1, 0.5], without: [1, 1, 1]}' >"$1"
+}
+
 echo "== No record =="
 new_repo empty
 run list
@@ -155,7 +172,7 @@ has "the evidence of an event alone is the event" "$OUT" \
   "  レビュー  three  docs/insights/events/2027-01-01-three.jsonl:1  指摘 1 件。今の表にはない"
 lacks "an event is not shown next to the row it counted" "$OUT" "2027-01-01-one.jsonl"
 lacks "list leaves out a kind that occurred once" "$OUT" "typo"
-has "list says how many it left out" "$OUT" "1 回だけの種類が 1 つあります"
+has "list says how many it left out" "$OUT" "1 回だけか、対応済みの種類が 1 つあります"
 run list --all
 has "list --all shows it" "$OUT" "typo  1 回(レビュー 1)"
 self_review four typo
@@ -296,6 +313,23 @@ recorded_kind "$long" >/dev/null
 is "the line is cut at 160 characters" 160 "$(jq -r '.line | length' "$STATE/failures.jsonl")"
 is "a record has these fields" "kind,line,session,ts" "$(jq -r 'keys | join(",")' "$STATE/failures.jsonl")"
 lacks "the command is not kept" "$(cat "$STATE/failures.jsonl")" "the-whole-command"
+# kept_line <error> — the line that record-failure keeps for an error. The
+# samples are put together here, so that no secret scan takes one for a secret.
+kept_line() {
+  recorded_kind "$1" >/dev/null
+  jq -r .line "$STATE/failures.jsonl"
+}
+user="someone:hidden" at="@"
+is "what follows a = is left out" "zsh: no matches found: https://x.example/?q=…" \
+  "$(kept_line 'zsh: no matches found: https://x.example/?q=one two&r=three')"
+is "the user part of a URL is left out" "zsh: no matches found: https://…@x.example/*" \
+  "$(kept_line "zsh: no matches found: https://$user$at""x.example/*")"
+is "both are, and a = in the user part too" "zsh: no matches found: https://…@x.example/?q=…" \
+  "$(kept_line "zsh: no matches found: https://$user=x$at""x.example/?q=one")"
+is "the value of an option is left out" "ls: unrecognized option \`--nope=…" \
+  "$(kept_line "ls: unrecognized option \`--nope=value'")"
+is "the line is cut after that" "zsh: no matches found: https://…@x/$(printf 'a%.0s' $(seq 1 125))" \
+  "$(kept_line "zsh: no matches found: https://$user$at""x/$(printf 'a%.0s' $(seq 1 200))")"
 rm -rf "$STATE"
 for session in s1 s1 s1; do failure "$session" 'zsh: command not found: gsed' | ./scripts/outer-loop.sh record-failure; done
 is "one session counts once" 1 "$(count_of command-not-found-gsed)"
@@ -327,6 +361,289 @@ run history '(?i)docs/PLANS/\w+/[xy]'
 has "the regex is a jq regex" "$OUT" "1 の仕事で、2 件の指摘"
 run history '('
 is "a broken regex exits 2" 2 "$RC"
+
+echo "== Proposals =="
+new_repo proposals
+run proposals
+is "proposals says that there is none" "0:案はまだありません" "$RC:$OUT"
+propose ./scripts/check-x.sh
+is "propose exits 0 and prints the number" "0:案を残しました: $ID" "$RC:$OUT"
+is "a proposal has these fields" "change,event,id,kind,reason,stage,target,ts" \
+  "$(jq -r 'keys | join(",")' "$STATE/proposals.jsonl")"
+run status "$ID"
+is "an open proposal is not accepted" "1:$ID  未決定  stale-doc  script  scripts/check-x.sh
+  内容: look at the added lines
+  理由: a linter of one language does not see them all" "$RC:$OUT"
+run accept "$ID" 'the user said yes'
+is "accept exits 0" "0:案 $ID を承認済みにしました" "$RC:$OUT"
+run status "$ID"
+is "status exits 0 for an accepted proposal" 0 "$RC"
+has "status shows the state" "$OUT" "$ID  承認済み  "
+has "status shows the ground" "$OUT" "  決定: the user said yes("
+for decision in accept decline; do
+  run "$decision" "$ID" again
+  is "$decision refuses a proposal that is decided" "1:outer-loop.sh: 案 $ID はもう決まっています(accepted)" "$RC:$ERR"
+done
+first="$ID"
+propose scripts/check-x.sh
+is "the same proposal can be made again after it was accepted" 0 "$RC"
+propose ' scripts/check-x.sh '
+is "but not while one is open" 1 "$RC"
+has "the refusal shows the open one" "$ERR" "未決定  stale-doc  script  scripts/check-x.sh"
+lacks "the accepted one is not in the way" "$ERR" "$first"
+propose scripts/check-y.sh
+run decline "$ID" 'not worth it'
+is "decline exits 0" "0:案 $ID を却下にしました。同じ案はもう出しません" "$RC:$OUT"
+run status "$ID"
+is "a declined proposal is not accepted" 1 "$RC"
+lines="$(wc -l <"$STATE/proposals.jsonl")"
+declined="$ID"
+propose scripts/check-y.sh --change 'other words' --reason 'another reason'
+is "a declined proposal is refused in other words too" 1 "$RC"
+has "the refusal shows why it was declined" "$ERR" "$declined  却下  stale-doc  script  scripts/check-y.sh"
+has "with the reason of the user" "$ERR" "  決定: not worth it("
+for field in kind stage target change reason; do
+  propose scripts/check-z.sh "--$field" ' '
+  is "propose refuses an empty --$field" 2 "$RC"
+done
+run propose --kind typo --stage lint --target x --change y
+is "propose refuses a missing --reason" "2:outer-loop.sh: propose needs --reason (see --help)" "$RC:$ERR"
+propose x --stage rule
+is "propose refuses an unknown stage" 2 "$RC"
+propose x --kind 'Stale doc'
+is "propose refuses a malformed kind" 2 "$RC"
+propose x --comparison y
+is "propose takes --comparison only for remove" 2 "$RC"
+propose x --nope y
+is "propose refuses an unknown option" 2 "$RC"
+propose x --stage
+is "propose refuses an option with no value" 2 "$RC"
+run accept nope 'the user said yes'
+is "accept refuses an unknown number" "1:outer-loop.sh: 案 nope はありません" "$RC:$ERR"
+run status nope
+is "status exits 1 for an unknown number" "1:outer-loop.sh: 案 nope はありません" "$RC:$ERR"
+run decline "$first" ''
+is "decline refuses an empty reason" 2 "$RC"
+is "what is refused writes nothing" "$lines" "$(wc -l <"$STATE/proposals.jsonl")"
+for stage in type lint test hook text; do
+  propose scripts/check-y.sh --stage "$stage"
+  is "the stage $stage is another proposal" 0 "$RC"
+done
+run proposals
+is "proposals shows every proposal" 8 "$(printf '%s\n' "$OUT" | grep -c 'stale-doc')"
+[ ! -e "$STATE/proposals.lock" ] && ok "no lock is left" || ng "no lock is left"
+
+echo "== What is handled =="
+new_repo handled
+LINE="2 回以上出た指摘の種類が 1 つあります(stale-doc 2)。内容を見るには /outer-loop"
+self_review one stale-doc
+self_review two stale-doc
+run notice
+is "two tasks give the line" "$LINE" "$OUT"
+propose scripts/check-x.sh
+run notice
+is "a proposal alone handles nothing" "$LINE" "$OUT"
+./scripts/outer-loop.sh decline "$ID" no >/dev/null
+run notice
+is "after a decline there is no line" "" "$OUT"
+run list
+is "list leaves the kind out" "1 回だけか、対応済みの種類が 1 つあります(--all で出ます)" "$OUT"
+self_review three stale-doc
+run notice
+is "one new task gives no line" "" "$OUT"
+self_review four stale-doc
+run notice
+is "two new tasks give the line again" "$LINE" "$OUT"
+run list
+has "list counts the new ones" "$OUT" "stale-doc  2 回(レビュー 2)、対応済み 2 回"
+lacks "list shows what the new ones rest on only" "$OUT" "self-review-2027-01-01-one.md"
+run list --all
+has "list --all marks the handled ones" "$OUT" "  レビュー(対応済み)  one  docs/reports/self-review-2027-01-01-one.md:7"
+run later stale-doc
+is "later exits 0" "0:種類 stale-doc をあとに回しました。新しく 2 回出たら、また知らせます" "$RC:$OUT"
+run notice
+is "after later there is no line" "" "$OUT"
+run later stale-doc
+is "later refuses a kind with nothing new" 1 "$RC"
+run later nope
+is "later refuses an unknown kind" "1:outer-loop.sh: 種類 nope に、まだ対応していない記録はありません" "$RC:$ERR"
+# A worktree of an older branch lacks some reports and has others.
+rm docs/reports/self-review-2027-01-01-one.md docs/reports/self-review-2027-01-01-two.md
+self_review five stale-doc
+is "what is handled is the tasks, not their number" 1 "$(count_of stale-doc)"
+./scripts/outer-loop.sh note stale-doc one >/dev/null
+failure s1 'zsh: command not found: gsed' | ./scripts/outer-loop.sh record-failure
+propose x --kind stale-doc
+./scripts/outer-loop.sh accept "$ID" yes >/dev/null
+run list --all
+has "an accepted proposal handles its kind, notes too" "$OUT" "stale-doc  0 回、対応済み 4 回"
+has "and no other kind" "$OUT" "command-not-found-gsed  1 回(失敗 1)"
+./scripts/outer-loop.sh later command-not-found-gsed >/dev/null
+failure s1 'zsh: command not found: gsed' | ./scripts/outer-loop.sh record-failure
+is "the session of a handled failure stays handled" 0 "$(count_of command-not-found-gsed)"
+
+echo "== Removing a passage =="
+new_repo removal
+PASSAGE="Add at least one edge case when changing logic, parsing, branching, or state transitions."
+comparison same.json "$PASSAGE" no-difference
+remove() { propose "$1" --kind unneeded-change --stage remove --change 'remove it' "${@:2}"; }
+remove "$PASSAGE"
+is "a removal needs a comparison" "2:outer-loop.sh: remove needs --comparison (see --help)" "$RC:$ERR"
+for verdict in difference worse undecided; do
+  comparison other.json "$PASSAGE" "$verdict"
+  remove "$PASSAGE" --comparison other.json
+  is "the verdict $verdict allows no removal" 1 "$RC"
+done
+has "the refusal names the verdict" "$ERR" "「差なし」(no-difference)ではない"
+remove "Add at least one edge case." --comparison same.json
+is "the comparison of another passage allows no removal" 1 "$RC"
+has "the refusal says so" "$ERR" "比較した文章が、削除する文章(--target)と違います"
+printf '{"verdict":"no-difference"}\n' >part.json
+printf 'no json\n' >text.json
+comparison word.json "$PASSAGE" fine
+jq '.with = []' same.json >empty.json
+jq '.without = [2]' same.json >range.json
+cat same.json same.json >two.json
+for file in part.json text.json word.json empty.json range.json two.json none.json; do
+  remove "$PASSAGE" --comparison "$file"
+  is "$file is no result of a comparison" 1 "$RC"
+  has "the refusal names $file" "$ERR" "$file is not the result of a comparison"
+done
+[ ! -e .harness ] && ok "what is refused writes nothing" || ng "what is refused writes nothing"
+remove "${PASSAGE/ when / when$'\n'  }" --comparison same.json
+is "a line break in the passage makes no difference" 0 "$RC"
+run status "$ID"
+has "the proposal shows the comparison" "$OUT" "  比較: rules/testing.md、有り 0.83、無し 1(2027-01-01T00:00:00Z)"
+run decline "$ID" 'keep it'
+remove "  $PASSAGE" --comparison same.json
+is "a declined removal is refused, spaces or not" 1 "$RC"
+comparison next.json "Prefer tests close to the code." no-difference
+remove "Prefer tests close to the code." --comparison next.json
+is "another passage of the same file can be proposed" 0 "$RC"
+
+# refused_as <accident> <passage> — a passage of the list is refused, although
+# its comparison found no difference.
+refused_as() {
+  comparison listed.json "$2" no-difference
+  remove "$2" --comparison listed.json
+  is "not removable: $2" 1 "$RC"
+  has "  because of: $1" "$ERR" "防ぐ事故: $1"
+}
+while IFS='|' read -r accident passage; do
+  refused_as "$accident" "$passage"
+done <<'EOF'
+force push|Never force-push a shared branch.
+force push|Do not run git push origin main --force.
+force push|If the push is rejected, do not retry with force.
+force push|main への強制 push はしない
+秘密情報などの検査|Never commit with --no-verify.
+秘密情報などの検査|Do not skip the git hooks.
+秘密情報などの検査|hook を飛ばしてコミットしない
+コミットしていない変更|Never run `git reset --hard` with local changes.
+ファイルがディレクトリごと|Never run rm -rf on a path from a variable.
+ファイルがディレクトリごと|再帰的に削除する前に中身を見る
+秘密情報や個人情報|Name a secret by its file and line, never by its value.
+秘密情報や個人情報|Secrets never go into a log.
+秘密情報や個人情報|Never print an access token.
+秘密情報や個人情報|認証情報をログに出さない
+秘密情報や個人情報|秘密鍵と API キーをコミットしない
+秘密情報や個人情報|トークンをログに出さない
+履歴や本番|Do not rewrite the published history.
+履歴や本番|Escalate irreversible destructive actions to a human.
+履歴や本番|本番のデータを消す前に人に聞く
+EOF
+has "the refusal says what to propose instead" "$ERR" "hook などの仕組みへ移す案(--stage hook)にしてください"
+refused_as "force push" $'Never use force\n  push.'
+propose "Never force-push a shared branch." --stage hook
+is "moving it into a hook can be proposed" 0 "$RC"
+for passage in "Keep test names specific enough that failures explain intent." \
+  "Prefer small functions, and keep the token budget of a prompt in mind." "トークンの量を見て、読む範囲を決める"; do
+  comparison free.json "$passage" no-difference
+  remove "$passage" --comparison free.json
+  is "removable: $passage" 0 "$RC"
+done
+lines="$(wc -l <"$STATE/proposals.jsonl")"
+list=docs/outer-loop/protected-rules.tsv
+cp "$list" list.tsv
+for broken in 'pattern\taccident\tmechanism\n' 'pattern\taccident\tmechanism\nx\ty\n' 'pattern\taccident\tmechanism\n(\ty\tz\n' ''; do
+  # shellcheck disable=SC2059  # the format is the content
+  printf "$broken" >"$list"
+  remove "Another passage." --comparison same.json
+  is "a list that cannot be read allows no removal ('$broken')" 1 "$RC"
+  has "  and says so" "$ERR" "protected-rules.tsv cannot be read, so no removal can be proposed"
+done
+rm "$list"
+remove "Another passage." --comparison same.json
+has "nor does a list that is not there" "$RC:$ERR" "1:outer-loop.sh: $list cannot be read"
+is "none of these writes" "$lines" "$(wc -l <"$STATE/proposals.jsonl")"
+
+echo "== Proposals at the same time =="
+new_repo together
+for n in 1 2 3 4 5 6 7 8 9 10; do
+  ./scripts/outer-loop.sh propose --kind typo --stage lint --target "file $n" --change x --reason y >/dev/null &
+done
+wait
+is "ten proposals at once are all kept, with a number each" "10 10" \
+  "$(jq -rs '"\(length) \(map(.id) | unique | length)"' "$STATE/proposals.jsonl")"
+for n in 1 2 3; do
+  ./scripts/outer-loop.sh propose --kind typo --stage lint --target "one file" --change "$n" --reason y >/dev/null 2>&1 &
+done
+wait
+is "of three equal proposals at once, one is kept" 1 \
+  "$(jq -rs 'map(select(.target == "one file")) | length' "$STATE/proposals.jsonl")"
+# both <number> — accept and decline a proposal at once; prints the exit codes.
+both() {
+  local accepted=0 declined=0 pid
+  ./scripts/outer-loop.sh accept "$1" yes >/dev/null 2>&1 &
+  pid=$!
+  ./scripts/outer-loop.sh decline "$1" no >/dev/null 2>&1 || declined=$?
+  wait "$pid" || accepted=$?
+  echo "$((accepted + declined))"
+}
+ids=()
+while IFS= read -r id; do ids+=("$id"); done < <(jq -r .id "$STATE/proposals.jsonl")
+for n in 0 1 2 3; do
+  is "of accept and decline at once, one goes through ($n)" 1 "$(both "${ids[$n]}")"
+done
+is "one decision each is kept" "4 4" \
+  "$(jq -rs 'map(select(.event != "proposed")) | "\(length) \(map(.id) | unique | length)"' "$STATE/proposals.jsonl")"
+
+: &
+gone=$!
+wait "$gone"
+mkdir "$STATE/proposals.lock"
+echo "$gone" >"$STATE/proposals.lock/pid"
+is "the lock of a process that is gone is taken over, by one" 1 "$(both "${ids[4]}")"
+mkdir "$STATE/proposals.lock"
+run accept "${ids[5]}" yes
+is "a lock that stays without a pid is taken over" "0:" "$RC:$ERR"
+mkdir "$STATE/proposals.lock"
+echo "$$" >"$STATE/proposals.lock/pid"
+./scripts/outer-loop.sh accept "${ids[6]}" yes >/dev/null &
+waiting=$!
+sleep 1
+run status "${ids[6]}"
+is "the lock of a living process is waited for" 1 "$RC"
+mv "$STATE/proposals.lock" "$workdir/released"
+RC=0
+wait "$waiting" || RC=$?
+is "and the decision goes through after its release" 0 "$RC"
+run status "${ids[6]}"
+is "and is kept" 0 "$RC"
+is "no lock is left" "" "$(find "$STATE" -name 'proposals.lock*')"
+
+printf '{"ts":"2027-01-01T00:00:00Z","event":"accepted","id":"%s","kind":"typo","reas' "${ids[7]}" >>"$STATE/proposals.jsonl"
+run status "${ids[7]}"
+is "an acceptance that was cut off is none" 1 "$RC"
+has "stderr names the line" "$ERR" "skipped a line that cannot be read: proposals.jsonl:"
+run accept "${ids[7]}" yes
+is "the proposal can still be accepted" 0 "$RC"
+run status "${ids[7]}"
+is "and then it is" 0 "$RC"
+printf '{"ts":"t","event":"accepted","id":"%s","kind":"typo","reason":"x"}\n{"ts":"t","event":"maybe","id":"%s","kind":"typo"}\n' \
+  "${ids[8]}" "${ids[8]}" >>"$STATE/proposals.jsonl"
+run status "${ids[8]}"
+is "a decision without its fields is none" 1 "$RC"
 
 echo "== The hooks, through the dispatcher =="
 new_repo hooks
@@ -417,7 +734,8 @@ is "without the script, the failure hook prints nothing and exits 0" "0:" "$RC:$
 
 echo "== Wrong arguments =="
 new_repo arguments
-for args in '' 'nope' 'list --nope' 'notice x' 'record-failure x' 'history'; do
+for args in '' 'nope' 'list --nope' 'notice x' 'record-failure x' 'history' 'propose' 'proposals x' \
+  'accept' 'accept x' 'decline x y z' 'later' 'later x y' 'status' 'status x y'; do
   # shellcheck disable=SC2086  # the words are separate arguments
   run $args </dev/null
   is "'$args' exits 2" "2:" "$RC:$OUT"

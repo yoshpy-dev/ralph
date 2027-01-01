@@ -1,0 +1,7 @@
+pattern	accident	mechanism
+force[- ]?push|--force-with-lease|push\b[^.。]* (--force|-f|force)\b|\bwith force\b|強制[^.。]*(push|プッシュ)|(push|プッシュ)[^.。]*強制	force push でほかの人のコミットが消える	.claude/hooks/pre_bash_guard.sh が git push の --force、--force-with-lease、+<refspec> を断る
+--no-verify|core\.hooksPath|(skip|bypass|disable)[a-z]*\b[^.。]*\bhooks?\b|(hook|フック)[^.。]*(飛ば|迂回|無効)	秘密情報などの検査を通らずにコミットや push が進む	.claude/hooks/pre_bash_guard.sh が --no-verify と core.hooksPath の指定を断る
+reset\b[^.。]* --hard|hard[- ]reset	コミットしていない変更が消える	.claude/hooks/pre_bash_guard.sh が git reset --hard を断る
+\brm +-|recursive(ly)? +(delet|remov)|(delet|remov)[a-z]* [^.。]*recursive|再帰的[^.。]*(消|削除)	ファイルがディレクトリごと消える	この repo にはない
+secret|credential|password|personal data|(api|private)[-_ ]?keys?\b|(access|auth|bearer|api)[-_ ]?tokens?\b|leak[a-z]* [^.。]*tokens?\b|tfstate|秘密情報|機密|認証情報|資格情報|個人情報|パスワード|秘密鍵|シークレット|API ?キー|(アクセス|認証) ?トークン|トークン[^.。]*(ログ|コミット|漏|出さ|書か|残さ)	秘密情報や個人情報が公開のリポジトリに残る	scripts/secret-scan-branch.sh(静的検査と push の前)、commit-msg の hook、CI の Secret scan
+(delet|drop|destroy|eras|purg|wip|truncat|rewrit|overwrit)[a-z]*\b[^.。]*\b(history|data|databases?|tables?|production|prod|backups?)\b|\b(history|databases?|production)\b[^.。]*\b(delet|drop|destroy|eras|purg|wip|truncat|rewrit|overwrit)|destructive|irreversibl|filter-(branch|repo)|履歴[^.。]*(消|削除|書き換え)|本番の? ?(データ|環境|DB)|(データ|DB)[^.。]*(消|削除|上書き)|取り消せない|不可逆	履歴や本番のデータが消えて戻せない	履歴は .claude/hooks/pre_bash_guard.sh(force push)。本番のデータを守る仕組みは、この repo にはない
