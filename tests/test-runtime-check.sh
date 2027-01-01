@@ -76,7 +76,7 @@ CHECK_DIR=.ralph/local/runtime-check
 ANSWERS="$CHECK_DIR/answers"
 CHECK=.ralph/local/test.d/runtime-check-web.sh
 TAB="$(printf '\t')"
-today="$(date -u '+%Y-%m-%d')"
+first_day="$(date -u '+%Y-%m-%d')"
 
 # --- fixtures ----------------------------------------------------------------
 
@@ -108,6 +108,13 @@ new_web_repo() {
 put() {
   mkdir -p "$repo/$(dirname "$1")"
   printf '%s\n' "$2" > "$repo/$1"
+}
+
+# with_day <file> -- the file with <day> for the date that the script has just
+# written. That is the day on which this test began, or the next one, when it runs
+# past midnight UTC. Any other date stays as it is.
+with_day() {
+  sed -e "s/$first_day/<day>/" -e "s/$(date -u '+%Y-%m-%d')/<day>/" "$1"
 }
 
 # rc_run <args>... -- runs the script at the root of the current repository.
@@ -590,9 +597,9 @@ rc_run answer api:express cli:cobra none
 status_is "C. an answer after a line without a line end" unsaved "api:express cli:cobra web:next"
 rc_run answer cli:cobra chosen
 assert_eq "C. an answer adds its line and changes no other" "web:next${TAB}none${TAB}2026-01-02
-api:express${TAB}none${TAB}${today}
-cli:cobra${TAB}none${TAB}${today}
-cli:cobra${TAB}chosen${TAB}${today}" "$(cat "$clone_answers")"
+api:express${TAB}none${TAB}<day>
+cli:cobra${TAB}none${TAB}<day>
+cli:cobra${TAB}chosen${TAB}<day>" "$(with_day "$clone_answers")"
 
 # Sessions that answer at the same time.
 new_web_repo
@@ -676,20 +683,20 @@ rc_run answer api:express chosen
 rc_run save
 assert_eq "D. save exits 0" 0 "$rc"
 assert_eq "D. save writes none with empty script and feature fields, and no chosen" \
-  "web:next${TAB}none${TAB}${today}${TAB}${TAB}" "$(cat "$repo/$ANSWERS")"
+  "web:next${TAB}none${TAB}<day>${TAB}${TAB}" "$(with_day "$repo/$ANSWERS")"
 status_is "D. nothing is unsaved afterwards" unsaved ""
 rc_run save
 assert_eq "D. save again changes nothing" \
-  "0|web:next${TAB}none${TAB}${today}${TAB}${TAB}" "$rc|$(cat "$repo/$ANSWERS")"
+  "0|web:next${TAB}none${TAB}<day>${TAB}${TAB}" "$rc|$(with_day "$repo/$ANSWERS")"
 
 new_web_repo
 put "$ANSWERS" "web:next${TAB}none${TAB}2026-01-02${TAB}${TAB}"
 rc_run answer web:next api:express cli:cobra none
 rc_run save
 assert_eq "D. save keeps a recorded line and sorts by name" \
-  "api:express${TAB}none${TAB}${today}${TAB}${TAB}
-cli:cobra${TAB}none${TAB}${today}${TAB}${TAB}
-web:next${TAB}none${TAB}2026-01-02${TAB}${TAB}" "$(cat "$repo/$ANSWERS")"
+  "api:express${TAB}none${TAB}<day>${TAB}${TAB}
+cli:cobra${TAB}none${TAB}<day>${TAB}${TAB}
+web:next${TAB}none${TAB}2026-01-02${TAB}${TAB}" "$(with_day "$repo/$ANSWERS")"
 
 # Two lines with one name, as a merge by hand can leave them. The last one
 # counts, and it stays the last one when another name is written.
@@ -904,7 +911,7 @@ assert_has "F. it names the one" "login" "$err"
 rc_run built web:next "$CHECK" search
 assert_eq "F. built with a proof: recorded" 0 "$rc"
 assert_eq "F. the line: name, built, date, script, features" \
-  "web:next${TAB}built${TAB}${today}${TAB}${CHECK}${TAB}search" "$(cat "$repo/$ANSWERS")"
+  "web:next${TAB}built${TAB}<day>${TAB}${CHECK}${TAB}search" "$(with_day "$repo/$ANSWERS")"
 rc_run status
 assert_eq "F. after built: answered, and no longer pending" "answered||$CHECK" \
   "$(value state)|$(value pending)|$(value checks)"
@@ -913,7 +920,7 @@ assert_eq "F. after built: answered, and no longer pending" "answered||$CHECK" \
 prove_features login
 rc_run built web:next "$CHECK" login
 assert_eq "F. a feature is added to the recorded ones" \
-  "0|web:next${TAB}built${TAB}${today}${TAB}${CHECK}${TAB}search login" "$rc|$(cat "$repo/$ANSWERS")"
+  "0|web:next${TAB}built${TAB}<day>${TAB}${CHECK}${TAB}search login" "$rc|$(with_day "$repo/$ANSWERS")"
 
 commit_all
 git -C "$repo" worktree add -q "$area/without" main
@@ -947,7 +954,7 @@ put app broken-login
 rc_run prove "$other_check" login
 rc_run built web:next "$other_check" login
 assert_eq "F. another script with a proof replaces the line" \
-  "web:next${TAB}built${TAB}${today}${TAB}${other_check}${TAB}login" "$(cat "$repo/$ANSWERS")"
+  "web:next${TAB}built${TAB}<day>${TAB}${other_check}${TAB}login" "$(with_day "$repo/$ANSWERS")"
 
 new_checked_repo
 prove_features search
@@ -966,14 +973,14 @@ rc_run built web:next "$CHECK" search
 assert_eq "F. the check lost its line after the proof: refused" 1 "$rc"
 
 new_checked_repo
-put .ralph/local/runtime-check/feature.spec.mjs 'one'
+put .ralph/local/runtime-check/search.check.mjs 'one'
 prove_features search
 put .ralph/local/runtime-check/README.md 'how to run it'
 put "$ANSWERS" "cli:cobra${TAB}none${TAB}2026-01-02${TAB}${TAB}"
-put .ralph/local/runtime-check/feature.spec.mjs 'two'
+put .ralph/local/runtime-check/search.check.mjs 'two'
 rc_run built web:next "$CHECK" search
 assert_eq "F. a helper file changed after the proof: refused" 1 "$rc"
-put .ralph/local/runtime-check/feature.spec.mjs 'one'
+put .ralph/local/runtime-check/search.check.mjs 'one'
 put "$CHECK_DIR/a\"b.mjs" 'git writes the name of this file in quotes'
 rc_run built web:next "$CHECK" search
 assert_eq "F. a helper file whose name git quotes came after the proof: refused" 1 "$rc"
@@ -988,7 +995,7 @@ prove_features search
 put "$ANSWERS" "web:next${TAB}none${TAB}2026-01-02${TAB}${TAB}"
 rc_run built web:next "$CHECK" search
 assert_eq "F. built replaces a recorded none" \
-  "web:next${TAB}built${TAB}${today}${TAB}${CHECK}${TAB}search" "$(cat "$repo/$ANSWERS")"
+  "web:next${TAB}built${TAB}<day>${TAB}${CHECK}${TAB}search" "$(with_day "$repo/$ANSWERS")"
 
 new_checked_repo
 prove_features search
@@ -1731,7 +1738,7 @@ case "$(cat "$root/browser")" in
   broken)
     : > "$RUNTIME_CHECK_EVIDENCE/screenshot.png"
     cat <<'SAID'
-  1) feature.spec.mjs:9:1 > finds an item
+  1) search.check.mjs:9:1 > finds an item
 
     Error: the search for tea lists one item
 
