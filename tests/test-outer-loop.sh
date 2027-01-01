@@ -251,6 +251,7 @@ section_org_reports() {
 echo "== The reports of a feature org =="
 new_repo org
 for name in review-2027-01-01-my-task-reviewer review-2027-01-03-my-task-reviewer-2 \
+  review-2-2027-01-02-my-task-reviewer review-12-2027-01-02-my-task-reviewer \
   review-xreview-2027-01-01-my-task-c1 review-xreview-2027-01-02-my-task-c12 self-review-my-task; do
   printf '| # | Severity | Kind | 所見 | Evidence |\n|---|---|---|---|---|\n| R1 | LOW | test-gap | 試験がない | x |\n' \
     >"docs/reports/$name.md"
@@ -696,6 +697,7 @@ force push|手順 14 と同じ push をします(force はしません)
 モデルが座席の pane にキー|座席の pane にキーを打たない。
 ほかの人や座席の変更|Don't delete files you did not create.
 ほかの人や座席の変更|worktree を消さない。
+ほかの人や座席の変更|worktree は消さない
 レビューと検査を通らない|gate が通るまで merge しない。
 レビューと検査を通らない|レビューを飛ばさない。
 Terraform の state|Configure a remote `backend` for any state that other people will read; avoid local-only state on shared infrastructure.
@@ -827,6 +829,31 @@ printf '{"ts":"t","event":"accepted","id":"%s","kind":"typo","reason":"x"}\n{"ts
   "${ids[8]}" "${ids[8]}" >>"$STATE/proposals.jsonl"
 run status "${ids[8]}"
 is "a decision without its fields is none" 1 "$RC"
+}
+
+section_no_write() {
+echo "== Where nothing can be written =="
+new_repo no-write
+propose "file 1" --kind typo --stage lint
+first="$ID"
+cp "$STATE/proposals.jsonl" before.jsonl
+# refused_write <label> — a proposal and a decision end and say why.
+refused_write() {
+  propose "file 2" --kind typo --stage lint
+  has "$1: a proposal is refused" "$RC:$ERR" "1:outer-loop.sh: $STATE/proposals.lock cannot be made, so nothing was kept"
+  run accept "$first" yes
+  has "$1: so is a decision" "$RC:$ERR" "1:outer-loop.sh: $STATE/proposals.lock cannot be made, so nothing was kept"
+  cmp -s before.jsonl "$STATE/proposals.jsonl" && ok "$1: nothing is kept" || ng "$1: nothing is kept"
+}
+: >"$STATE/proposals.lock"
+refused_write "a file in the place of the lock"
+rm "$STATE/proposals.lock"
+chmod a-w "$STATE"
+# Root can write there all the same.
+[ -w "$STATE" ] || refused_write "a directory that is read only"
+chmod u+w "$STATE"
+run accept "$first" yes
+is "once it can be written, the decision goes through" 0 "$RC"
 }
 
 # The next two parts use the repository of the first.
@@ -1338,7 +1365,7 @@ has "  with 18 runs" "$ERR" "--approved-runs 18 を付けてください"
 
 # The sections, the slow ones first.
 SECTIONS=(compare_undecided compare_materials compare_verdicts together hooks removal plan_paths proposals
-  arguments failures handled notes reviews tables org_reports broken_lines history no_record files)
+  no_write arguments failures handled notes reviews tables org_reports broken_lines history no_record files)
 
 # One section, in this process: --section <directory> <section> leaves what it
 # prints in <section>.log there, and its exit code in <section>.status. It is

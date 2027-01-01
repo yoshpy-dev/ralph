@@ -280,7 +280,8 @@ REPORT_AWK='
   function trim(s) { gsub(/^ +| +$/, "", s); return s }
   function kind_of(s) { gsub(/`/, "", s); return tolower(trim(s)) }
   # The slug of a report, by the names that /self-review, /cross-review, and
-  # the reviewer seat of a feature org give it.
+  # the reviewer seat of a feature org give it. The seat puts the number of a
+  # later review before the date or after its own name.
   function slug_of(path,    name, org) {
     name = path
     sub(/^.*\//, "", name)
@@ -289,7 +290,7 @@ REPORT_AWK='
     if (sub(/^review-xreview-/, "", name)) org = "xreview"
     else if (sub(/^review-/, "", name)) org = "review"
     else if (!sub(/^self-review-/, "", name)) sub(/^cross-review-triage-/, "", name)
-    sub(/^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-/, "", name)
+    sub(/^([0-9]+-)?[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-/, "", name)
     if (org == "xreview") sub(/-c[0-9]+$/, "", name)
     if (org == "review") sub(/-reviewer(-?[0-9]+)?$/, "", name)
     return name
@@ -533,14 +534,19 @@ take_over_lock() {
 
 # take_lock — take the lock, or wait for it. An owner counts as gone only when
 # the same pid is read twice: one that ends in between has released the lock. A
-# lock with no pid is about to get one, unless it stays like that.
+# lock with no pid is about to get one, unless it stays like that. A lock that
+# could not be made and is not there either was just released, unless that goes
+# on: then this process may not write there.
 take_lock() {
-  local owner seen="" same=0 tries=0
+  local owner seen="" same=0 tries=0 missing=0
   LOCK_DIR="$(state_dir)/proposals.lock"
   mkdir -p "$(dirname -- "$LOCK_DIR")"
   trap release_lock EXIT
   trap 'exit 1' HUP INT TERM
   while ! { mkdir "$LOCK_DIR" 2>/dev/null && claim_lock; }; do
+    if [ -d "$LOCK_DIR" ]; then missing=0; else missing=$((missing + 1)); fi
+    [ "$missing" -lt 10 ] ||
+      die "$LOCK_DIR cannot be made, so nothing was kept. Can this process write to its directory?"
     owner="$(lock_owner)"
     if [[ "$owner" =~ ^[1-9][0-9]*$ ]] && is_running "$owner"; then
       same=0

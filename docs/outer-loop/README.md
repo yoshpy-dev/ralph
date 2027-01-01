@@ -80,4 +80,6 @@ force push の禁止のような文章は、差が出なくても消す案にで
 
 **`waited too long for …/proposals.lock` で止まる。** 案を書いている途中で強制終了したプロセスのロックは、次に案を書くときに自動で外れる。外れずに止まるのは、残った pid を別のプロセスが使っているか、ロックを外す途中でも強制終了したとき。表示された pid のプロセスが `outer-loop.sh` でないことを `ps -p <pid>` で確かめてから、`.harness/state/outer-loop/proposals.lock` をディレクトリごと消す。pid が `unknown` のときは、`outer-loop.sh` がほかに動いていないことを確かめて消す。
 
+**`…/proposals.lock cannot be made` で止まる。** 記録のディレクトリ `.harness/state/outer-loop/` に書けない。書き込みを worktree の中に限られた環境(codex の座席など)で起きる。案や答えは残っていないので、書ける環境で打ち直す。
+
 **検査 `10-plan-path-citations.sh` が落ちる。** 足した行が、計画を `docs/plans/active/` のパスで指している。計画は PR で `archive/` に移り、そのパスは切れるので、計画の名前だけを書く。前からある行を別の場所へ移したときも落ちる。検査を止めるには、`.ralph/local/verify.d/10-plan-path-citations.sh` の実行ビットを外す。
