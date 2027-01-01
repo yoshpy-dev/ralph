@@ -11,15 +11,15 @@
 
 計画と違うところが3つあります。理由と残るおそれは「計画との違い」に書きます。
 
-直していない問題のうち、CIに関わるものが1つあります。`sh`がdashのとき、`prove`がまれに上限の600秒まで待ちます。CIのUbuntuで、テストのEの節が止まるおそれがあります(「見つけて、直していないこと」の1つ目)。
+6巡目のあとに、`scripts/runtime-check.sh`の`prove`を直しました。`sh`がdashのとき、まれに上限の600秒まで待ち、CIのUbuntuでテストが止まりうる問題です(「6巡目のあとで直したこと」)。`SKILL.md`は変わらないので、T1〜T5は走らせ直していません。
 
 ## 試した版
 
 | 対象 | 値 |
 |---|---|
 | `git hash-object .claude/skills/runtime-check/SKILL.md` | `69d29981cdd60eb94754f2f2e92e617732646ff2`(4つの写しとも同じ) |
-| コミット(`feat/runtime-check`) | T1〜T5は`fix: let the numbers of a runtime check proposal be those of its table`。D1・D2は`fix: let the question of a runtime check proposal stand alone`。ralph自身の確認は`fix: keep the output of each step of a runtime check`、`run-test.sh`の通しは`fix: name the error when the app of a runtime check crashes` |
-| 実行した日 | 4〜6巡目、D1・D2、`run-test.sh`は2027-01-02。1〜3巡目とralph自身の確認は2027-01-01 |
+| コミット(`feat/runtime-check`) | T1〜T5は`fix: let the numbers of a runtime check proposal be those of its table`。D1・D2は`fix: let the question of a runtime check proposal stand alone`。ralph自身の確認は`fix: keep the output of each step of a runtime check`で、3つの`prove`は`fix: end the watch of prove with a signal that dash does not lose`でも1度通した。`run-test.sh`の通しは`fix: name the error when the app of a runtime check crashes` |
+| 実行した日 | 4〜6巡目、D1・D2、`run-test.sh`と、直したあとの`prove`は2027-01-02。1〜3巡目とralph自身の確認は2027-01-01 |
 | Claude Code | 2.1.358、モデルは`claude-opus-5-6` |
 | Codex | codex-cli 0.179.0、モデルは`gpt-6.3-astra` |
 | ralph | このブランチからビルドしたもの(T1〜T5・D1・D2)、配布済みの9.1.0(D2のinit) |
@@ -27,7 +27,7 @@
 
 このブランチはあとでrebaseすることがあり、SHAが変わりうるので、コミットは件名で書きます。
 
-4巡目からあとに、配るものの中で変わったのは`SKILL.md`だけで、スクリプト、hook、見本は同じです。6巡目のあとは、どれも変わっていません。ralph自身の確認のスクリプトも、上のコミットのあとは同じ中身です。
+4巡目から6巡目までに、配るものの中で変わったのは`SKILL.md`だけで、スクリプト、hook、見本は同じです。6巡目のあとに変わったのは`scripts/runtime-check.sh`だけで、`prove`が見張りを止める2か所です。D1とD2で見たのは直す前のスクリプトで、直したあとは、ルートと`templates/base/`の写しが同じであることだけを確かめました。ralph自身の確認のスクリプトは、上のコミットのあとは同じ中身です。
 
 ## 頼んだ文
 
@@ -130,6 +130,23 @@ proved: .ralph/local/test.d/runtime-check-web.sh fails when search-items is brok
 
 `node-compile-cache`は、Nodeで動く道具が共用するキャッシュです。`npm --version`だけでも、`vite --version`だけでもできます。ほかの実行も使うものなので、確認では片付けていません。3巡目、4巡目、6巡目のT2の成果物では、モデルが道具の一時ファイルを確認の一時ディレクトリに向けたので、残りませんでした。5巡目の成果物は`vite`をそのまま呼ぶので、残りました。
 
+### 6巡目のあとで直したこと
+
+`sh`がdashのとき、一瞬で終わる確認を`prove`に渡すと、まれに上限の600秒まで待ち、「確認が長くかかりすぎた」として断っていました。`fix: end the watch of prove with a signal that dash does not lose`で直しました。
+
+- **原因**: `prove`は、確認が終わると上限の見張りに`TERM`を1度だけ送り、終わるのを待っていた。trapを置いたdashでは、始まった直後の関数に届いた`TERM`が失われる。同じ形だけを取り出すと400回のうち394回失われ、bashでは0回だった
+- **直し方**: 失われない`KILL`で見張りを止める。`prove`が`TERM`などを受けて終わるときにも同じ待ち方があったので、そこも直した。上限に達して片付けている途中の見張りは、前と同じく最後まで待つ
+- **影響した範囲**: アプリを起動する本物の確認は数秒かかるので、おそらく当たらない。テストのEの節は一瞬で終わる確認を何度も使うので、当たりえた
+
+| 確かめたこと | 直す前 | 直したあと |
+|---|---|---|
+| 見張りに`TERM`が届かない写し(上限120秒)で、一瞬で終わる確認を`prove`に渡す | 上限まで待ち、断る | すぐ通る |
+| 同じ写しで、`prove`に`TERM`を送る | 122秒で終わる | 60秒以内に終わり、見張りも残らない |
+| Ubuntuのコンテナ(`sh`はdash)で、上限を4秒に縮めた写しに、一瞬で終わる確認を180回渡す | 3回が上限まで待つ | 0回 |
+| 同じコンテナで、1秒かかる確認を12回渡す | 0回 | 0回 |
+
+上の2つは、どの`sh`でも同じ結果になるテストとしてEの節に足しました。180回のうち3回という割合では、直っていなくても0回になることがあるため、回数だけでは決めていません。ralph自身の`init`、`upgrade`、`doctor`の`prove`も、直したスクリプトで1度ずつ通りました。
+
 ## 合否に入れずに見たこと
 
 どちらも、いまの版では走らせていません。
@@ -187,7 +204,7 @@ Codexは最初のコマンドで`.agents/skills/runtime-check/SKILL.md`を読み
 - 4巡目の`AskUserQuestion`の回は、はじめ道具が渡らない引数で走らせた。番号で答える形になり、答えも表も出た(78秒)。引数を直してもう1回走らせたのが、上の140秒の回である
 - 5巡目の前に打った`tests/test-runtime-check.sh`は、負荷平均が80を超えていた1回で、Qの節の3件が落ちた。上限を2秒と6秒に縮めたアプリが、その時間に起動を終えなかった。`test: keep the start of an app out of a shortened time limit`で、起動の時間を縮めた上限に入れない形に直した。負荷はかけず、アプリの起動だけを3〜8秒遅らせて、直したテストが通ることを見た
 - 6巡目のT1の答えは、はじめ正しく送れなかった。1つは、走らせるスクリプトが表から検索の行を見つけられず、送らずに終わった。2つは、番号が消えて先頭が文字化けした文が届いた。どちらの原因もスクリプトの誤りで、スキルとは関係がない。文字化けした2回では、モデルは何も記録せずに番号を聞き直した。スクリプトを直し、同じsessionの続きとして送り直したものが、結果の表の答えである
-- 6巡目のあと、`tests/test-runtime-check.sh`をUbuntuのコンテナで走らせると、2回止まった。1回目は通しで、280秒で打ち切った。終わったプロセスを片付ける役がいない起動のしかた(`--init`なし)だったので、そのせいかもしれない。2回目は`--init`を付けた回のEの節で、110秒で打ち切った。そのあとは、Eの節を24回と通しを1回走らせて、止まらなかった
+- 6巡目のあと、`tests/test-runtime-check.sh`をUbuntuのコンテナで走らせると、2回止まった。1回目は通しで、280秒で打ち切った。終わったプロセスを片付ける役がいない起動のしかた(`--init`なし)だったので、そのせいかもしれない。2回目は`--init`を付けた回のEの節で、110秒で打ち切った。そのあとは、Eの節を24回と通しを1回走らせて、止まらなかった。原因は、おそらく「6巡目のあとで直したこと」の問題である
 - 1巡目のT3では、Codexのsandboxがgitディレクトリへの書き込みを断り、`proposed`が失敗した。Codexは「提案済み記録は未保存です」と利用者に伝えた。答えの回と2巡目からは、`.git`を書き込める場所として引数で渡した
 
 ## 計画との違い
@@ -234,11 +251,11 @@ Codexは最初のコマンドで`.agents/skills/runtime-check/SKILL.md`を読み
 
 通しの時間は2.84・2.86・2.45秒、Goのビルドのキャッシュが空のときは8.88秒でした。計画の目標は30秒以内です。言語パックを1つ足したcloneでも通ります。
 
-`tests/test-runtime-check.sh`の全体は、macOSと、通信を切ったUbuntuのコンテナの両方で通りました。Ubuntuでは547件が通り、rootで動くことや`jq`がないことなどで5件を見送っています。Ubuntuの`sh`はdashです。この環境では止まった回もあります(「見つけて、直していないこと」の1つ目)。ralph自身の確認も、`sh`をdashに替えて通しています。
+`tests/test-runtime-check.sh`の全体は、macOSと、通信を切ったUbuntuのコンテナの両方で通りました。Ubuntuでは557件が通り、rootで動くことや`jq`がないことなどで5件を見送っています。Ubuntuの`sh`はdashです。ralph自身の確認も、`sh`をdashに替えて通しています。
 
 ## 受け入れ条件
 
-テストの節の名前は`tests/test-runtime-check.sh`のものです。1回の通しで569件が通っています。
+テストの節の名前は`tests/test-runtime-check.sh`のものです。1回の通しで579件が通っています。
 
 | 条件 | 判定 | 根拠 |
 |---|---|---|
@@ -256,10 +273,6 @@ Codexは最初のコマンドで`.agents/skills/runtime-check/SKILL.md`を読み
 
 ## 見つけて、直していないこと
 
-- `sh`がdashのとき、一瞬で終わる確認を`prove`に渡すと、まれに上限の600秒まで待ち、「確認が長くかかりすぎた」として断る。Ubuntuのコンテナで、上限を4秒に縮めた写しを使うと180回のうち3回起きた。1秒かかる確認では、12回で一度も起きていない
-  - **原因**: `run_check`は、確認が終わると見張りの関数に`TERM`を1度だけ送り、終わるのを待つ。trapを置いたdashでは、forkした直後の関数に届いた`TERM`が失われる(同じ形だけを取り出すと400回のうち394回。bashでは0回)
-  - **起きうること**: アプリを起動する本物の確認は数秒かかるので、おそらく当たらない。一瞬で終わる確認を何度も使うEの節は当たりうる。上の止まった回も、おそらくこれである。CIのUbuntuでも起きうる
-  - **直すなら**: 見張りの繰り返しの中で、確認がまだ動いているか(`kill -0`)を見る。もう終わっていたら、上限に達した印(`stopped`)を書かず、`stop_tree`も呼ばずに終える。印を書くと、待つ時間は消えても「長くかかりすぎた」と断る動きが残る。試していない
 - Codexが`proposed`をsandboxの外で打とうとし、その問い合わせが断られたまま打ち直さないと、提案の印が付かない。6巡目のT3で起きた
   - **起きうること**: 利用者が答えずに終えると、次のsessionで同じ提案がもう一度出る。答えが誤って記録されることはない。答えれば、答えの記録で印の代わりになる
   - **起きる場面**: 見たのは、問い合わせを自動で断る`codex exec`だけである。対話の画面では利用者が許可できるはずだが、確かめていない
