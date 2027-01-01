@@ -36,9 +36,10 @@ answered, and what was built. `--help` explains its commands. Its names, such as
 ## Propose
 
 1. Run `./scripts/runtime-check.sh status`. Propose for the names in `unanswered`
-   that are not in `proposed`; when the user asked for a check, for all they mean,
-   whatever was answered before. An app that `stack` does not show has no name: leave
-   out the commands below that take one.
+   that are not in `proposed`; in `/plan`, also for the app that the plan adds; when
+   the user asked for a check, for all they mean, whatever was answered before. The
+   table `KNOWN_STACK` in the script has every name. An app that is not in it has
+   none: leave out the commands below that take one.
 2. Read the code (screens, routes, commands, the README) and pick at most five
    features: what the app is for, and what hurts when it breaks. Give each a name of
    `a-z`, `0-9`, and `-`.
@@ -54,10 +55,12 @@ answered, and what was built. `--help` explains its commands. Its names, such as
      when they do not answer. Until they do, the body of each PR says so.
    - They want nothing: `./scripts/runtime-check.sh answer <name>... none`. Tell them
      that this clone does not ask again, and that the answer reaches the repository,
-     and so the team, with the PR of the next plan. Whoever wants it there now runs
+     and so the team, with the PR of the next plan (in `/plan`, of this one, which
+     runs `save` in its step 6). Whoever wants it there now runs
      `./scripts/runtime-check.sh save` on a branch and commits the file it names.
    - They picked some: `./scripts/runtime-check.sh answer <name>... chosen`, then
-     `/plan` with exactly those features. Build them when the plan is approved.
+     `/plan` with exactly those features, or, when `/plan` led here, its plan with
+     slices for them. Build them when the plan is approved.
 
 ## Tools
 

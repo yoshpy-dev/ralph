@@ -7,8 +7,8 @@ workflow guidance formerly in CLAUDE.md.
 
 - All skills (`/spec`, `/plan`, `/implement`, `/self-review`, `/sync-docs`,
   `/cross-review`, `/pr`, `/audit-harness`, `/org`, `/director`,
-  `/drawio-figures`, `/explain`) are auto-invoked. The scaffold ships no
-  manual-trigger skill. `/drawio-figures` is only for the figure steps
+  `/drawio-figures`, `/explain`, `/runtime-check`) are auto-invoked. The scaffold
+  ships no manual-trigger skill. `/drawio-figures` is only for the figure steps
   of `/plan`, `/spec`, and `/pr`, for the pages a feature org's leader and
   `/director` draw by `/plan`'s `diagrams.md`, and for a figure the user asks
   for in an `/explain` explanation, not for other requests for a diagram.
@@ -42,6 +42,13 @@ workflow guidance formerly in CLAUDE.md.
   only, in the language of the question. It changes no file, writes no
   `path:line`, says so when no reason is on record, and draws a figure only
   when the user asks for one.
+- `/runtime-check` proposes, once per stack, scripts that start the app and use
+  it the way a user does, and builds only what the user picks. In a project that
+  has one, a plan that adds a feature (`Type: feat`) has the line
+  `- Runtime check: <what to add to the check>` or
+  `- Runtime check: none, because <reason>` under `## Test plan`, and passes
+  `./scripts/runtime-check.sh check-plan <plan>` before anyone is asked to
+  approve it. The leader of a feature org does the same with its plan.
 - After `/implement`, the post-implementation pipeline runs
   `./scripts/run-checks.sh`, then subagents (`/self-review` → `/sync-docs`),
   then `/cross-review` (inline, switch-gated), then `/pr`.

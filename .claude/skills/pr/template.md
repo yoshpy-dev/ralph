@@ -26,12 +26,13 @@
 
 ## Verification
 
-<!-- 検査(run-checks.sh の静的検査とテスト)と /self-review の結果サマリ。レポートへのリンクを含む。計画助言と cross-review は、走ったかどうかと、飛ばしたときの理由を 1 行ずつ書く。 -->
+<!-- 検査(run-checks.sh の静的検査とテスト)と /self-review の結果サマリ。レポートへのリンクを含む。計画助言と cross-review は、走ったかどうかと、飛ばしたときの理由を 1 行ずつ書く。「動作の確認」の行は、`./scripts/runtime-check.sh pr-line` が出した行に置き換える。何も出なければ消す。 -->
 
 - Checks: `docs/reports/checks-<date>-<slug>.md`
 - Self-review: `docs/reports/self-review-<date>-<slug>.md`
 - Plan advisory: <ran (<reviewer>) | incomplete (<reason>) | skipped (<reason>) | not recorded>
 - Cross-review: <ran (<reviewer>) | incomplete (<reason>) | skipped (<reason>) | not recorded> (`docs/reports/cross-review-triage-<slug>.md`)
+- 動作の確認: 未整備(提案に答えていない: <name>)
 
 ## Risks
 

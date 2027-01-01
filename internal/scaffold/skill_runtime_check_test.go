@@ -12,14 +12,23 @@ import (
 	"unicode/utf8"
 )
 
-// The four copies of the runtime-check skill, as for the explain skill
-// (skill_explain_test.go, whose helpers this file uses). The first is the
-// source. Each holds SKILL.md and the samples a check is made from.
+// skillTrees are the four trees that hold a copy of each skill, as
+// skill_explain_test.go says, whose helpers this file uses. The first is the
+// source.
+var skillTrees = []string{
+	".claude/skills",
+	".agents/skills",
+	"templates/base/.claude/skills",
+	"templates/base/.agents/skills",
+}
+
+// runtimeCheckSkillDirs are the copies of the runtime-check skill. Each holds
+// SKILL.md and the samples a check is made from.
 var runtimeCheckSkillDirs = []string{
-	".claude/skills/runtime-check",
-	".agents/skills/runtime-check",
-	"templates/base/.claude/skills/runtime-check",
-	"templates/base/.agents/skills/runtime-check",
+	skillTrees[0] + "/runtime-check",
+	skillTrees[1] + "/runtime-check",
+	skillTrees[2] + "/runtime-check",
+	skillTrees[3] + "/runtime-check",
 }
 
 // runtimeCheckSamples are the files of samples/.
@@ -192,6 +201,123 @@ func TestRuntimeCheckSkill_KeepsTheRulesOfAProposal(t *testing.T) {
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the text does not say %q", want)
+		}
+	}
+}
+
+// spacedText returns a file with each run of white space as one blank, so a line
+// break does not hide a sentence.
+func spacedText(t *testing.T, rel string) string {
+	t.Helper()
+	return strings.Join(strings.Fields(readRepoText(t, rel)), " ")
+}
+
+// wantInOrder fails when text does not hold the parts one after the other.
+func wantInOrder(t *testing.T, text string, parts ...string) {
+	t.Helper()
+	for _, part := range parts {
+		_, after, ok := strings.Cut(text, part)
+		if !ok {
+			t.Errorf("the text does not say %q, or says it too early", part)
+			return
+		}
+		text = after
+	}
+}
+
+// TestRuntimeCheck_PlanReadsTheStateAndAsksForTheLine: /plan is where an answer
+// reaches the repository, and where a plan for a feature has to say what the
+// runtime check gains.
+func TestRuntimeCheck_PlanReadsTheStateAndAsksForTheLine(t *testing.T) {
+	for _, tree := range skillTrees {
+		t.Run(tree, func(t *testing.T) {
+			text := spacedText(t, tree+"/plan/SKILL.md")
+			checkRuntimeCheckVerbs(t, tree+"/plan/SKILL.md", text)
+			wantInOrder(t, text,
+				" 6. Create one active plan file",
+				"`./scripts/runtime-check.sh status`",
+				"[runtime-check](../runtime-check/SKILL.md)",
+				"propose a check now",
+				"`./scripts/runtime-check.sh save`",
+				" 7. Fill in:",
+				"`- Runtime check: <what to add to the check>`",
+				"`- Runtime check: none, because <reason>`",
+				" 12. **Approval gate**",
+				"`./scripts/runtime-check.sh check-plan <plan-path>`",
+				`"Approve this plan?"`,
+			)
+		})
+	}
+}
+
+// TestRuntimeCheck_PrShowsAnOpenProposal: the body of a PR says that a proposal
+// has no answer, and /pr proposes only once the PR is there.
+func TestRuntimeCheck_PrShowsAnOpenProposal(t *testing.T) {
+	for _, tree := range skillTrees {
+		t.Run(tree, func(t *testing.T) {
+			text := spacedText(t, tree+"/pr/SKILL.md")
+			checkRuntimeCheckVerbs(t, tree+"/pr/SKILL.md", text)
+			wantInOrder(t, text,
+				" 5. Create a ready-for-review PR",
+				"`./scripts/runtime-check.sh pr-line`",
+				"when it prints nothing, delete that line",
+				"Propose nothing and record no answer before the PR exists",
+				" 10. **Cleanup task worktree",
+				" 11. **Propose a runtime check**",
+				"[runtime-check](../runtime-check/SKILL.md)",
+				" ## Completion gate ",
+				"`./scripts/runtime-check.sh pr-line` printed, or no `動作の確認` line when it printed nothing",
+			)
+			wantInOrder(t, readRepoText(t, tree+"/pr/template.md"),
+				"\n## Verification\n",
+				"`./scripts/runtime-check.sh pr-line`",
+				"\n- 動作の確認: ",
+				"\n## Risks\n",
+			)
+		})
+	}
+}
+
+// TestRuntimeCheck_WorkflowRuleHoldsThePlanLine: the leader of a feature org
+// writes its plan without /plan, and reads this rule.
+func TestRuntimeCheck_WorkflowRuleHoldsThePlanLine(t *testing.T) {
+	skills := regexp.MustCompile(`All skills \([^)]*\) are auto-invoked\.`)
+	for _, root := range []string{"", "templates/base/"} {
+		rel := root + ".claude/rules/ralph/ralph-workflow.md"
+		text := spacedText(t, rel)
+		checkRuntimeCheckVerbs(t, rel, text)
+		if !strings.Contains(skills.FindString(text), "`/runtime-check`") {
+			t.Errorf("%s: the list of auto-invoked skills leaves out `/runtime-check`", rel)
+		}
+		for _, want := range []string{
+			"`- Runtime check: <what to add to the check>`",
+			"`- Runtime check: none, because <reason>`",
+			"`./scripts/runtime-check.sh check-plan <plan>`",
+			"The leader of a feature org does the same with its plan.",
+		} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s does not say %q", rel, want)
+			}
+		}
+	}
+}
+
+// TestRuntimeCheck_RecipeTellsTheResultsApart keeps the recipe's table of
+// results in step with what a check prints.
+func TestRuntimeCheck_RecipeTellsTheResultsApart(t *testing.T) {
+	for _, root := range []string{"", "templates/base/"} {
+		rel := root + "docs/recipes/runtime-check.md"
+		text := readRepoText(t, rel)
+		checkRuntimeCheckVerbs(t, rel, text)
+		for _, want := range []string{
+			"| `runtime-check: passed in <n>s` | 0 |",
+			"| `runtime-check: broken: <feature>: <reason>` | 1 |",
+			"| `runtime-check: app did not start: <reason>` | 3 |",
+			"| `runtime-check: cannot run: <tool, and how to get it>` | 4 |",
+		} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s has no row that starts with %q", rel, want)
+			}
 		}
 	}
 }

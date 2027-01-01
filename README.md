@@ -113,6 +113,12 @@ draws a figure with the draw.io desktop app only when you ask for one. In
 Claude Code, a personal skill of the same name (`~/.claude/skills/explain/`) is
 used instead of this one.
 
+Once ralph can tell what kind of app the project is, the `runtime-check` skill
+proposes, once, scripts that start the app and use it the way a user does. You
+pick the features, or none, and it builds only those. They run with the tests,
+so `ralph org gate` and CI run them too. See
+[docs/recipes/runtime-check.md](docs/recipes/runtime-check.md).
+
 For autonomous multi-seat execution outside this interactive loop, see
 [Org runtime](#org-runtime-autonomous-multi-seat-execution).
 
@@ -221,7 +227,7 @@ The philosophy: **a map, not a manual**. Keep `AGENTS.md` small, push detail int
 │   └── skills/               # Codex-side skill bodies (mirrors .claude/skills/)
 ├── .ralph/
 │   ├── core/                 # generation sources ralph init/upgrade consume (e.g. AGENTS.core.md, settings.ralph.json)
-│   └── local/                # downstream extension points: hooks/<event>.d/, verify.d/, test.d/
+│   └── local/                # downstream extension points: hooks/<event>.d/, verify.d/, test.d/; runtime-check/ holds the record and helpers of runtime checks
 ├── docs/
 │   ├── specs/                # refined specifications from /spec
 │   ├── plans/active/         # plans in flight

@@ -7,6 +7,7 @@ A task is done only when all applicable items are satisfied.
 - [ ] Active plan exists and passed the `/plan` approval gate (`- Status: Approved` with a matching digest; or the user chose to continue without it, noted in the plan), or was explicitly deemed unnecessary
 - [ ] Repo writes happened inside a clean-base task worktree, not the default checkout
 - [ ] Acceptance criteria were addressed
+- [ ] In a project with a runtime check, what the plan's `- Runtime check:` line adds to the check was seen to fail with that feature broken, and is recorded (`./scripts/runtime-check.sh prove` and `built`)
 - [ ] Each implementation slice is individually committed (see `.claude/rules/ralph/git-commit-strategy.md`)
 - [ ] The static checks and the tests passed for the current content: `./scripts/run-checks.sh --status` exits 0, and the checks report exists in `docs/reports/` (changed-language scope by default)
 - [ ] Self-review artifact exists in `docs/reports/` with no CRITICAL finding and every acceptance criterion `met` (diff quality and the criteria; no test/static/doc-drift execution)
