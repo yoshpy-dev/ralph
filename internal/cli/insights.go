@@ -35,6 +35,8 @@ an explicit file instead.
 
 Sections:
   Events     — per-phase table: phase / events / verdicts / findings / triage
+  Kinds      — number of findings of each kind, the most frequent first (from
+               the optional finding_kinds field of events)
   Escalation — slugs that reached cycle >= 2 with cycle-1 vs final outcomes
   Routing    — honored-rate per phase (from event routing fields)
   Receipts   — org runtime model-commanding receipts grouped by org_id x
@@ -150,6 +152,19 @@ func printInsightsHuman(agg *insights.AggregateResult, cmd *cobra.Command) error
 				ps.Findings.Critical, ps.Findings.High, ps.Findings.Medium, ps.Findings.Low,
 				ps.Triage.ActionRequired, ps.Triage.WorthConsidering, ps.Triage.Dismissed,
 			)
+		}
+	}
+
+	// Finding kinds section.
+	_, _ = fmt.Fprintf(out, "\n=== Finding kinds ===\n\n")
+	if len(agg.FindingKinds) == 0 {
+		_, _ = fmt.Fprintln(out, "  (no events with finding kinds)")
+	} else {
+		// 40 characters is the longest kind insights-append.sh accepts.
+		_, _ = fmt.Fprintf(out, "%-40s %6s\n", "Kind", "Count")
+		_, _ = fmt.Fprintf(out, "%-40s %6s\n", "---", "---")
+		for _, k := range agg.FindingKinds {
+			_, _ = fmt.Fprintf(out, "%-40s %6d\n", k.Kind, k.Count)
 		}
 	}
 

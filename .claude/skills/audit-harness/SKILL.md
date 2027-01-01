@@ -9,11 +9,11 @@ Audit the harness, not the product code alone.
 
 - `AGENTS.md` and `CLAUDE.md`
 - `.claude/rules/`
-- `.claude/skills/` (including `/test` skill)
+- `.claude/skills/`
 - `.claude/hooks/`
 - `.codex/config.toml`, `.codex/AGENTS.override.md`, `.codex/README.md`, `.codex/hooks/`
 - `.agents/skills/` (Codex skill mirrors)
-- `scripts/run-verify.sh`, `scripts/run-static-verify.sh`, `scripts/run-test.sh`, `scripts/check-skill-sync.sh`
+- `scripts/run-checks.sh`, `scripts/run-verify.sh`, `scripts/run-static-verify.sh`, `scripts/run-test.sh`, `scripts/check-skill-sync.sh`
 - `packs/languages/`
 - CI and report templates
 
@@ -46,13 +46,13 @@ shared map. Record the size and remediation in the audit memo.
 - Are there missing language packs or pack-specific verifiers?
 - Are reports and plans actually helping, or only adding ceremony?
 - Is the harness complexity still justified by the current task and model quality?
-- Do `/self-review`, `/verify`, and `/test` have clear non-overlapping responsibilities?
+- Do `./scripts/run-checks.sh`, `/self-review`, and `/sync-docs` have clear non-overlapping responsibilities?
 
 ## Quality gate alignment
 
 Check whether `docs/quality/` still matches reality:
 
-- Does `docs/quality/definition-of-done.md` reflect the actual completion workflow? Compare against `/implement`, `/self-review`, `/verify`, `/test`, and `/pr` skill steps.
+- Does `docs/quality/definition-of-done.md` reflect the actual completion workflow? Compare against `./scripts/run-checks.sh` and the `/implement`, `/self-review`, `/sync-docs`, and `/pr` skill steps.
 - Does `docs/quality/quality-gates.md` list the verifiers and CI checks that actually exist in `scripts/` and `.github/workflows/`?
 - Are there new verification tools, linters, or test frameworks in use that are not mentioned in the quality gates?
 - Are there gates listed that no longer apply or have been removed?

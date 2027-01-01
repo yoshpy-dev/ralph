@@ -85,7 +85,7 @@ and why, and hands off to `/pr`.
    **Load triage context:**
    - Read the active plan using the path recorded in `active-plan.json` from Step 1 — do not rescan `docs/plans/active/`. If `active-plan.json` is absent (fallback mode), use the path resolved in Step 1's fallback.
    - Read the self-review report from `docs/reports/` (if available)
-   - Read the verify report from `docs/reports/` (if available)
+   - Read the checks report, `docs/reports/checks-<date>-<slug>.md` (if available): what `./scripts/run-checks.sh` ran, on which commit, and the verdict
    - Consider implementation decisions made during the current session
 
    **If the reviewer returned non-structured output** (no clear severity/file/recommendation per finding): skip triage, fall back to Step 7 legacy behavior (present all findings as-is).
@@ -109,7 +109,7 @@ and why, and hands off to `/pr`.
 
    **DISMISSED categories** (each dismissed finding must have one):
    - `false-positive` — the finding is factually incorrect given the actual code
-   - `already-addressed` — the issue was already fixed (cross-ref self-review or verify report)
+   - `already-addressed` — the issue was already fixed (cross-ref self-review or checks report)
    - `style-preference` — subjective style choice, not a defect
    - `out-of-scope` — valid concern but outside the plan's scope/non-goals
    - `context-aware-safe` — appears risky in isolation but is safe given the implementation context
@@ -121,6 +121,7 @@ and why, and hands off to `/pr`.
    - For an incomplete or skipped run: still write the canonical `- After triage: ACTION_REQUIRED=0, WORTH_CONSIDERING=0, DISMISSED=0` line (so `count_triage_findings` and the insights backfill can still parse the file), and state in the Triage context section that the review did not run and why. A skipped run also writes `Total reviewer findings: 0` and the cycle as usual.
    - All findings in their classified sections (ACTION_REQUIRED, WORTH_CONSIDERING, DISMISSED)
    - Triage rationale (1-2 sentences per finding to limit token cost)
+   - A `Kind` for each ACTION_REQUIRED and WORTH_CONSIDERING finding, from the list "Finding kinds" in `docs/insights/README.md` first, so that the same mistake always gets the same word. When two fit, take the one that names the cause. A DISMISSED finding gets none: it is no mistake of this change
    - Dismissal reasons with category for all DISMISSED findings
    - Summary counts in the header, as a single canonical line: `- After triage: ACTION_REQUIRED=N, WORTH_CONSIDERING=N, DISMISSED=N`
    - Current cycle and cap (from Step 1) in the header, e.g. `Cycle: 2/2 (cap reached)`
@@ -146,7 +147,7 @@ and why, and hands off to `/pr`.
    - If NOT `CAP_REACHED`: Use AskUserQuestion (Claude) or numbered stdin prompt (Codex):
      - Question: "Cross-review reported ACTION_REQUIRED findings. How do you want to proceed?"
      - Options:
-       1. Fix — fix ACTION_REQUIRED issues, then re-run the full post-implementation pipeline: /self-review → /verify → /test → /sync-docs → /cross-review
+       1. Fix — fix ACTION_REQUIRED issues, then re-run the full post-implementation pipeline: ./scripts/run-checks.sh → /self-review → /sync-docs → /cross-review
        2. Fix records only — fix the records, check the exception's conditions, record the check in the triage report, then proceed to /pr (see the records-only note above)
        3. Also review WORTH_CONSIDERING — review both ACTION_REQUIRED and WORTH_CONSIDERING, then decide
        4. Acknowledge and create PR — proceed to /pr
@@ -179,15 +180,15 @@ and why, and hands off to `/pr`.
 9. **Proceed**:
    - **Incomplete review** (Step 4's incomplete path, chosen via Step 8's alternate dialog): "re-run the reviewer" returns to Step 4 and leaves `cycle-count.json` unchanged — no review happened, so no cycle was consumed. "Proceed to `/pr`" and "abort" follow the same branches as below.
    - **Skipped review** (step 0, step 3, or step 4's empty diff): invoke /pr as Step 6 says, with no Step 8 dialog; `cycle-count.json` is not incremented, since no review happened.
-   - **Non-cap re-run** (Case A / Case B, `CAP_REACHED = false`): If `active-plan.json` exists, increment `cycle-count.json` (`cycle += 1`), then guide the user back to `/self-review`. The incremented cycle represents "the pass the user is about to enter".
+   - **Non-cap re-run** (Case A / Case B, `CAP_REACHED = false`): If `active-plan.json` exists, increment `cycle-count.json` (`cycle += 1`), then guide the user back to `./scripts/run-checks.sh` (`/implement` step 13.a), also when the fix changed only docs. The incremented cycle represents "the pass the user is about to enter".
    - **Cap-reached Option 1** ("Raise the cap temporarily and re-run"): Do **NOT** increment `cycle`. Write `cap` = the current cycle + 1 into `cycle-count.json`, keeping its `plan_path` and `cycle` as they are, so the unchanged `cycle` falls below the cap of step 1.d (the larger of `[standard].max_pipeline_cycles` and `cap`). Run this from the task worktree root; it prints the file as it is afterwards, and the printed line must show the new `cap`:
      ```
      f=.harness/state/standard-pipeline/cycle-count.json; jq -c '.cap = .cycle + 1' "$f" > "$f.tmp" && mv "$f.tmp" "$f" || rm -f "$f.tmp"; jq -c . "$f"
      ```
      If the printed line does not show the new `cap` (jq failed, for example because it is missing or `cycle` is not a number, and the file stayed as it was), the cap was not raised: do not re-run; tell the user what the command printed and stop.
-     The raised cap holds for this task only: `/pr` deletes `cycle-count.json` on success, and after an abort the file stays for the resumed task. Do not ask the user to set an environment variable or to edit `ralph.toml` or `ralph.local.toml` for it. Then guide the user back to `/self-review`.
+     The raised cap holds for this task only: `/pr` deletes `cycle-count.json` on success, and after an abort the file stays for the resumed task. Do not ask the user to set an environment variable or to edit `ralph.toml` or `ralph.local.toml` for it. Then guide the user back to `./scripts/run-checks.sh` (`/implement` step 13.a).
    - **Fix records only** (Case A / Case B, with or without `CAP_REACHED`): make the fix commit, check it, and record the result exactly as `.claude/rules/ralph/post-implementation-pipeline.md` ("Exception: fixes confined to this task's pipeline records") says: the fix commit leaves the triage report alone, and the result goes into the triage report in a separate append-only commit. If every check there passes, do **NOT** increment `cycle-count.json`, and invoke /pr, stating in the PR body that the exception was used. If any fails, the fix needs the full pipeline: take the non-cap re-run path above, or, when `CAP_REACHED`, the cap-reached Option 1 path.
-   - If the user chooses `/pr`: invoke /pr (which is responsible for deleting `active-plan.json` and `cycle-count.json` on success).
+   - If the user chooses `/pr`: invoke /pr (which is responsible for deleting `active-plan.json`, `cycle-count.json`, and `checks-result` on success).
    - If the user chooses Abort: stop without invoking /pr; leave state files in place so the next `/implement` can resume.
 
 ## CLI execution modes
@@ -207,9 +208,9 @@ After writing the triage report (Step 6), append one insight event (errors are n
 ```
 ./scripts/insights-append.sh --slug <slug> --flow standard --phase cross_review \
   --verdict <pass|action_required|n/a> --action-required <N> --worth-considering <N> \
-  --dismissed <N> --cycle auto --source skill || true
+  --dismissed <N> --kind <kind>=<N> --cycle auto --source skill || true
 ```
-Use `--verdict action_required` when ACTION_REQUIRED findings exist; `--verdict n/a` when the reviewer was incomplete (Step 4) or skipped (step 0, step 3, or step 4's empty diff) — the review did not run, so it is neither a pass nor a fail; `pass` otherwise. `--cycle auto` reads the pipeline cycle from `.harness/state/standard-pipeline/` and falls back to 1, the same rule as Step 1.
+Use `--verdict action_required` when ACTION_REQUIRED findings exist; `--verdict n/a` when the reviewer was incomplete (Step 4) or skipped (step 0, step 3, or step 4's empty diff) — the review did not run, so it is neither a pass nor a fail; `pass` otherwise. Give one `--kind` for each kind in the ACTION_REQUIRED and WORTH_CONSIDERING tables (`--kind error-handling=2 --kind naming=1`), and none when both are empty. A DISMISSED finding is not counted. `--cycle auto` reads the pipeline cycle from `.harness/state/standard-pipeline/` and falls back to 1, the same rule as Step 1.
 
 ## What /cross-review does NOT do
 

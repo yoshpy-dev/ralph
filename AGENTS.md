@@ -30,13 +30,12 @@ The development harness:
 1. Spec (auto, optional — refines vague ideas into detailed specifications via decision-tree questioning, codebase exploration, web research, and user clarification)
 2. Plan (auto — ensures a clean-base task worktree, creates plan, shows a visual review page and asks for approval: Approve / Needs changes) [+ other-model plan advisory when `[standard].plan_advisory` is on and the other CLI is available; a skip is recorded]
 3. Implement (auto — resumes task worktree, checks the plan's approval digest, interactive implementation)
-4. Self-review (auto — via `reviewer` subagent, or pipeline-internal)
-5. Verify (auto — via `verifier` subagent, or pipeline-internal)
-6. Test (auto — via `tester` subagent, or pipeline-internal)
-7. Sync-docs (auto — via `doc-maintainer` subagent, or pipeline-internal)
-8. Cross-review (auto — cross-model second opinion via the other agent: Claude → Codex; Codex → Claude; calls it only when `[standard].cross_review` is on and that CLI is available, otherwise records the skip)
-9. PR (auto — includes hand-off)
-10. CI verify + human merge
+4. Checks (auto — `./scripts/run-checks.sh` runs the static checks and the tests; no subagent)
+5. Self-review (auto — via `reviewer` subagent, or pipeline-internal)
+6. Sync-docs (auto — via `doc-maintainer` subagent, or pipeline-internal)
+7. Cross-review (auto — cross-model second opinion via the other agent: Claude → Codex; Codex → Claude; calls it only when `[standard].cross_review` is on and that CLI is available, otherwise records the skip)
+8. PR (auto — includes hand-off)
+9. CI verify + human merge
 
 All repo writes in spec/plan/implement flows must happen inside a task worktree
 created from a clean default branch.
@@ -69,7 +68,7 @@ workflows live in `.claude/skills/`.
 
 ## Org runtime pointers (meta-repo specific)
 
-The self-review, verify, test, and sync-docs steps run through
+`./scripts/run-checks.sh` runs inline, and the self-review and sync-docs steps run through
 phase-specific subagents for both Claude Code and Codex; `/cross-review`
 and `/pr` remain inline. Local task state for spec/plan/implement lives under
 `$(git rev-parse --git-common-dir)/ralph/worktrees/`; PR success cleans up
@@ -96,7 +95,7 @@ and protocol contract.
 - `docs/plans/active/` — current plans (`<date>-<slug>.md` single files)
 - `docs/plans/archive/` — completed plans
 - `docs/plans/templates/` — plan templates (`feature-plan.md`)
-- `docs/reports/` — self-review, verify, test, sync-docs, cross-review triage, walkthrough artifacts
+- `docs/reports/` — checks, self-review, sync-docs, cross-review triage, walkthrough artifacts
 - `docs/insights/` — committed insight events (`events/<date>-<slug>.jsonl`); schema in `docs/insights/README.md`; consumed by `ralph insights`
 - `docs/quality/` — definition of done and quality gates
 - `.claude/rules/ralph/` — path-scoped ralph guidance (read by both agents); language pack rules also render here as `<lang>.md`
@@ -130,7 +129,7 @@ Every non-trivial task should have:
 ## Review contract
 
 Reviews should produce artifacts, not only chat output:
-- findings with severity (diff quality only)
+- findings with severity (diff quality), and a verdict for each acceptance criterion
 - evidence
 - merge or no-merge recommendation
 - follow-ups

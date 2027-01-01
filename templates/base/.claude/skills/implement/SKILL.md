@@ -46,18 +46,17 @@ Work from the active plan, not from memory alone.
 9. If the task splits cleanly, delegate focused research or review to subagents.
 10. If repeated failures occur, reduce scope, inspect evidence, and revise the plan instead of thrashing.
 11. Keep docs, contracts, and tests aligned with behavior changes.
-12. Before presenting completion, confirm that every slice's verification passed: the verification evidence in each delegated report, and the notes of the inline slices under `## Progress checklist`. Do not run the full `./scripts/run-verify.sh` here; `/verify` and `/test` in step 13 run the full static and test checks right after.
+12. Before presenting completion, confirm that every slice's verification passed: the verification evidence in each delegated report, and the notes of the inline slices under `## Progress checklist`. Do not run the full `./scripts/run-verify.sh` here; step 13 runs the static checks and the tests right after, with `./scripts/run-checks.sh`.
 13. After criteria met, run the post-implementation pipeline per `.claude/rules/ralph/subagent-policy.md`:
-    a. `reviewer` → `/self-review` — stop if CRITICAL findings
-    b. `verifier` → `/verify` — stop if fail verdict
-    c. `tester` → `/test` — stop if fail verdict
-    d. `doc-maintainer` → `/sync-docs`
-    In Claude Code, use `Task(subagent_type=...)` calls. In Codex, use the
-    matching `.codex/agents/` custom agents and keep the same order. If a
-    subagent dispatch fails, run that step inline and note the fallback in the
+    a. **`./scripts/run-checks.sh`**: run it yourself, not through a subagent. It runs the static checks and the tests, and it refuses to start while a change is uncommitted, so commit everything first. In Claude Code, run it in the background (Bash `run_in_background`) and wait for the notification that it ended: a Bash call in the foreground is cut off after 10 minutes, and a run that was cut off leaves no result. Then run `./scripts/run-checks.sh --status`, and go on only when it exits 0. The exit code of the run is not enough: the result can be stale by then, and exit code 2 stands for two cases, a run that did not start and a change that no check covers. Otherwise read what the run printed and the log it names, fix what failed, commit the fix, and start again from a. When no check covers the change, add one where the output says; there is no way around a check that fails or is missing.
+    b. `reviewer` → `/self-review`: stop for a CRITICAL finding or a criterion that is `not met`. Fix it and commit. When `./scripts/run-checks.sh --status` still exits 0, which it does after a fix in docs or records only, run b again with a new `/self-review`, else start again from a. A criterion that only the pull request can show is fixed in the plan, which then needs a new approval; the report says so.
+    c. `doc-maintainer` → `/sync-docs`. It edits docs and commits nothing. For each row under `## Stale, but not a doc` in its report, either fix it now, commit, and start again from a, or write it into `docs/tech-debt/` for later. Before d, commit what is not committed yet as one commit: the edited docs, the reports, the insight events, and the plan, in which `/sync-docs` ticks boxes. Step 2 of `/self-review` has already committed the report and the events of the checks. `/cross-review` reads only commits. Then run `./scripts/run-checks.sh --status` once more, and start again from a unless it exits 0: an edit of `/sync-docs` can change what the checks have to cover.
+    For b and c, use `Task(subagent_type=...)` calls in Claude Code. In Codex,
+    use the matching `.codex/agents/` custom agents and keep the same order. If
+    a subagent dispatch fails, run that step inline and note the fallback in the
     report.
-    e. **Invoke `/cross-review` via the Skill tool** (inline). The review runs when `[standard].cross_review` is on, the reviewer CLI exists, and the diff against the base branch is not empty; otherwise `/cross-review` records the skip in its triage report and goes on to `/pr`. The skill reads `cycle-count.json` and enforces the pipeline cap: the larger of `[standard].max_pipeline_cycles` (default 2) and the `cap` in `cycle-count.json`, when it has one. On re-run after ACTION_REQUIRED fixes, `/cross-review` increments `cycle-count.json`.
-    f. **Invoke `/pr` via the Skill tool** — do NOT run `gh pr create` directly. The `/pr` skill enforces the Japanese template, pre-checks, plan archiving, and task worktree/local branch cleanup. On success, `/pr` deletes `.harness/state/standard-pipeline/active-plan.json` and `cycle-count.json`.
+    d. **Invoke `/cross-review` via the Skill tool** (inline). The review runs when `[standard].cross_review` is on, the reviewer CLI exists, and the diff against the base branch is not empty; otherwise `/cross-review` records the skip in its triage report and goes on to `/pr`. The skill reads `cycle-count.json` and enforces the pipeline cap: the larger of `[standard].max_pipeline_cycles` (default 2) and the `cap` in `cycle-count.json`, when it has one. On re-run after ACTION_REQUIRED fixes, `/cross-review` increments `cycle-count.json`.
+    e. **Invoke `/pr` via the Skill tool** — do NOT run `gh pr create` directly. The `/pr` skill enforces the Japanese template, pre-checks, plan archiving, and task worktree/local branch cleanup. On success, `/pr` deletes `active-plan.json`, `cycle-count.json`, and `checks-result` from `.harness/state/standard-pipeline/`.
 
 ## Scope discipline
 
@@ -81,8 +80,8 @@ Work from the active plan, not from memory alone.
 
 Do NOT present a task as complete unless ALL of the following are true:
 
-- [ ] Every slice's verification command passed (the full static and test checks are `/verify` and `/test`, step 13)
-- [ ] `/verify` and `/test` (step 13) passed
+- [ ] Every slice's verification command passed (the full static and test checks are `./scripts/run-checks.sh`, step 13)
+- [ ] `./scripts/run-checks.sh --status` exited 0 (step 13)
 - [ ] Each slice is individually committed with a conventional commit message
 - [ ] The active plan's progress checklist is fully updated
 - [ ] Any discovered tech debt is recorded in `docs/tech-debt/`

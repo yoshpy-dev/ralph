@@ -72,23 +72,6 @@ value="$(printf 'ABCDEFGHIJKLMNOPQRSTUVWXYZ%s' 'abcdef123456')"
 printf 'diff --git a/a b/a\n--- a/a\n+++ b/a\n+aws_secret_access_key = %s\n' "$value" > "$diff_file"
 expect_exit "diff added secret exits 1" 1 sh -c "'$SCANNER' --diff 'synthetic diff' < '$diff_file'"
 
-range_dir="$workdir/range"
-mkdir "$range_dir"
-cd "$range_dir"
-git init -q
-git config user.email test@example.com
-git config user.name "Secret Scan Test"
-printf 'clean\n' > README.md
-git add README.md
-git commit -q -m 'initial commit'
-base_branch="$(git branch --show-current)"
-git checkout -q -b leak
-value="$(printf 'sk_live_%s' 'abcdefghijklmnopqrstuv')"
-printf 'stripe_secret=%s\n' "$value" > leak.txt
-git add leak.txt
-git commit -q -m 'add leaked secret'
-expect_exit "range added secret exits 1" 1 "$SCANNER" --range "$base_branch..leak"
-
 # ---------------------------------------------------------------------------
 # Hermetic section: CI scans a range with git's default config, so local git
 # config and repo state must not change which added lines --range reads (nor
@@ -112,6 +95,25 @@ unset XDG_CONFIG_HOME RALPH_SECRET_ALLOWLIST RALPH_SECRET_SCAN_ATTR_SOURCE GIT_A
 git config --global user.email test@example.com
 git config --global user.name "Secret Scan Test"
 git config --global commit.gpgsign false
+
+# Commits a fake token, which a pre-commit secret scan in the caller's own git
+# config would refuse.
+range_dir="$workdir/range"
+mkdir "$range_dir"
+cd "$range_dir"
+git init -q
+git config user.email test@example.com
+git config user.name "Secret Scan Test"
+printf 'clean\n' > README.md
+git add README.md
+git commit -q -m 'initial commit'
+base_branch="$(git branch --show-current)"
+git checkout -q -b leak
+value="$(printf 'sk_live_%s' 'abcdefghijklmnopqrstuv')"
+printf 'stripe_secret=%s\n' "$value" > leak.txt
+git add leak.txt
+git commit -q -m 'add leaked secret'
+expect_exit "range added secret exits 1" 1 "$SCANNER" --range "$base_branch..leak"
 
 token="$(printf 'sk_live_%s' 'abcdefghijklmnopqrstuv')"
 

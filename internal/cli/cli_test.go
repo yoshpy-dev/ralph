@@ -46,8 +46,6 @@ func setupTestEmbedFSWithAgentsAndCommitGuard(t *testing.T, agents, commitMsgGua
 		"templates/base/.codex/README.md":                           {Data: []byte("# codex setup\n")},
 		"templates/base/.codex/agents/doc-maintainer.toml":          {Data: []byte("name = \"doc-maintainer\"\n")},
 		"templates/base/.codex/agents/reviewer.toml":                {Data: []byte("name = \"reviewer\"\n")},
-		"templates/base/.codex/agents/tester.toml":                  {Data: []byte("name = \"tester\"\n")},
-		"templates/base/.codex/agents/verifier.toml":                {Data: []byte("name = \"verifier\"\n")},
 		"templates/base/.agents/skills/.gitkeep":                    {Data: []byte("")},
 		"templates/base/.agents/skills/spec/SKILL.md":               {Data: []byte("---\nname: spec\ndescription: refine\n---\nbody\n")},
 		"templates/base/scripts/pre-commit-secret-guard.sh":         {Data: []byte(testPreCommitGuard)},
@@ -199,8 +197,6 @@ func TestExecuteInit_RendersCodexSurfaces(t *testing.T) {
 		".codex/README.md",
 		".codex/agents/doc-maintainer.toml",
 		".codex/agents/reviewer.toml",
-		".codex/agents/tester.toml",
-		".codex/agents/verifier.toml",
 		// Codex skill surface.
 		".agents/skills/spec/SKILL.md",
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -222,6 +223,93 @@ func TestInsightsCmd_HistoricalLoopFlowEventStillReadable(t *testing.T) {
 	}
 	if verify.Verdicts.Pass != 1 {
 		t.Errorf("verify.pass = %d, want 1", verify.Verdicts.Pass)
+	}
+}
+
+// --- Finding kinds ---
+
+// writeMixedKindEvents writes events with finding_kinds, without the field,
+// and with an empty one, over two tasks and two phases, and returns the
+// events directory.
+func writeMixedKindEvents(t *testing.T) string {
+	t.Helper()
+	eventsDir := filepath.Join(t.TempDir(), "events")
+	const (
+		head = `{"schema":1,"ts":"2026-12-31T00:00:00Z","flow":"standard","cycle":1,"verdict":"pass","findings":{"critical":0,"high":0,"medium":1,"low":2},"triage":{"action_required":0,"worth_considering":0,"dismissed":0},"source":"skill"`
+		old  = `,"slug":"old-task","phase":"self_review"}`
+	)
+	writeTestEvent(t, eventsDir, "2026-07-13-old-task.jsonl", head+old)
+	writeTestEvent(t, eventsDir, "2026-12-31-new-task.jsonl", head+`,"slug":"new-task","phase":"self_review","finding_kinds":{"naming":1,"error-handling":2}}`)
+	writeTestEvent(t, eventsDir, "2026-12-31-new-task.jsonl", head+`,"slug":"new-task","phase":"sync_docs","finding_kinds":{}}`)
+	writeTestEvent(t, eventsDir, "2026-12-31-new-task.jsonl", head+`,"slug":"new-task","phase":"cross_review","finding_kinds":{"error-handling":1,"stale-doc":1}}`)
+	return eventsDir
+}
+
+func TestInsightsCmd_FindingKindsTable(t *testing.T) {
+	eventsDir := writeMixedKindEvents(t)
+
+	out := runInsightsCmd(t, "--events-dir", eventsDir, "--receipts", filepath.Join(eventsDir, "none"))
+
+	if !strings.Contains(out, "=== Events (4 total, 0 lines skipped) ===") {
+		t.Errorf("expected all 4 events to be read, got:\n%s", out)
+	}
+	_, section, found := strings.Cut(out, "=== Finding kinds ===\n\n")
+	if !found {
+		t.Fatalf("expected a finding kinds section, got:\n%s", out)
+	}
+	section, _, _ = strings.Cut(section, "\n\n")
+	var rows []string
+	for line := range strings.Lines(section) {
+		rows = append(rows, strings.Join(strings.Fields(line), " "))
+	}
+	want := []string{"Kind Count", "--- ---", "error-handling 3", "naming 1", "stale-doc 1"}
+	if !slices.Equal(rows, want) {
+		t.Errorf("finding kinds rows = %q, want %q", rows, want)
+	}
+}
+
+func TestInsightsCmd_FindingKindsJSON(t *testing.T) {
+	eventsDir := writeMixedKindEvents(t)
+
+	out := runInsightsCmd(t, "--events-dir", eventsDir, "--receipts", filepath.Join(eventsDir, "none"), "--json")
+
+	var payload struct {
+		TotalEvents  int               `json:"total_events"`
+		FindingKinds []json.RawMessage `json:"finding_kinds"`
+	}
+	if err := json.Unmarshal([]byte(out), &payload); err != nil {
+		t.Fatalf("json.Unmarshal: %v\noutput:\n%s", err, out)
+	}
+	if payload.TotalEvents != 4 {
+		t.Errorf("total_events = %d, want 4", payload.TotalEvents)
+	}
+	var got []string
+	for _, raw := range payload.FindingKinds {
+		var b bytes.Buffer
+		if err := json.Compact(&b, raw); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, b.String())
+	}
+	want := []string{
+		`{"kind":"error-handling","count":3}`,
+		`{"kind":"naming","count":1}`,
+		`{"kind":"stale-doc","count":1}`,
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("finding_kinds = %q, want %q", got, want)
+	}
+}
+
+func TestInsightsCmd_NoFindingKinds(t *testing.T) {
+	eventsDir := filepath.Join(t.TempDir(), "events")
+	writeTestEvent(t, eventsDir, "2026-07-13-old-task.jsonl",
+		`{"schema":1,"slug":"old-task","flow":"standard","phase":"self_review","cycle":1,"verdict":"pass","findings":{"critical":0,"high":0,"medium":1,"low":0},"source":"skill"}`)
+
+	out := runInsightsCmd(t, "--events-dir", eventsDir, "--receipts", filepath.Join(eventsDir, "none"))
+
+	if want := "=== Finding kinds ===\n\n  (no events with finding kinds)\n"; !strings.Contains(out, want) {
+		t.Errorf("expected %q, got:\n%s", want, out)
 	}
 }
 

@@ -66,6 +66,7 @@ var requiredTemplateScripts = []string{
 	"run-verify.sh",
 	"run-static-verify.sh",
 	"run-test.sh",
+	"run-checks.sh",
 	"detect-changed-languages.sh",
 	"detect-languages.sh",
 	"archive-plan.sh",
@@ -221,9 +222,8 @@ func TestTemplateBaseCodexAssetsExist(t *testing.T) {
 		".codex/AGENTS.override.md",
 		".codex/README.md",
 		".codex/agents/doc-maintainer.toml",
+		".codex/agents/implementer.toml",
 		".codex/agents/reviewer.toml",
-		".codex/agents/tester.toml",
-		".codex/agents/verifier.toml",
 		".codex/hooks/README.md",
 		".agents/skills/.gitkeep",
 	}

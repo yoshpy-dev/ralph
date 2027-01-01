@@ -39,7 +39,10 @@
 #      scripts/ case, and an unreadable `.claude/skills/` itself (where the
 #      skills listing find fails, unlike an unreadable child directory,
 #      which the SKILL.md check reports) is reported instead of silently
-#      passing (the last three skipped when running as root).
+#      passing (the last three skipped when running as root). A skill
+#      directory that holds no file at all, as `ralph upgrade` leaves one when
+#      it removes a skill, is no skill and passes; one that lost only its
+#      SKILL.md, or that cannot be read (skipped when running as root), fails.
 #   G. fresh scaffold: `go run ./cmd/ralph init --yes --pack <every pack under
 #      templates/packs/ except _template> <tmp>` (when `go` is available)
 #      installs packs/languages/<name>/ for each of them and passes
@@ -94,7 +97,7 @@ skip() {
 
 # The golden required_files list: the 8 entries outside scripts/ (two of
 # them, .claude/hooks/pre_bash_guard.sh and .claude/hooks/lib_json.sh, are
-# shell scripts) in their current order, followed by the 23 scripts/
+# shell scripts) in their current order, followed by the 25 scripts/
 # entries, ordered here to match internal/scaffold/embed_test.go's
 # requiredTemplateScripts as a readability convention only (the Go test
 # compares both as sets, so reordering either list does not by itself fail
@@ -114,6 +117,7 @@ GOLDEN_ENTRIES=(
   "scripts/run-verify.sh"
   "scripts/run-static-verify.sh"
   "scripts/run-test.sh"
+  "scripts/run-checks.sh"
   "scripts/detect-changed-languages.sh"
   "scripts/detect-languages.sh"
   "scripts/archive-plan.sh"
@@ -370,7 +374,7 @@ JSON
 
 # --- F. the three find-driven loops propagate failures ---------------------
 run_case_f() {
-  local fixture output rc
+  local fixture output rc left
 
   fixture="$(mktemp -d "${TMPDIR:-/tmp}/check-template-loops.XXXXXX")" || {
     fail "F. mktemp -d failed; skipping the loop-propagation cases"
@@ -393,17 +397,54 @@ run_case_f() {
   fi
   rm -f "$fixture/scripts/extra-nonexec.sh"
 
-  # F2: a skill dir without SKILL.md must fail.
-  mkdir -p "$fixture/.claude/skills/broken-skill"
+  # F2: a skill dir that holds files but no SKILL.md must fail, wherever in it
+  # the files are.
+  for left in template.md prompts/notes.md; do
+    mkdir -p "$fixture/.claude/skills/broken-skill/$(dirname "$left")"
+    printf 'left over\n' > "$fixture/.claude/skills/broken-skill/$left"
+    output="$(cd "$fixture" && CI=true sh "$CHECK_TEMPLATE" 2>&1)"
+    rc=$?
+    if [ "$rc" -eq 1 ] && printf '%s\n' "$output" | grep -qxF 'FAIL: Skill missing SKILL.md: .claude/skills/broken-skill'; then
+      pass "F. a skill dir with $left but without SKILL.md is detected and fails"
+    else
+      fail "F. a skill dir with $left but without SKILL.md was NOT detected (exit $rc)"
+      printf '%s\n' "$output" | sed 's/^/    /'
+    fi
+    rm -rf "$fixture/.claude/skills/broken-skill"
+  done
+
+  # F2b: a skill dir with no file in it, what `ralph upgrade` leaves of a
+  # removed skill, must pass, also when it still holds empty directories.
+  mkdir -p "$fixture/.claude/skills/removed-skill" "$fixture/.claude/skills/removed too/prompts"
   output="$(cd "$fixture" && CI=true sh "$CHECK_TEMPLATE" 2>&1)"
   rc=$?
-  if [ "$rc" -ne 0 ] && printf '%s\n' "$output" | grep -qF 'FAIL: Skill missing SKILL.md: .claude/skills/broken-skill'; then
-    pass "F. a skill dir without SKILL.md is detected and fails"
+  if [ "$rc" -eq 0 ] && ! printf '%s\n' "$output" | grep -q '^FAIL:'; then
+    pass "F. skill dirs with no file in them are passed over"
   else
-    fail "F. a skill dir without SKILL.md was NOT detected (exit $rc)"
+    fail "F. a skill dir with no file in it was flagged (exit $rc)"
     printf '%s\n' "$output" | sed 's/^/    /'
   fi
-  rm -rf "$fixture/.claude/skills/broken-skill"
+  rm -rf "$fixture/.claude/skills/removed-skill" "$fixture/.claude/skills/removed too"
+
+  # F2c: a skill dir that cannot be read is not taken for an empty one.
+  # chmod 000 does not block root's own read access, so this only proves
+  # anything as a non-root user.
+  if [ "$(id -u)" -eq 0 ]; then
+    skip "F. unreadable skill dir check skipped (running as root)"
+  else
+    mkdir -p "$fixture/.claude/skills/locked-skill"
+    chmod 000 "$fixture/.claude/skills/locked-skill"
+    output="$(cd "$fixture" && CI=true sh "$CHECK_TEMPLATE" 2>&1)"
+    rc=$?
+    chmod 755 "$fixture/.claude/skills/locked-skill"
+    if [ "$rc" -eq 1 ] && printf '%s\n' "$output" | grep -qxF 'FAIL: Skill missing SKILL.md: .claude/skills/locked-skill'; then
+      pass "F. an unreadable skill dir is reported, not taken for an empty one"
+    else
+      fail "F. an unreadable skill dir was NOT reported (exit $rc)"
+      printf '%s\n' "$output" | sed 's/^/    /'
+    fi
+    rm -rf "$fixture/.claude/skills/locked-skill"
+  fi
 
   # F3: an agent file without a 'tools:' field must fail.
   printf 'name: broken\ndescription: broken\n' > "$fixture/.claude/agents/broken-agent.md"

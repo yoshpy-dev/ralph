@@ -1,14 +1,14 @@
 # docs/insights — Post-Implementation Insight Events
 
-This directory stores structured insight event data emitted by post-implementation
-skills (`/self-review`, `/verify`, `/test`, `/sync-docs`, `/cross-review`) via
-`scripts/insights-append.sh`, and derived by `ralph insights backfill` from existing
-Markdown reports. The events are the primary source for `ralph insights`.
+This directory stores structured insight event data. The post-implementation
+skills (such as `/self-review` and `/cross-review`) and `scripts/run-checks.sh`
+write it via `scripts/insights-append.sh`, and `ralph insights backfill` derives it
+from existing Markdown reports. The events are the primary source for `ralph insights`.
 
 Historical events also include those written by the now-retired Ralph Loop
-autonomous pipeline (`flow: loop`, `source: pipeline`). `ralph insights` continues
-to read these for backward compatibility, but no live writer emits them anymore —
-every currently-written event uses `flow: standard`.
+autonomous pipeline (`flow: loop`, with `source: pipeline`). `ralph insights`
+continues to read these for backward compatibility, but no live writer emits
+`flow: loop` anymore — every currently-written event uses `flow: standard`.
 
 ## Schema v1
 
@@ -20,7 +20,7 @@ Each event is one JSON line appended to a per-task file under `events/`.
 |-------|------|----------|----------------|
 | `schema` | integer | yes | Always `1` for schema v1. Bumps on breaking change. |
 | `ts` | string | yes | ISO8601 UTC timestamp (e.g. `2026-07-13T01:23:45Z`). |
-| `run_id` | string | historical for `source:pipeline`; optional for `source:skill\|backfill` | Per-pipeline-invocation identifier (`<ts>-<pid>`). Historically constant across all events in one `ralph-pipeline.sh` run (that writer is retired). Omitted when written by a skill agent or by `ralph insights backfill` (no single run context). |
+| `run_id` | string | historical for `ralph-pipeline.sh`; optional otherwise | Per-pipeline-invocation identifier (`<ts>-<pid>`). Historically constant across all events in one `ralph-pipeline.sh` run (that writer is retired). Omitted when written by `run-checks.sh`, by a skill agent, or by `ralph insights backfill` (no single run context). |
 | `slug` | string | yes | Task slug (matches plan file basename, e.g. `ralph-insights`). |
 | `flow` | string | yes | `standard` or `loop`. `loop` is historical only (written by the retired Ralph Loop pipeline). All current skill-emitted events use `standard`. |
 | `phase` | string | yes | Phase name: `implement`, `self_review`, `verify`, `test`, `sync_docs`, `cross_review`, `pr`. |
@@ -28,17 +28,70 @@ Each event is one JSON line appended to a per-task file under `events/`.
 | `verdict` | string | yes | `pass`, `fail`, `complete`, `action_required`, or `n/a`. |
 | `findings` | object | yes | `{"critical": N, "high": N, "medium": N, "low": N}`. Use `0` for phases where findings are not applicable. |
 | `triage` | object | yes | `{"action_required": N, "worth_considering": N, "dismissed": N}`. Use `0` for non-cross-review phases. |
-| `driver` | string | historical for `source:pipeline`; optional for `source:skill\|backfill` | `claude` or `codex`. Only ever emitted by the retired pipeline writer; current skill-emitted events omit it. |
-| `requested_model` | string | historical for `source:pipeline`; optional for `source:skill\|backfill` | Model requested for this phase (e.g. `sonnet`, `opus`). Historical field, see `driver`. |
-| `effective_model` | string | historical for `source:pipeline`; optional for `source:skill\|backfill` | Model actually used. Equals `requested_model` for the Claude driver; `codex-default` for the Codex driver. Historical field, see `driver`. |
-| `honored` | boolean | historical for `source:pipeline`; optional for `source:skill\|backfill` | `true` if `effective_model == requested_model`. `false` for Codex driver (known gap). Historical field, see `driver`. |
-| `source` | string | yes | `pipeline` (historical only — written by the now-retired `ralph-pipeline.sh`), `skill` (written by a post-implementation skill agent — the only live writer today), or `backfill` (written by `ralph insights backfill`). |
+| `finding_kinds` | object | optional | Number of findings of each kind, such as `{"error-handling": 2}`. For the findings of `self_review` and `cross_review`; see "Finding kinds". |
+| `driver` | string | historical for `ralph-pipeline.sh`; optional otherwise | `claude` or `codex`. Only ever emitted by the retired pipeline writer; current events omit it. |
+| `requested_model` | string | historical for `ralph-pipeline.sh`; optional otherwise | Model requested for this phase (e.g. `sonnet`, `opus`). Historical field, see `driver`. |
+| `effective_model` | string | historical for `ralph-pipeline.sh`; optional otherwise | Model actually used. Equals `requested_model` for the Claude driver; `codex-default` for the Codex driver. Historical field, see `driver`. |
+| `honored` | boolean | historical for `ralph-pipeline.sh`; optional otherwise | `true` if `effective_model == requested_model`. `false` for Codex driver (known gap). Historical field, see `driver`. |
+| `source` | string | yes | `pipeline` (written by a script: `run-checks.sh` for `verify` and `test`, and, in `flow: loop` events, the now-retired `ralph-pipeline.sh`), `skill` (written by a post-implementation skill agent), or `backfill` (written by `ralph insights backfill`). |
 
 ### Optional fields
 
 Optional fields that are absent are omitted entirely (not emitted as `null`).
 Go readers must tolerate absent optional fields and unknown extra fields
 (forward-compatible with future schema versions).
+
+### Finding kinds
+
+`finding_kinds` says what kinds of mistakes a review found, so that one that
+comes back can be moved into a type, a linter rule, or a test. Take a kind from
+this list first, so that the same mistake always gets the same word:
+
+| Kind | The finding is about |
+|------|----------------------|
+| `spec-gap` | Behavior that differs from the plan or an acceptance criterion, or a part of them that is not done |
+| `naming` | A name that is unclear, misleading, or unlike the names around it |
+| `complexity` | A function, file, or passage that is too long, nested, or hard to follow |
+| `duplication` | The same logic or text, in use in more than one place |
+| `dead-code` | Code, a flag, or a file that nothing uses anymore |
+| `magic-value` | A number or string with no name or reason |
+| `coupling` | Parts that depend on each other's details, or a hidden side effect |
+| `error-handling` | An error that is swallowed, too generic, or has no path |
+| `null-safety` | A missing guard for a nil, empty, or unset value inside the program |
+| `input-validation` | A value from a user, a file, or another program that is not checked where it comes in |
+| `injection` | Untrusted text that a shell, SQL, or HTML takes as code |
+| `access-control` | A missing or wrong check of who the caller is or what they may do |
+| `secret-leak` | A credential or personal data in code, a log, or a message |
+| `path-handling` | Path traversal, a symlink, a relative path, or a space in a path |
+| `concurrency` | A race, a lock, an order of events, or a cancellation |
+| `resource-leak` | A file, process, or temporary directory that is not released |
+| `performance` | Work that is slow, or that uses more memory, disk, or calls than it needs, with nothing left behind |
+| `compatibility` | A break for existing users or old data, or from a different OS, shell, or tool version |
+| `edge-case` | A wrong result at a boundary or for a rare input |
+| `logic-error` | A wrong result in an ordinary case |
+| `misleading-message` | Text the program prints (output, an error, help) that is wrong or unclear |
+| `stale-comment` | A comment inside the code that does not match the code |
+| `stale-doc` | A document, rule, or skill outside the code that does not match the behavior |
+| `test-gap` | A missing test, or a test that does not check what it says |
+| `typo` | A spelling or copy-paste mistake that changes only the text |
+| `unneeded-change` | A change that works but that the task does not need |
+
+When none fits, use a word of your own: lowercase words joined by single
+hyphens, at most 40 characters. `scripts/insights-append.sh` checks only this
+form, not the list.
+
+Each finding has one kind. When two fit, take the one that names the cause:
+`edge-case` and `logic-error` are for a wrong result that no other kind
+explains. Events written before the field existed have no `finding_kinds`, and
+neither does an event with nothing to count. Nothing compares the total of the
+kinds with the counts in `findings`. An event whose `finding_kinds` has another
+form, such as `{"naming": "1"}`, is skipped as a whole, its counts in `findings`
+included.
+
+A count is the sum of what the events say, so one finding can be counted more
+than once: again in a second self-review, or in the cross-review. To see
+whether a kind came back in separate tasks, look at the `slug` of the events
+that carry it.
 
 ### Backfill-only fields
 
@@ -58,7 +111,7 @@ Cross-review triage reports may contain multiple pipeline cycles (each introduce
 Current live event (written by the `/self-review` skill):
 
 ```json
-{"schema":1,"ts":"2026-08-03T01:23:45Z","slug":"ralph-insights","flow":"standard","phase":"self_review","cycle":1,"verdict":"pass","findings":{"critical":0,"high":0,"medium":0,"low":0},"triage":{"action_required":0,"worth_considering":0,"dismissed":0},"source":"skill"}
+{"schema":1,"ts":"2026-08-03T01:23:45Z","slug":"ralph-insights","flow":"standard","phase":"self_review","cycle":1,"verdict":"pass","findings":{"critical":0,"high":0,"medium":1,"low":2},"triage":{"action_required":0,"worth_considering":0,"dismissed":0},"source":"skill","finding_kinds":{"error-handling":2,"naming":1}}
 ```
 
 Historical event (written by the now-retired `ralph-pipeline.sh`; still readable):
@@ -102,6 +155,22 @@ ralph insights --json
 ralph insights backfill [--apply]
 ```
 
+### Finding kinds in the output
+
+`ralph insights` shows a "Finding kinds" table, and `ralph insights --json` has
+the same numbers in `finding_kinds`, a list in the same order:
+
+```json
+"finding_kinds": [
+  {"kind": "error-handling", "count": 3},
+  {"kind": "naming", "count": 1}
+]
+```
+
+The counts are summed over every event and phase. The most frequent kind comes
+first, and kinds with the same count are in name order. The list is `[]` when
+no event has a kind.
+
 ### JSON output sentinel: `honored_rate: -1`
 
 When `ralph insights --json` is used, the aggregate object includes
@@ -115,9 +184,19 @@ do not carry routing fields.
 ## Appending events
 
 Events are written by `scripts/insights-append.sh`, called directly by the
-post-implementation skills (`/self-review`, `/verify`, `/test`,
-`/sync-docs`, `/cross-review`) after each writes its report. `ralph insights backfill`
+post-implementation skills after each writes its report, and by
+`scripts/run-checks.sh` for `verify` and `test`. `ralph insights backfill`
 derives events from existing Markdown reports when live events are missing.
+
+Backfill cannot restore every live event. It reads the `self-review-*`,
+`verify-*`, `test-*`, and `cross-review-triage-*` reports, not the `checks-*`
+report of `scripts/run-checks.sh`, so it cannot supply the `verify` and `test`
+events of a run of that script (`verify-*` and `test-*` reports are from before
+it). For a self-review report it looks only at severities, in the table rows
+that start with one, and records `fail` when there is a `CRITICAL` or `HIGH`
+finding. `/self-review` records `fail` for a `CRITICAL` finding or a criterion
+that is `not met`, so the two can differ: a report with a `not met` criterion
+and no `CRITICAL` or `HIGH` finding is backfilled as `pass`.
 
 ```sh
 scripts/insights-append.sh \
@@ -127,11 +206,17 @@ scripts/insights-append.sh \
   --verdict pass \
   --source skill \
   --cycle auto \
-  --critical 0 --high 0 --medium 0 --low 0
+  --critical 0 --high 0 --medium 1 --low 2 \
+  --kind error-handling=2 --kind naming=1
 ```
 
 Required flags: `--slug`, `--flow`, `--phase`, `--verdict`, `--source`.
-All others are optional (defaults to 0 for counts, omitted for routing fields).
+All others are optional (defaults to 0 for counts, omitted for `finding_kinds`
+and routing fields).
+
+`--kind <kind>=<count>` is given once for each kind. The count is 1 or more. A
+kind of another form, a bad count, or a kind given twice is refused with exit
+code 1, and nothing is written.
 
 `--cycle` takes a number or `auto`. `auto` follows the same rule as
 `/cross-review` step 1: when `active-plan.json` and `cycle-count.json` under

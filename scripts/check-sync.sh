@@ -68,6 +68,7 @@ ROOT_ONLY_EXCLUSIONS=(
   "docs/reports/self-review-"
   "docs/reports/verify-"
   "docs/reports/test-"
+  "docs/reports/checks-"
   "docs/reports/sync-docs-"
   "docs/reports/cross-review-triage-"
   # Pre-rename historical triage reports kept for archival purposes only

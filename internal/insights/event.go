@@ -21,6 +21,12 @@ type Event struct {
 	Honored        bool     `json:"honored"`
 	Source         string   `json:"source"`
 
+	// FindingKinds counts the findings of each kind, such as
+	// {"error-handling": 2}. It is optional: nil in an event without it,
+	// which includes every event written before the field existed. The
+	// recommended kinds are listed in docs/insights/README.md.
+	FindingKinds map[string]int `json:"finding_kinds,omitempty"`
+
 	// SourceReportPath is a backfill-only field (not in the pipeline-emitted
 	// schema). It is documented in docs/insights/README.md backfill section.
 	SourceReportPath string `json:"source_report_path,omitempty"`

@@ -43,6 +43,7 @@ CLAUDE.md
 scripts/run-verify.sh
 scripts/run-static-verify.sh
 scripts/run-test.sh
+scripts/run-checks.sh
 scripts/detect-changed-languages.sh
 scripts/detect-languages.sh
 scripts/archive-plan.sh
@@ -101,6 +102,10 @@ while IFS= read -r script; do
 done < "$tmpdir/scripts.list"
 
 # --- Every skill directory must have a SKILL.md ---
+# A directory with no file anywhere in it is no skill and is passed over:
+# `ralph upgrade` deletes the files of a skill that ralph no longer ships and
+# leaves their directories. When find cannot read the directory, it is not
+# taken for an empty one.
 if [ -d .claude/skills ]; then
   rc=0
   find .claude/skills -mindepth 1 -maxdepth 1 -type d > "$tmpdir/skills.list" || rc=$?
@@ -112,7 +117,11 @@ else
 fi
 while IFS= read -r skill_dir; do
   if [ ! -f "$skill_dir/SKILL.md" ]; then
-    fail "Skill missing SKILL.md: $skill_dir"
+    rc=0
+    find "$skill_dir" ! -type d > "$tmpdir/skill-files.list" || rc=$?
+    if [ "$rc" -ne 0 ] || [ -s "$tmpdir/skill-files.list" ]; then
+      fail "Skill missing SKILL.md: $skill_dir"
+    fi
   fi
 done < "$tmpdir/skills.list"
 

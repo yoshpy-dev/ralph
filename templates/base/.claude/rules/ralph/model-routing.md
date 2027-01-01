@@ -8,9 +8,11 @@ tasks. Delegation timing/order lives in `subagent-policy.md`.
 | Seat group | Model | Agents and typical work |
 |------------|-------|-------------------------|
 | Orchestrator (main session) | session model (user's choice) | planning, decomposition, arbitration, final review |
-| Implementation and verification seats | `opus` | scoped implementation (`implementer`), spec/static verification (`verifier`), test execution (`tester`), design trade-offs, ambiguous root-cause debugging |
-| Review and doc seats | `sonnet` | diff-quality review (`reviewer`), doc sync (`doc-maintainer`) |
+| Implementation and review seats | `opus` | scoped implementation (`implementer`), review of the diff and the acceptance criteria (`reviewer`), design trade-offs, ambiguous root-cause debugging |
+| Doc seat | `sonnet` | doc sync (`doc-maintainer`) |
 | Bulk mechanical work | `haiku` | grep/file inventory, log scanning, large read-only sweeps |
+
+No model runs the static checks or the tests: `./scripts/run-checks.sh` does.
 
 Quality is preserved by plan artifacts, not by model tier: when delegating,
 the prompt must carry acceptance criteria, exact verification commands, and a
@@ -62,9 +64,8 @@ slice's own (`/implement` step 7).
   the post-implementation pipeline fallback).
 
 **Overriding a seat's default:** pass an explicit `model` on the Task call —
-no new env knob. Typical cases: `opus` on the `reviewer` call for a
-security-sensitive diff, or `sonnet` on an `implementer` call for a mechanical
-slice.
+no new env knob. Typical case: `sonnet` on an `implementer` call for a
+mechanical slice.
 
 **Cross-review sync note:** `.claude/skills/cross-review/SKILL.md` and the
 plan advisory of `.claude/skills/plan/SKILL.md` take the other CLI's reviewer

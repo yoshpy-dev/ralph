@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -365,6 +366,113 @@ func TestAggregate_NoEscalationWhenSingleCycle(t *testing.T) {
 
 	if len(agg.Escalations) != 0 {
 		t.Errorf("escalations = %d, want 0 (all events at cycle 1)", len(agg.Escalations))
+	}
+}
+
+// readKindEvents writes one self_review event for each finding_kinds value
+// ("" leaves the field out) and reads them back.
+func readKindEvents(t *testing.T, kinds ...string) ([]Event, ReadStats) {
+	t.Helper()
+	var lines strings.Builder
+	for _, k := range kinds {
+		field := ""
+		if k != "" {
+			field = `"finding_kinds":` + k + `,`
+		}
+		lines.WriteString(`{"schema":1,"slug":"kinds","flow":"standard","phase":"self_review","cycle":1,"verdict":"pass",` +
+			`"findings":{"critical":0,"high":0,"medium":1,"low":0},` + field + `"source":"skill"}` + "\n")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "2026-12-31-kinds.jsonl"), []byte(lines.String()), 0644); err != nil {
+		t.Fatal(err)
+	}
+	events, stats, err := ReadEvents(dir)
+	if err != nil {
+		t.Fatalf("ReadEvents: %v", err)
+	}
+	return events, stats
+}
+
+func TestAggregate_FindingKindsSummedMostFrequentFirst(t *testing.T) {
+	events, stats := readKindEvents(t,
+		`{"naming":1,"error-handling":2}`,
+		"",
+		`{}`,
+		`{"stale-doc":1,"error-handling":1}`,
+	)
+	if stats.SkippedLines != 0 || len(events) != 4 {
+		t.Fatalf("events = %d, skipped = %d; want 4 and 0 (with, without, and with empty kinds)", len(events), stats.SkippedLines)
+	}
+
+	agg := Aggregate(events, stats)
+
+	want := []FindingKindCount{
+		{Kind: "error-handling", Count: 3},
+		{Kind: "naming", Count: 1},
+		{Kind: "stale-doc", Count: 1},
+	}
+	if !slices.Equal(agg.FindingKinds, want) {
+		t.Errorf("FindingKinds = %v, want %v", agg.FindingKinds, want)
+	}
+	if got := agg.PerPhase["self_review"].Findings.Medium; got != 4 {
+		t.Errorf("self_review.findings.medium = %d, want 4 (an event without kinds still counts)", got)
+	}
+}
+
+func TestAggregate_FindingKindCountsBelowOneAreNotAdded(t *testing.T) {
+	events, stats := readKindEvents(t,
+		`{"naming":-3,"typo":0,"error-handling":2}`,
+		`{"error-handling":-1,"stale-doc":1}`,
+	)
+	if stats.SkippedLines != 0 || len(events) != 2 {
+		t.Fatalf("events = %d, skipped = %d; want 2 and 0", len(events), stats.SkippedLines)
+	}
+
+	want := []FindingKindCount{
+		{Kind: "error-handling", Count: 2},
+		{Kind: "stale-doc", Count: 1},
+	}
+	if got := Aggregate(events, stats).FindingKinds; !slices.Equal(got, want) {
+		t.Errorf("FindingKinds = %v, want %v", got, want)
+	}
+}
+
+func TestReadEvents_FindingKindsOfAnotherFormSkipTheEvent(t *testing.T) {
+	for name, kinds := range map[string]string{
+		"a string count":   `{"naming":"1"}`,
+		"a fraction count": `{"naming":1.5}`,
+		"a list":           `["naming"]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			events, stats := readKindEvents(t, kinds, `{"naming":1}`)
+			if len(events) != 1 || stats.SkippedLines != 1 {
+				t.Errorf("events = %d, skipped = %d; want 1 and 1", len(events), stats.SkippedLines)
+			}
+		})
+	}
+}
+
+func TestAggregate_NoFindingKindsIsAnEmptyJSONList(t *testing.T) {
+	for name, kinds := range map[string][]string{
+		"no event":            nil,
+		"no kinds field":      {""},
+		"an empty kinds":      {`{}`},
+		"a null kinds":        {`null`},
+		"both without a kind": {"", `{}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			events, stats := readKindEvents(t, kinds...)
+			if len(events) != len(kinds) {
+				t.Fatalf("events = %d, want %d", len(events), len(kinds))
+			}
+			out, err := json.Marshal(Aggregate(events, stats))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(out), `"finding_kinds":[]`) {
+				t.Errorf("JSON = %s, want \"finding_kinds\":[]", out)
+			}
+		})
 	}
 }
 

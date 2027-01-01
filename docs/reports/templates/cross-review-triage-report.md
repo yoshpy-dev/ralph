@@ -16,18 +16,20 @@
 
 - Active plan:
 - Self-review report:
-- Verify report:
+- Checks report:
 - Implementation context summary:
+
+<!-- Kind: from the list "Finding kinds" in docs/insights/README.md first. -->
 
 ## ACTION_REQUIRED
 
-| # | Reviewer finding | Triage rationale | Affected file(s) |
-|---|-------------------|------------------|-------------------|
+| # | Kind | Reviewer finding | Triage rationale | Affected file(s) |
+|---|------|-------------------|------------------|-------------------|
 
 ## WORTH_CONSIDERING
 
-| # | Reviewer finding | Triage rationale | Affected file(s) |
-|---|-------------------|------------------|-------------------|
+| # | Kind | Reviewer finding | Triage rationale | Affected file(s) |
+|---|------|-------------------|------------------|-------------------|
 
 ## DISMISSED
 

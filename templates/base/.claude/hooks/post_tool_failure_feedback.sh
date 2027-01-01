@@ -17,7 +17,7 @@ count=$((count + 1))
 printf '%s\n' "$count" > "$count_file"
 
 if [ "$count" -ge 3 ]; then
-  msg="There have been multiple tool failures. Stop repeating the same move. Shrink scope, inspect evidence, update the plan, or switch to reviewer or verifier agents."
+  msg="There have been multiple tool failures. Stop repeating the same move. Shrink scope, inspect evidence, update the plan, or switch to the reviewer agent."
   escaped="$(printf '%s' "$msg" | sed 's/"/\\\"/g')"
   printf '{"hookSpecificOutput":{"hookEventName":"PostToolUseFailure","additionalContext":"%s"}}\n' "$escaped"
 fi

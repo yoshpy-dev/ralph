@@ -20,7 +20,9 @@
 #   - A tier-table row naming a backticked word whose agent file was deleted is
 #     ignored rather than failed: a backticked word that is not an agent cannot
 #     be told apart from a removed agent. Deleting an agent file on one side
-#     only is still caught by the root-vs-template comparison.
+#     only is still caught by the root-vs-template comparison, and
+#     tests/test-agent-phase-boundaries.sh fails when model-routing.md names
+#     verifier or tester, the two agents that scripts/run-checks.sh replaced.
 #
 # The self-test section applies one kind of drift at a time to throwaway
 # copies of the real files and asserts the checker fails and names the
@@ -35,7 +37,7 @@ cd "$PROJECT_ROOT"
 ROOT_SIDE=".claude"
 TEMPLATE_SIDE="templates/base/.claude"
 # Mutation target: any agent but implementer, so (a)-(g) never also trip the pin-sentence check.
-TARGET_AGENT="tester"
+TARGET_AGENT="reviewer"
 # Removal target for the cross check: any agent other than TARGET_AGENT, so the cross cases touch two files.
 CROSS_FIXTURE_AGENT="doc-maintainer"
 # Name of the template-only agent added by self-test (i); must not exist on either side.

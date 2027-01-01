@@ -217,9 +217,12 @@ for file in $implement_skill_files; do
   assert_block_contains_exact "$file Completion gate checks each slice's command" \
     "$file" "## Completion gate" "## " \
     "- [ ] Every slice's verification command passed"
-  assert_block_contains_exact "$file Completion gate checks /verify and /test" \
+  assert_block_contains_exact "$file step 12 leaves the full checks to run-checks.sh" \
+    "$file" "12. Before presenting completion" "13. " \
+    "step 13 runs the static checks and the tests right after, with \`./scripts/run-checks.sh\`"
+  assert_block_contains_exact "$file Completion gate asks run-checks.sh for the full checks" \
     "$file" "## Completion gate" "## " \
-    "- [ ] \`/verify\` and \`/test\` (step 13) passed"
+    "- [ ] \`./scripts/run-checks.sh --status\` exited 0 (step 13)"
   assert_block_contains_exact "$file Completion gate names both kinds of checks" \
     "$file" "## Completion gate" "## " \
     "If a slice's verification or the pipeline's checks have not run, say so explicitly instead of claiming done."
@@ -244,9 +247,9 @@ for file in $commit_strategy_files; do
   assert_block_contains_exact "$file Validation Gate runs the slice's command from the plan" \
     "$file" "## Validation Gate" "## " \
     "2. Run the slice's verification command from the plan: the narrowest check that covers the files the slice touches"
-  assert_block_contains_exact "$file Validation Gate leaves the full checks to /verify and /test" \
+  assert_block_contains_exact "$file Validation Gate leaves the full checks to run-checks.sh" \
     "$file" "## Validation Gate" "## " \
-    "The full static and test checks run later, in \`/verify\` and \`/test\`"
+    "The full static and test checks run later, in \`./scripts/run-checks.sh\`"
   assert_joined_lacks_any_case "$file drops run-verify.sh as the slice check" \
     "Run \`./scripts/run-verify.sh\` (or equivalent)" "$file"
 done

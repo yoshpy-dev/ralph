@@ -4,40 +4,42 @@ When and how to delegate work to subagents. Pipeline order is defined in `post-i
 
 ## Post-implementation pipeline for /implement — phase roles
 
-After `/implement` completes, run the post-implementation pipeline through the
-phase-specific subagents below:
+After `/implement` completes, run `./scripts/run-checks.sh`. It runs the static
+checks (`./scripts/run-static-verify.sh`) and the tests
+(`./scripts/run-test.sh`), and no subagent does. Then run
+`./scripts/run-checks.sh --status`, and only when it exits 0, run the rest of
+the post-implementation pipeline through the phase-specific subagents below:
 
 | Step | Subagent | Skill | Purpose |
 |------|----------|-------|---------|
-| 1 | `reviewer` | `/self-review` | Diff quality |
-| 2 | `verifier` | `/verify` | Spec compliance + static analysis |
-| 3 | `tester` | `/test` | Behavioral tests |
-| 4 | `doc-maintainer` | `/sync-docs` | Documentation sync |
+| 1 | `reviewer` | `/self-review` | Diff quality + acceptance criteria |
+| 2 | `doc-maintainer` | `/sync-docs` | Documentation sync |
 
-Steps 1–3 run sequentially (output of one informs the next). Step 4 runs after
-tests pass. After step 4, `/cross-review` runs inline, then `/pr`;
+Step 2 runs once step 1 leaves no CRITICAL finding and every criterion is
+`met`. After step 2, `/cross-review` runs inline, then `/pr`;
 `/cross-review` calls the other CLI's reviewer only when
 `[standard].cross_review` is on and that CLI is available, and otherwise
 records the skip in its triage report.
 Claude Code uses the Task tool with `subagent_type` matching the agent name.
-Codex uses the matching `.codex/agents/` custom agents. Do not fan out steps
-1–3 in parallel; verifier output may rely on self-review context, and tester
-output may rely on verifier scope.
+Codex uses the matching `.codex/agents/` custom agents. Do not run steps 1 and
+2 in parallel: a fix after the review changes what the docs have to say, and
+the sync-docs report names the commit that was reviewed.
 
 ### Execution
 
 ```
+script: run ./scripts/run-checks.sh
+  → it produces docs/reports/checks-*.md
+  → if ./scripts/run-checks.sh --status does not exit 0: fix what the run names
+    and run it again before continuing
+
 reviewer: run /self-review for the current diff against plan <slug>
   → reviewer produces docs/reports/self-review-*.md
-  → if CRITICAL findings: stop and fix before continuing
+  → if CRITICAL findings or a criterion that is not met: stop and fix before
+    continuing; after a fix in code, start again from ./scripts/run-checks.sh
 
-verifier: run /verify against plan <slug>
-  → verifier produces docs/reports/verify-*.md
-  → if fail verdict: stop and fix before continuing
-
-tester: run /test against plan <slug>
-  → tester produces docs/reports/test-*.md
-  → if fail verdict: do NOT proceed to /pr
+doc-maintainer: run /sync-docs against plan <slug>
+  → doc-maintainer produces docs/reports/sync-docs-*.md
 ```
 
 ### Fallback
@@ -66,7 +68,7 @@ evidence, and commit SHA.
 - Trivial single-file edits where the handoff cost exceeds the change cost.
 - Dispatch failure → inline fallback, noted in the report.
 
-The post-implementation pipeline (`reviewer` → `verifier` → `tester` →
+The post-implementation pipeline (`./scripts/run-checks.sh` → `reviewer` →
 `doc-maintainer`) is unchanged and remains the quality floor regardless of
 whether slices were delegated or implemented inline.
 
@@ -82,17 +84,18 @@ whether slices were delegated or implemented inline.
 
 `/cross-review` triage runs in the main context (not delegated to a subagent) because triage accuracy depends on implementation context — knowing *why* the code was written that way, what design decisions were made, what the plan's non-goals are, and what the self-review already addressed. A subagent would lack this context and produce unreliable classifications (more false negatives in DISMISSED, more false positives in ACTION_REQUIRED).
 
-The triage step reads existing artifacts (plan, self-review report, verify report) and produces `docs/reports/cross-review-triage-<slug>.md`. No new subagent definition is needed.
+The triage step reads existing artifacts (plan, self-review report, checks report) and produces `docs/reports/cross-review-triage-<slug>.md`. No new subagent definition is needed.
 
 ## Post-implementation pipeline under Codex
 
 Codex supports subagents and project-scoped custom agents under
 `.codex/agents/`. When ralph runs under Codex in the standard flow
-(`RALPH_PRIMARY_CLI=codex` or detected at runtime), use the matching custom
-agents (`reviewer`, `verifier`, `tester`, `doc-maintainer`) in the canonical
-order. Each agent writes the same reports to `docs/reports/` that the Claude
-Code subagent path produces. This keeps artifact parity for `/cross-review`
-triage, the cycle cap, and `/pr`.
+(`RALPH_PRIMARY_CLI=codex` or detected at runtime), run
+`./scripts/run-checks.sh` as above, then use the matching custom agents
+(`reviewer`, `doc-maintainer`) in the canonical order. Each agent writes the
+same reports to `docs/reports/` that the Claude Code subagent path produces.
+This keeps artifact parity for `/cross-review` triage, the cycle cap, and
+`/pr`.
 
 If Codex cannot dispatch a subagent (tool error, missing agent definition, or
 environment limitation), run that step inline and note the fallback in the
