@@ -557,6 +557,10 @@ else
   reviewed="$(in_repo rev-parse HEAD)"
   found "a report about an earlier review" "$no_commit"
 
+  new_repo fixed-patterns
+  in_repo config --local grep.patternType fixed
+  found "a git that reads patterns as plain text stops nothing" ""
+
   # More than one name of a sync-docs report in the history.
   _own_report="$sync_report"
   _other_report=docs/reports/sync-docs-2026-12-30-other.md

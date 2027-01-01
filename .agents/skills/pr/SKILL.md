@@ -23,7 +23,7 @@ Before creating a PR, confirm ALL of the following:
    }
    synced="$(git log --format=%H -G "$this_review" <reviewed commit>..HEAD -- 'docs/reports/sync-docs-*.md' | tail -n 1)"
    { changed_since <reviewed commit> | grep -vxF -f "$report"
-     if [ -n "$synced" ] && git grep -q "$this_review" HEAD -- "$report"; then changed_since "$synced"
+     if [ -n "$synced" ] && git grep -qG "$this_review" HEAD -- "$report"; then changed_since "$synced"
      else echo "$report: not committed, or about another review"; fi
    } | sort -u
    ```
