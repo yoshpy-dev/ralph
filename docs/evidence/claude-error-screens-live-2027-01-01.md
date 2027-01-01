@@ -1,6 +1,6 @@
 # 新しい画面で止まった座席を `ralph org resume` で続ける、実機の確かめ(2027-01-01、#389)
 
-計画 `docs/plans/active/2027-01-01-resume-new-screen.md` の S6(AC7)の記録。この branch の `a7e719cc` を build した `ralph` を、分離した herdr で動かした。画面の形は、計画の前に採った記録 `claude-error-screens-probe-2027-01-01.md` にある。
+計画 `docs/plans/active/2027-01-01-resume-new-screen.md` の S6(AC7)の記録。この branch のコミット「feat: close the usage limit menu and resume the seat」を build した `ralph` を、分離した herdr で動かした。画面の形は、計画の前に採った記録 `claude-error-screens-probe-2027-01-01.md` にある。
 
 1〜3 は、Esc のあとの待ちの上限が 5 秒だったときの記録である。この結果を受けて上限を 10 秒に延ばし(S7)、同じ日に測り直した。その結果は 4 にある。今の上限は 10 秒である。
 
@@ -103,7 +103,7 @@ failed   b1/w  claude  pressed Esc once to close the usage limit menu, but 5s la
 
 ## 4. 上限を 10 秒にして測り直す(S7)
 
-`6e93d295` に S7 の直し(待ちの上限を 10 秒にする)を入れて build した `ralph` で、2 の偽の API の側と同じ環境を作り直した。座席は 6 つで、3 つは `run_in_background` のコマンド(`sleep 900`)を、3 つは Monitor(`sleep 901`、期限 20 分)を残して、利用上限の選択画面で止めた。観測は並べていない。
+コミット「fix: tell the usage limit menu from a dialog below a quote of it」に S7 の直し(待ちの上限を 10 秒にする)を入れて build した `ralph` で、2 の偽の API の側と同じ環境を作り直した。座席は 6 つで、3 つは `run_in_background` のコマンド(`sleep 900`)を、3 つは Monitor(`sleep 901`、期限 20 分)を残して、利用上限の選択画面で止めた。観測は並べていない。
 
 12 回とも、Esc の前は herdr が `blocked`、`claude agents --json` が `waiting`、`dialog open`。Esc のあとは `idle` か `done` と、`busy` になった。Monitor を残した座席も、背景のコマンドを残した座席と同じ動きである。
 
