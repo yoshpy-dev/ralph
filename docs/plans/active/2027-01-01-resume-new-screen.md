@@ -97,17 +97,20 @@ Claude Code 2.1.357 以降の座席が API エラーか利用上限で止まっ�
 resume の動き。
 
 1. herdr が `blocked`、`idle`、`done` のどれかで、画面が上の選択画面なら進む。`blocked` でほかの画面なら、今までどおり飛ばす
-2. Claude Code 自身の状態が `waiting` なら、`waitingFor` が `dialog open` のときだけ進む。`busy` なら飛ばす。読めないときは画面で決める
+2. Claude Code 自身の状態が `waiting` なら、`waitingFor` が `dialog open` のときだけ進む。`busy` なら、今の規則と同じく、間をあけた 2 回の画面が同じときだけ進む。初めから読めないときは画面で決める
 3. `--dry-run` は `would_resume` と上限の行を出し、何も押さない
 4. pane のロックを取り、1 と 2 をもう一度確かめ、同じ上限の行の選択画面のままなら Esc を 1 回押す
-5. 最大 5 秒、herdr の状態と画面を読み直す。herdr が `idle` か `done` になり、画面が「利用上限で止まった」と読めたら、今の手順で続行の文を打つ
-6. 5 秒たってもそうならなければ、文も Enter も打たない。結果は `failed`、終了コードは 1 で、Esc を押したことと pane の読み方を出す。Esc は 2 回押さない
+5. ロックを持ったまま、最大 5 秒、herdr の状態、画面、Claude Code 自身の状態を読み直す。次のすべてがそろったら、今の手順で続行の文を打つ
+   - herdr が `idle` か `done`
+   - 画面が、押す前と同じ上限の行で「利用上限で止まった」と読める
+   - Claude Code 自身の状態が、Esc のあとの読みで `idle`。`busy` なら、Esc のあとの間をあけた 2 回の画面が同じ。初めから読めなかった座席では、この条件を見ない
+6. 5 秒たってもそろわなければ、文も Enter も打たない。前の `waiting` が残ったとき、別の確認待ちに変わったとき、読めなくなったときも同じ。結果は `failed`、終了コードは 1 で、Esc を押したことと pane の読み方を出す。Esc は 2 回押さない
 7. 続けた座席の `resumed` の記録に、選択画面を閉じたことを残す
 
 ### S5 文書
 
 - 仕様 `docs/specs/2026-11-07-org-seat-resume.md` の FR-2 と FR-3、非機能要件に改訂を足す。`docs/specs/2026-08-01-org-runtime.md` の `usage_limited` にも足す
-- `/director` と `/org` の skill、`.claude/rules/ralph/agent-messaging.md`、`README.md`、`ralph org resume` の help を新しい動きに合わせ、写しをそろえる
+- `/director` と `/org` の skill、`.claude/rules/ralph/agent-messaging.md`、`README.md` を新しい動きに合わせ、写しをそろえる。`ralph org resume` の help は S4 で直す
 - `docs/tech-debt/README.md` に、直さずに残す 3 点(Non-goals の初めの 3 つ)を書く
 
 ### S6 実機の確かめ
@@ -157,6 +160,7 @@ resume の動き。
 - 薄い字の案内は、文の一致でなく色で見分ける。文で見分けると、同じ文を下書きした座席に打ってしまい、文が変わるたびに直すことになる
 - 番号キーと Enter は使わない。選択肢の数と並びが画面によって違い、`Upgrade your plan` を選ぶおそれがある
 - 利用上限の読み方(S3)は FORK 1 の答えを待たずに入れる。読むだけで、何も押さない
+- 計画助言(codex)の指摘を採り、Esc のあとに Claude Code 自身の状態も読み直す条件を S4 と AC6 に入れた。今の resume は一度読んだ `waiting` を保つので、読み直しを決めておかないと、選択画面を閉じただけで止まるか、打たない条件を迂回する実装になる。助言は Esc のあとの `busy` でも打たないことを求めたが、そこは今の `busy` の規則に合わせた。Monitor を残して手番を終えた leader は、止まっていても `busy` と報告され、一律に打たないと leader だけが続かない
 - consult の判定は「直してから進める」だった。指摘を受けて、解除が近い上限でも画面を採り直し、選択画面が 24 時間より先のときだけ開くことを確かめた
 
 ## Acceptance criteria
@@ -166,10 +170,10 @@ resume の動き。
 - [ ] AC3: 前の版の画面の fixture と、それを使う今のテストの期待値を 1 つも変えずに、全部が通る
 - [ ] AC4: 新しい再試行の行(通信断、週の上限、5 時間の上限)を resume は「待ち中」と出し、`send` は打たない。上限の行は `UsageLimitScreen` が利用上限と読み、通信断の行は読まない。返事の文に `retrying in` があるだけの画面では、`send` の判定が変わらない
 - [ ] AC5: 利用上限の選択画面(選択肢が 2 つと 3 つ)を `UsageLimitScreen` が利用上限と読み、見張りが `usage_limited` に数える。フォルダの信頼、hook の確認、許可の確認の画面は、今の判定のまま
-- [ ] AC6: resume が S4 の手順のとおりに動く。Esc は 1 回で、閉じたことを確かめられなければ文を打たない。ロックの下で画面が変われば Esc も押さない
+- [ ] AC6: resume が S4 の手順のとおりに動く。Esc は 1 回で、閉じたことを確かめられなければ文を打たない。ロックの下で画面が変われば Esc も押さない。Esc のあとの Claude Code 自身の状態が `idle`、`busy`(画面が同じ、違う)、`waiting` のまま、別の確認待ち、読めない、初めから読めない、のそれぞれをテストが固定する
 - [ ] AC7: 分離した herdr の実機で次を確かめ、`docs/evidence/` に記録する
   - 通信断で止まった座席が `ralph org resume` で続き、作業を終える。本物の API につなぎ、途中のプロキシを止めて起こす
-  - 利用上限の選択画面で止まった座席に、選択画面を閉じて続行の文が届く。偽の API サーバーで起こす
+  - 利用上限の選択画面で止まった座席に、選択画面を閉じて続行の文が届く。偽の API サーバーで起こす。背景のコマンドを残した座席でも確かめ、Esc の前後の Claude Code 自身の状態を記録する
   - 下書きがある座席と、自動の待ちの座席には何も打たない
   - 本物の利用上限を見られなければ、確かめられなかったと書く
 - [ ] AC8: 仕様、skill、rule、README、help が新しい動きを言い、写しがそろう
@@ -193,7 +197,7 @@ resume の動き。
 ## Test plan
 
 - Unit tests: 採った画面の fixture ごとの判定(API エラー、再試行、選択画面、取り消し、引用)。色の読み(反転と薄い字の組、下書きの 7 通り、色の指定の中の 2 と 7)
-- Integration tests: 偽の herdr で resume を通す。案内、下書き、ロックの下の変化、選択画面を閉じる、閉じない、Esc の失敗、herdr が `blocked` のまま、`--dry-run`。見張りが選択画面の座席を `usage_limited` に数える
+- Integration tests: 偽の herdr で resume を通す。案内、下書き、ロックの下の変化、選択画面を閉じる、閉じない、Esc の失敗、herdr が `blocked` のまま、Esc のあとの herdr・画面・Claude Code 自身の状態の組、`--dry-run`。見張りが選択画面の座席を `usage_limited` に数える
 - Regression tests: 今の resume、send、見張り、status --live のテストを期待値を変えずに通す
 - Edge cases: 画面の幅で案内が 2 行に割れる、選択肢が折り返す、選択画面の上が利用上限でない、codex の座席、headless の director、ansi を読めない herdr の client
 - Evidence to capture: テストの出力。新しい条件を 1 つ外すとテストが落ちることの確かめ
@@ -218,7 +222,7 @@ resume の動き。
 
 ## Progress checklist
 
-- [ ] Plan reviewed
+- [x] Plan reviewed — 計画助言: codex(gpt-6-astra、xhigh)。MEDIUM 1 件を採り、Esc のあとの Claude Code 自身の状態の読み直しを S4 と AC6 に入れた
 - [ ] Plan approved
 - [x] Branch created
 - [ ] Implementation started
