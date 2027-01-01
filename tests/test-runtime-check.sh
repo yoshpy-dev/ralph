@@ -214,15 +214,33 @@ running_of() {
   done < "$1"
 }
 
-# left_of <file> -- those that still run after up to two seconds: a process that
-# was killed needs a moment to go.
+# left_of <file> -- those that still run after up to twenty seconds: a process that
+# was killed needs a moment to go, and a longer one on a loaded computer.
 left_of() {
   local tries=0
-  while [ -n "$(running_of "$1")" ] && [ "$tries" -lt 20 ]; do
+  while [ -n "$(running_of "$1")" ] && [ "$tries" -lt 200 ]; do
     sleep 0.1
     tries=$((tries + 1))
   done
   running_of "$1"
+}
+
+# from_mark <start of the clock> <file> -- a sed command that lets the clock of a
+# script wait, at most a minute, until <file> is there. A shortened limit then
+# counts from where the case needs it, however long the computer took to get there.
+from_mark() {
+  # shellcheck disable=SC2016 # for the script
+  printf 's~^  %s$~  tries=0; until [ -e "%s" ] || [ "$tries" -ge 600 ]; do sleep 0.1; tries=$((tries + 1)); done; %s~' \
+    "$1" "$2" "$1"
+}
+
+# counted_from <name> <script> <file> -- the clock of the script did wait for the
+# file, and the app did make it. Without this, a case whose clock no longer waits
+# would go back to depending on the speed of the computer, and nobody would see.
+counted_from() {
+  local made=no
+  if [ -e "$3" ]; then made=yes; fi
+  assert_eq "$1: the limit counted from the mark of the app" "1|yes" "$(grep -c 'until \[ -e' "$2")|$made"
 }
 
 # new_checked_repo -- a Next.js app with the stand-in check, all committed.
@@ -725,6 +743,7 @@ proofs_of() { cat "$(git -C "$1" rev-parse --absolute-git-dir)/ralph/runtime-che
 new_checked_repo
 refused_proof() {
   put app "$2"
+  rm -f "$repo/hang.pid"
   rc_run prove "$CHECK" search
   assert_eq "E. $1: refused" 1 "$rc"
   assert_has "E. $1: says why" "$3" "$err"
@@ -749,15 +768,16 @@ rm "$repo/$CHECK_DIR/a\"b.mjs"
 script_to_run="$area/scripts/runtime-check.sh"
 mkdir "$area/scripts"
 cp "$SCRIPT" "$REPO_ROOT/scripts/ralph-common.sh" "$area/scripts/"
-sed -e 's/^PROVE_LIMIT=.*/PROVE_LIMIT=1/' -e 's/^END_LIMIT=.*/END_LIMIT=3/' "$SCRIPT" > "$script_to_run"
+sed -e 's/^PROVE_LIMIT=.*/PROVE_LIMIT=1/' -e "$(from_mark ran=0 "$repo/hang.pid")" "$SCRIPT" > "$script_to_run"
 started="$(date +%s)"
 refused_proof "the check does not end" hang "stopped"
 ended="$(date +%s)"
-if [ "$((ended - started))" -lt 20 ]; then
+if [ "$((ended - started))" -lt 120 ]; then # the check would go on for 300s
   pass "E. a check that does not end is stopped at the limit"
 else
   fail "E. a check that does not end took $((ended - started))s"
 fi
+counted_from "E. the check does not end" "$script_to_run" "$repo/hang.pid"
 assert_eq "E. no process of the stopped check is left" "" "$(left_of "$repo/hang.pid")"
 refused_proof "the check starts more when it is asked to end" hang-starts-more "stopped"
 assert_eq "E. it did start one more" 2 "$(wc -l < "$repo/hang.pid" | tr -d ' ')"
@@ -769,7 +789,7 @@ put app hang
 (cd "$repo" && exec "$SCRIPT" prove "$CHECK" search > /dev/null 2>&1) &
 prove_pid=$!
 waited=0
-while [ "$(wc -l 2> /dev/null < "$repo/hang.pid" | tr -d ' ')" != 2 ] && [ "$waited" -lt 100 ]; do
+while [ "$(wc -l 2> /dev/null < "$repo/hang.pid" | tr -d ' ')" != 2 ] && [ "$waited" -lt 600 ]; do
   sleep 0.1
   waited=$((waited + 1))
 done
@@ -1313,9 +1333,10 @@ run_hook
 silent "outside a repository"
 }
 
-# The samples of the skill. Each runs as it is, except for its time limits, with
-# a stand-in app that the file app tells what to do, as above. The apps write
-# their process ids into the file pids.
+# The samples of the skill. Each runs as it is, with a stand-in app that the file
+# app tells what to do, as above. The apps write their process ids into the file
+# pids. Only a case that wants to see a time limit end the check shortens it, and
+# then from_mark keeps the time that the app needs to get there out of it.
 
 SAMPLES="$REPO_ROOT/.claude/skills/runtime-check/samples"
 CLI_CHECK=.ralph/local/test.d/runtime-check-cli.sh
@@ -1328,8 +1349,8 @@ use_sample() {
   shift 2
   mkdir -p "$repo/.ralph/local/test.d" "$repo/.ralph/local/runtime-check" "$area/tmp"
   cp "$SAMPLES/drive-terminal" "$repo/.ralph/local/runtime-check/"
-  sed -e 's/^START_LIMIT=.*/START_LIMIT=30/' -e 's/^TOTAL_LIMIT=.*/TOTAL_LIMIT=60/' "$@" \
-    "$SAMPLES/$sample" > "$repo/$used"
+  if [ "$#" -eq 0 ]; then set -- -e ''; fi
+  sed "$@" "$SAMPLES/$sample" > "$repo/$used"
   chmod +x "$repo/$used"
 }
 
@@ -1338,6 +1359,7 @@ use_sample() {
 run_sample() {
   local began
   : > "$repo/pids"
+  rm -f "$repo/reached"
   began="$(date +%s)"
   out="$(cd "$repo" && PATH="$repo/bin:$PATH" TMPDIR="$area/tmp" "./$used" 2>&1)"
   rc=$?
@@ -1373,9 +1395,11 @@ logs_shown() { printf '%s\n' "$out" | LC_ALL=C sed -n 's/^  \([^ ]*\.log\) | .*/
 # kept <file> -- what the check in use kept of its last failure.
 kept() { cat "$repo/.harness/state/runtime-check/$(basename "$used" .sh)/$1" 2>&1; }
 
-# in_time <name> <seconds>
+# in_time <name> [<seconds>] -- the check ended long before the app would have: the
+# apps that hang do so for ten minutes, or for good. A loaded computer takes its
+# time too.
 in_time() {
-  if [ "$took" -le "$2" ]; then pass "$section. $1"; else fail "$section. $1: took ${took}s"; fi
+  if [ "$took" -le "${2:-120}" ]; then pass "$section. $1"; else fail "$section. $1: took ${took}s"; fi
 }
 
 # --- P. the sample server.sh -------------------------------------------------
@@ -1409,6 +1433,12 @@ if mode == "crashes":
 if mode == "stubborn":
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
 items = []
+asked = 0
+
+
+def reached():
+    """The app is where the case needs it: a shortened limit counts from here."""
+    open(root + "/reached", "w").close()
 
 
 class App(http.server.BaseHTTPRequestHandler):
@@ -1418,9 +1448,14 @@ class App(http.server.BaseHTTPRequestHandler):
         self.wfile.write(text.encode())
 
     def do_GET(self):
+        global asked
+        asked += 1
         if mode == "silent":
+            reached()
             time.sleep(600)
         if mode == "error":
+            if asked == 2:  # so the check has taken in the first answer
+                reached()
             self.answer(500, "no database")
         elif self.path == "/items":
             self.answer(200, "".join(item + "\n" for item in items))
@@ -1432,6 +1467,7 @@ class App(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         item = self.rfile.read(int(self.headers["Content-Length"])).decode()
         if mode == "hangs":
+            reached()
             time.sleep(600)
         if mode == "refuses":
             self.answer(500, "no database")
@@ -1469,7 +1505,7 @@ ok: add-item"
 assert_eq "P. the logs of the broken feature and of the app are shown" "app.log step-home.log " "$(logs_shown)"
 assert_has "P. the output of the broken feature is kept" "got \"<h1>Things</h1>" "$(kept step-home.log)"
 sample_ends "the app ends at once" ends 3 "app did not start: it ended before it answered: no database"
-in_time "an app that ends at once is not waited for" 20
+in_time "an app that ends at once is not waited for" 50 # less than START_LIMIT
 
 # The last line of what an app says when it crashes is often not the reason.
 crash_gives() { # <name> <reason>; the last words come from standard input
@@ -1547,17 +1583,20 @@ section_Q() {
 echo "Q. the sample server.sh: limits, signals, and tools"
 section=Q
 
-new_server_repo -e 's/^START_LIMIT=.*/START_LIMIT=2/'
-over="still not done at the time limit (2s to start, 60s in all)"
+new_server_repo -e 's/^START_LIMIT=.*/START_LIMIT=2/' -e "$(from_mark seconds=0 reached)"
+over="still not done at the time limit (2s to start, 300s in all)"
 sample_ends "the app starts and never answers" silent 3 "app did not start: $over"
-in_time "the limit for the start ends the wait" 20
+counted_from "Q. the app starts and never answers" "$repo/$used" "$repo/reached"
+in_time "the limit for the start ends the wait"
 sample_ends "the app answers with errors only" error 3 "app did not start: $over"
+counted_from "Q. the app answers with errors only" "$repo/$used" "$repo/reached"
 assert_has "Q. the last answer is shown" "500" "$(printf '%s\n' "$out" | grep 'answer.log |')"
 
-new_server_repo -e 's/^TOTAL_LIMIT=.*/TOTAL_LIMIT=6/'
+new_server_repo -e 's/^TOTAL_LIMIT=.*/TOTAL_LIMIT=2/' -e "$(from_mark seconds=0 reached)"
 sample_ends "the app stops answering" hangs 1 "ok: home
-broken: add-item: still not done at the time limit (30s to start, 6s in all)"
-in_time "the limit for all ends the wait" 25
+broken: add-item: still not done at the time limit (60s to start, 2s in all)"
+counted_from "Q. the app stops answering" "$repo/$used" "$repo/reached"
+in_time "the limit for all ends the wait"
 
 new_server_repo
 sample_ends "the app ignores the request to end" stubborn 0 "ok: home
@@ -1569,7 +1608,7 @@ put app silent
 (cd "$repo" && PATH="$repo/bin:$PATH" TMPDIR="$area/tmp" exec "./$used" > "$area/out" 2>&1) &
 pid=$!
 waited=0
-while [ "$(wc -l < "$repo/pids" | tr -d ' ')" != 2 ] && [ "$waited" -lt 100 ]; do
+while [ "$(wc -l < "$repo/pids" | tr -d ' ')" != 2 ] && [ "$waited" -lt 600 ]; do
   sleep 0.1
   waited=$((waited + 1))
 done
@@ -1590,7 +1629,7 @@ if pid == 0:
     with open(sys.argv[2], "w") as out:
         check = subprocess.Popen(sys.argv[1], stdin=subprocess.DEVNULL, stdout=out, preexec_fn=os.setpgrp)
         try:
-            code = check.wait(timeout=30)
+            code = check.wait(timeout=120)
         except subprocess.TimeoutExpired:
             os.killpg(check.pid, signal.SIGKILL)
             code = 124
@@ -1614,7 +1653,7 @@ chmod +x "$repo/bin/ps"
 put app ok
 run_sample
 assert_eq "Q. a check that cannot use ps still ends" 0 "$rc"
-in_time "a check that cannot use ps does not wait for the app" 20
+in_time "a check that cannot use ps does not wait for the app"
 # shellcheck disable=SC2016 # for the other shell
 if [ -n "$(sh -c 'echo "${BASH_VERSION:-}"')" ]; then
   leaves_nothing "a check that cannot use ps"
@@ -1714,9 +1753,9 @@ case "$mode $1" in
   "no-version --version") echo "cannot read the settings" >&2; exit 1 ;;
   "fails convert") echo "cannot read items.csv" >&2; exit 7 ;;
   "fails4 convert") echo "cannot read items.csv" >&2; exit 4 ;;
-  "hangs convert") sleep 600 ;;
+  "hangs convert") : > "@ROOT@/reached"; sleep 600 ;;
   "leaves convert") sh -c 'sleep 600 & echo "$!" | tee -a "@ROOT@/pids" > "@ROOT@/left"' ;;
-  "silent setup") sleep 600 ;;
+  "silent setup") : > "@ROOT@/reached"; sleep 600 ;;
 esac
 case "$1" in
   --version) echo "demo 1.0" ;;
@@ -1795,12 +1834,14 @@ else
   kill -KILL "$(cat "$repo/left")"
 fi
 
-new_cli_repo -e 's/^TOTAL_LIMIT=.*/TOTAL_LIMIT=6/'
-over="still not done at the time limit (30s to start, 6s in all)"
+new_cli_repo -e 's/^TOTAL_LIMIT=.*/TOTAL_LIMIT=2/' -e "$(from_mark seconds=0 reached)"
+over="still not done at the time limit (60s to start, 2s in all)"
 sample_ends "a feature does not end" hangs 1 "broken: convert: $over"
+counted_from "R. a feature does not end" "$repo/$used" "$repo/reached"
 sample_ends "the program does not ask" silent 1 "ok: convert
 broken: setup: $over"
-in_time "the limit for all ends the wait" 25
+counted_from "R. the program does not ask" "$repo/$used" "$repo/reached"
+in_time "the limit for all ends the wait"
 
 new_cli_repo
 mv "$repo/bin/go" "$area/"
@@ -1911,11 +1952,6 @@ wait Which size
 type 12
 key enter
 wait size 12" python3 menu
-drives "the text of the step before is gone" 1 \
-  'expected "> red" on the screen within 2s, got "> blue"' "wait > red
-key down
-wait > blue
-wait > red" --limit 2 python3 menu
 
 shows() { # <name> <text> <what a program writes, for printf>
   drives "$1" 0 "$2" "wait $2" sh -c "printf '$3'"
@@ -2022,9 +2058,9 @@ while not answer.endswith(end.encode()):
     answer += os.read(0, 16)
 print("\r\nanswer", answer[2:-1].decode())
 EOF
-drives "the cursor's place is answered" 0 "answer 1;3" "wait answer" --limit 20 python3 asks 6n R
-drives "the terminal's state is answered" 0 "answer 0" "wait answer" --limit 20 python3 asks 5n n
-drives "the kind of terminal is answered" 0 "answer ?1;2" "wait answer" --limit 20 python3 asks c c
+drives "the cursor's place is answered" 0 "answer 1;3" "wait answer" python3 asks 6n R
+drives "the terminal's state is answered" 0 "answer 0" "wait answer" python3 asks 5n n
+drives "the kind of terminal is answered" 0 "answer ?1;2" "wait answer" python3 asks c c
 
 drives "the program ends too early" 1 \
   'expected "Name" on the screen, but the program ended with exit code 5; it showed "no settings"' \
@@ -2035,8 +2071,6 @@ drives "the exit code that was asked for" 0 "done" "wait done" --exit 5 sh -c 'e
 drives "the program is not there" 1 \
   'expected "x" on the screen, but the program ended with exit code 127; it showed "cannot run no-such-program: No such file or directory"' \
   "wait x" no-such-program
-drives "the program does not end" 1 'expected the program to end within 3s; it showed "ready"' \
-  "wait ready" --limit 3 sh -c 'echo ready; read -r line'
 drives "a step that does not exist" 2 'drive-terminal: step 2: unknown step "press"' "wait a
 press enter" sh -c 'echo started > started'
 drives "a key that does not exist" 2 'drive-terminal: step 1: unknown key "return"' "key return" \
@@ -2049,9 +2083,23 @@ assert_eq "S. Ctrl-C reaches the program" 0 "$rc"
 
 # Programs that do not end when they are asked to.
 mkdir -p "$area/tmp"
-drive "wait ready" --limit 1 sh -c 'trap "" HUP TERM; echo $$ >> pids; sleep 600 & echo $! >> pids; echo ready; wait; wait'
-assert_eq "S. a stubborn program is a failure" 1 "$rc"
-leaves_nothing "a stubborn program and its child"
+stubborn() {
+  drive "wait ready" --limit 15 sh -c 'trap "" HUP TERM; echo $$ >> pids; sleep 600 & echo $! >> pids; echo ready; wait; wait'
+  assert_eq "S. a stubborn program is a failure" '1|expected the program to end within 15s; it showed "ready"' "$rc|$last"
+  leaves_nothing "a stubborn program and its child"
+}
+# These reach their limit. It counts from the start, so it leaves the program time
+# to get to its text, and they wait for it side by side.
+stubborn > "$area/stubborn" &
+drives "the program does not end" 1 'expected the program to end within 15s; it showed "ready"' \
+  "wait ready" --limit 15 sh -c 'echo ready; read -r line' > "$area/does-not-end" &
+drives "the text of the step before is gone" 1 \
+  'expected "> red" on the screen within 15s, got "> blue"' "wait > red
+key down
+wait > blue
+wait > red" --limit 15 python3 menu > "$area/gone" &
+wait
+cat "$area/stubborn" "$area/does-not-end" "$area/gone"
 : > "$repo/pids"
 drive "wait ready" sh -c 'sleep 600 & echo $! >> pids; echo ready'
 assert_eq "S. a program that leaves a child ends" 0 "$rc"
