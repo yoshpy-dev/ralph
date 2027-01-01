@@ -30,7 +30,7 @@
 - `docs/specs/`: spec files produced by `/spec`
 - `docs/plans/active/`: in-flight plans
 - `docs/plans/archive/`: completed plans
-- `docs/reports/`: self-review, verify, test, sync-docs, cross-review triage, and walkthrough reports
+- `docs/reports/`: checks, self-review, sync-docs, cross-review triage, and walkthrough reports
 - `docs/quality/`: definition of done and gates
 - `docs/tech-debt/`: known debt and follow-ups
 - `docs/evidence/`: what counts as evidence
@@ -47,9 +47,7 @@
 - `.claude/skills/implement/`: create branch and execute plans interactively (auto)
 - `.claude/skills/org/`: autonomous multi-seat execution via `ralph org` verbs (auto)
 - `.claude/skills/director/`: promote the current session to the director of every feature org, or run as the headless director that `ralph org director start` launches in herdr or with `[org.director].launch_cmd` in a terminal that command opens; it registers with `ralph org director attach` (promotion), handles the org inbox, and reports progress (auto)
-- `.claude/skills/self-review/`: self-review diff quality (auto)
-- `.claude/skills/verify/`: spec compliance and static analysis (auto)
-- `.claude/skills/test/`: behavioral tests (auto)
+- `.claude/skills/self-review/`: self-review diff quality and each acceptance criterion (auto)
 - `.claude/skills/cross-review/`: cross-model second opinion via the other agent (Claude → Codex; Codex → Claude) (auto; calls the reviewer only when `[standard].cross_review` is on and that CLI is available, otherwise records the skip)
 - `.claude/skills/pr/`: create PRs, archive plans, hand off (auto)
 - `.claude/skills/sync-docs/`: documentation sync (auto)
@@ -61,7 +59,7 @@
 ## Extensions
 
 - `packs/languages/`: stack-specific rules and verification
-- `scripts/`: init/bootstrap/install (`init-project.sh`, `bootstrap.sh`, `install.sh`), plan creation and archival (`new-feature-plan.sh`, `archive-plan.sh`), branch/worktree/PR guards (`branch-name.sh`, `ralph-worktree.sh`, `ensure-pr-ready.sh`, `ensure-pr-title-prefix.sh`), verification (`run-verify.sh`, `run-static-verify.sh`, `run-test.sh`, `verify.local.sh`), CI and drift checks (`check-coverage.sh`, `check-pipeline-sync.sh`, `check-skill-sync.sh`, `check-sync.sh`, `check-template.sh`, `check-template-purity.sh`), secret and commit safety (`secret-scan.sh`, `secret-scan-branch.sh`, `pre-commit-secret-guard.sh`, `commit-msg-guard.sh`, `prepare-commit-msg-secret-guard.sh`, `pre-merge-commit-secret-guard.sh`), language detection (`detect-languages.sh`, `detect-changed-languages.sh`), language pack creation (`new-language-pack.sh`), plan visual review page open/screenshot/lint/approval digest (`plan-visual.sh`), draw.io figure check/page embed/PNG export (`drawio-figures.sh`), the settings reader (`ralph-config.sh`: `ralph_setting <key>` and `ralph_setting_or_fail <key>` read a key of `ralph.toml` and `ralph.local.toml` with `ralph config get`, `[standard].max_pipeline_cycles` and the `[reviewer]` keys for the skills, and the keys only `ralph.local.toml` may set, `[plan_visual]`, `[standard].base_branch`, and `[verify]`, for `plan-visual.sh`, `xreview-helpers.sh`, `detect-changed-languages.sh`, and `run-verify.sh`) and cross-review and shared helpers (`xreview-helpers.sh`, `ralph-common.sh`), skills-mirror generation (`sync-skills.sh`), artifact retention (`gc-artifacts.sh`), insight events (`insights-append.sh`), Codex availability check (`codex-check.sh`)
+- `scripts/`: init/bootstrap/install (`init-project.sh`, `bootstrap.sh`, `install.sh`), plan creation and archival (`new-feature-plan.sh`, `archive-plan.sh`), branch/worktree/PR guards (`branch-name.sh`, `ralph-worktree.sh`, `ensure-pr-ready.sh`, `ensure-pr-title-prefix.sh`), verification (`run-verify.sh`, `run-static-verify.sh`, `run-test.sh`, `verify.local.sh`; `run-checks.sh` runs the static checks and the tests for the standard flow, records the result, and answers `--status` and `--pr-gate`), CI and drift checks (`check-coverage.sh`, `check-pipeline-sync.sh`, `check-skill-sync.sh`, `check-sync.sh`, `check-template.sh`, `check-template-purity.sh`), secret and commit safety (`secret-scan.sh`, `secret-scan-branch.sh`, `pre-commit-secret-guard.sh`, `commit-msg-guard.sh`, `prepare-commit-msg-secret-guard.sh`, `pre-merge-commit-secret-guard.sh`), language detection (`detect-languages.sh`, `detect-changed-languages.sh`), language pack creation (`new-language-pack.sh`), plan visual review page open/screenshot/lint/approval digest (`plan-visual.sh`), draw.io figure check/page embed/PNG export (`drawio-figures.sh`), the settings reader (`ralph-config.sh`: `ralph_setting <key>` and `ralph_setting_or_fail <key>` read a key of `ralph.toml` and `ralph.local.toml` with `ralph config get`, `[standard].max_pipeline_cycles` and the `[reviewer]` keys for the skills, and the keys only `ralph.local.toml` may set, `[plan_visual]`, `[standard].base_branch`, and `[verify]`, for `plan-visual.sh`, `xreview-helpers.sh`, `detect-changed-languages.sh`, and `run-verify.sh`) and cross-review and shared helpers (`xreview-helpers.sh`, `ralph-common.sh`), skills-mirror generation (`sync-skills.sh`), artifact retention (`gc-artifacts.sh`), insight events (`insights-append.sh`), Codex availability check (`codex-check.sh`)
 - `.github/workflows/`: CI checks (verify.yml, check-template.yml) and release automation (release.yml for goreleaser)
 
 ## Tests
@@ -72,7 +70,7 @@
 ## Runtime state
 
 - `.harness/state/`: transient markers and summaries
-- `.harness/state/standard-pipeline/`: standard-flow post-implementation pipeline cycle-cap state (`active-plan.json`, `cycle-count.json`)
+- `.harness/state/standard-pipeline/`: standard-flow post-implementation pipeline cycle-cap state (`active-plan.json`, `cycle-count.json`) and the result of `scripts/run-checks.sh` (`checks-result`)
 - `.harness/state/plan-visual/`: `/plan` visual review page (`<slug>.html`), the draw.io files its figures are made from (`<slug>/<figure-id>.drawio`; none when they are drawn as inline SVG), and its screenshots (`*.png`); not committed
 - `.harness/state/org/`: org runtime manifest, saga records, receipts, watchdog state; one ledger in the main worktree, shared by its linked worktrees (resolution order in the `/org` skill's prerequisites)
 - `.harness/logs/`: local logs

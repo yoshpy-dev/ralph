@@ -73,12 +73,11 @@ either.
 Codex role definitions live in `.codex/agents/`:
 
 - `implementer` — scoped implementation worker; receives structured handoff from the orchestrator during `/implement` step 6; stages only handoff-listed paths, runs the slice's verification command from the plan, does a mechanical self-check on the staged diff (unnecessary changes, typos and copy-paste errors, debug leftovers, secrets, and files outside the slice), and returns a report with the self-check result and commit-boundary evidence. Like the other Codex custom agents, no per-agent model is pinned here — the Claude Code counterpart (`.claude/agents/implementer.md`) takes its model from its frontmatter, with the tier table in `.claude/rules/ralph/model-routing.md`; Codex runs follow the session/config model
-- `reviewer` — diff quality only (post-implementation)
-- `verifier` — acceptance criteria, docs drift, and static checks (post-implementation)
-- `tester` — behavioral tests and failure analysis (post-implementation)
+- `reviewer` — diff quality and each acceptance criterion (post-implementation)
 - `doc-maintainer` — plans, docs, templates, and reports (post-implementation)
 
-The standard Codex flow uses `reviewer`, `verifier`, `tester`, and
+The standard Codex flow runs `./scripts/run-checks.sh` (the static checks and
+the tests; no agent does), then uses `reviewer` and
 `doc-maintainer` in the canonical post-implementation order. If Codex cannot
 dispatch a subagent, run that step inline and record the fallback in the report.
 

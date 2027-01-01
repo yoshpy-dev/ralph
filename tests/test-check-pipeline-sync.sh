@@ -3,8 +3,9 @@
 # pipeline: scripts/run-checks.sh, /self-review, /sync-docs, /cross-review, /pr.
 #
 #   A. scripts/check-pipeline-sync.sh passes for that order and fails when the
-#      rule, post-implementation-pipeline.md, goes back to the old one. It runs
-#      on throwaway copies of the files it reads.
+#      rule, post-implementation-pipeline.md, or a file that refers to the order
+#      goes back to the old one. It runs on throwaway copies of the files it
+#      reads.
 #   B. The skills /implement, /cross-review, and /pr follow the order on every
 #      face: they start with the script, start again from it after a fix, and
 #      ask its PR gate before the pull request is made.
@@ -40,15 +41,27 @@ fail() {
 
 # --- A. scripts/check-pipeline-sync.sh ------------------------------------------
 
-# new_copy NAME — a directory with the files the check reads. Sets copy.
+# The files that refer to the order, as the check lists them.
+REFS='.claude/skills/implement/SKILL.md
+.claude/skills/cross-review/SKILL.md
+.claude/rules/ralph/subagent-policy.md
+.claude/rules/ralph/ralph-workflow.md
+.codex/AGENTS.override.md
+docs/quality/definition-of-done.md
+README.md
+AGENTS.md'
+
+# The files the check reads, as they are in the repository.
+for _file in "$RULE" $REFS; do
+  mkdir -p "$_tmp/files/$(dirname "$_file")"
+  cp "$_file" "$_tmp/files/$_file"
+done
+
+# new_copy NAME — a fresh directory with the files the check reads. Sets copy.
 new_copy() {
   copy="$_tmp/$1"
-  for _file in "$RULE" .claude/rules/ralph/subagent-policy.md \
-    .claude/skills/implement/SKILL.md .claude/skills/cross-review/SKILL.md \
-    docs/quality/definition-of-done.md README.md AGENTS.md; do
-    mkdir -p "$copy/$(dirname "$_file")"
-    cp "$_file" "$copy/$_file"
-  done
+  rm -rf "$copy"
+  cp -R "$_tmp/files" "$copy"
 }
 
 # edit FILE SED_SCRIPT — change FILE of the copy. The edit has to change
@@ -107,9 +120,55 @@ new_copy no-rule
 rm "$copy/$RULE"
 expect "a missing rule fails" 1 "FAIL: Canonical source missing: $RULE"
 
-new_copy no-reference
-rm "$copy/docs/quality/definition-of-done.md"
-expect "a missing file that refers to the order fails" 1 "FAIL: Referenced file missing: docs/quality/definition-of-done.md"
+for ref in $REFS; do
+  new_copy no-reference
+  rm "$copy/$ref"
+  expect "$ref: a missing file that refers to the order fails" 1 "FAIL: Referenced file missing: $ref"
+
+  new_copy no-script-named
+  edit "$ref" 's/run-checks/another-script/g'
+  expect "$ref: a file that does not name run-checks fails" 1 \
+    "FAIL: $ref: missing pipeline step reference(s): run-checks"
+done
+
+# back DESC FILE TEXT — with TEXT, a form of the old order, in FILE, the check
+# fails and names FILE.
+back() {
+  new_copy back
+  printf '\n%s\n' "$3" >> "$copy/$2"
+  expect "$2: $1" 1 "FAIL: $2: the old order, self-review → verify, is still there"
+}
+
+# The forms the old order had in these files, and the ASCII arrow.
+# shellcheck disable=SC2016 # the backticks and the dollar signs are Markdown
+{
+  back "the old order with slashes" docs/quality/definition-of-done.md "$OLD_ORDER"
+  back "the old order without slashes" README.md \
+    '| Evidence-backed pipeline (self-review → verify → test → sync-docs → cross-review) | ad hoc |'
+  back "the old order with dollar signs" README.md '→ $self-review → $verify → $test → $sync-docs'
+  back "the old order in a flowchart" README.md '    C --> E["/self-review"]
+    E --> F["/verify"]
+    F --> G["/test"]'
+  back "the old order in a list, in bold" README.md '4. **Self-review** (auto — `/self-review`) — diff quality artifact.
+5. **Verify** (auto — `/verify`) — spec compliance + static analysis.'
+  back "the old order in a list" AGENTS.md '4. Self-review (auto — via `reviewer` subagent, or pipeline-internal)
+5. Verify (auto — via `verifier` subagent, or pipeline-internal)'
+  back "the old order in backticks" .claude/rules/ralph/ralph-workflow.md \
+    '  (`/self-review` → `/verify` → `/test` → `/sync-docs`), then `/cross-review`'
+  back "the old order over a line break" .codex/AGENTS.override.md '  ralph post-implementation pipeline (`self-review` →
+  `verify` → `test` → `sync-docs`).'
+  back "the old order of the agents" .claude/rules/ralph/subagent-policy.md \
+    'The pipeline (`reviewer` → `verifier` → `tester` → `doc-maintainer`) is unchanged.'
+  back "the old order with an ASCII arrow" .claude/skills/implement/SKILL.md '/self-review -> /verify -> /test'
+  back "the old order in capitals" .claude/skills/cross-review/SKILL.md 'Self-review → Verify → Test'
+}
+
+new_copy not-the-old-order
+# shellcheck disable=SC2016 # the backticks are Markdown
+printf '\n%s\n' '1. Verify the download.
+2. After `/self-review` → `./scripts/run-static-verify.sh` runs the static checks only.
+3. self-review, verify.' >> "$copy/README.md"
+expect "other lines with verify in them pass" 0 "[ok] README.md: all pipeline steps referenced"
 
 for step in self-review sync-docs cross-review; do
   new_copy "without-$step"
@@ -117,6 +176,16 @@ for step in self-review sync-docs cross-review; do
   expect "a file that does not name $step fails" 1 \
     "FAIL: .claude/skills/implement/SKILL.md: missing pipeline step reference(s): $step"
 done
+
+# The rule lists the same files for the person who changes the order.
+# shellcheck disable=SC2016 # the backticks are Markdown
+_listed="$(awk '/^## / { inside = ($0 == "## Where this order is referenced"); next } inside' "$RULE" |
+  sed -n 's/^- `\([^`]*\)`.*/\1/p')"
+if [ "$_listed" = "$REFS" ]; then
+  pass "$RULE lists the files the check reads"
+else
+  fail "$RULE lists other files than the check reads: $(printf '%s' "$_listed" | tr '\n' ' ')"
+fi
 
 if cmp -s scripts/check-pipeline-sync.sh templates/base/scripts/check-pipeline-sync.sh; then
   pass "templates/base has the same check"

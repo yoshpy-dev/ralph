@@ -8,9 +8,9 @@ A task is done only when all applicable items are satisfied.
 - [ ] Repo writes happened inside a clean-base task worktree, not the default checkout
 - [ ] Acceptance criteria were addressed
 - [ ] Each implementation slice is individually committed (see `.claude/rules/ralph/git-commit-strategy.md`)
-- [ ] Self-review artifact exists in `docs/reports/` (diff quality only; no test/static/spec/doc-drift execution)
-- [ ] Verification was run and recorded in `docs/reports/` (spec compliance + static analysis via `./scripts/run-static-verify.sh`; changed-language scope by default; no tests)
-- [ ] Test artifact exists in `docs/reports/` (behavioral tests via `./scripts/run-test.sh`; changed-language scope by default; no static analysis)
+- [ ] The static checks and the tests passed for the current content: `./scripts/run-checks.sh --status` exits 0, and the checks report exists in `docs/reports/` (changed-language scope by default)
+- [ ] Self-review artifact exists in `docs/reports/` with no CRITICAL finding and every acceptance criterion `met` (diff quality and the criteria; no test/static/doc-drift execution)
+- [ ] `./scripts/run-checks.sh --pr-gate` exited 0 before the PR was created
 - [ ] Docs and contracts were updated if behavior changed (`/sync-docs`)
 - [ ] Remaining gaps are explicit
 - [ ] PR created via `/pr` skill (includes plan archival, hand-off, and task worktree/local branch cleanup)
@@ -24,17 +24,17 @@ A task is done only when all applicable items are satisfied.
 The full pipeline must run in this order — no steps may be skipped:
 
 ```
-/self-review → /verify → /test → /sync-docs → /cross-review → /pr
+./scripts/run-checks.sh → /self-review → /sync-docs → /cross-review → /pr
 ```
 
 `/cross-review` runs even when its reviewer does not: with `[standard].cross_review` off in `ralph.toml` (the default), the other CLI unavailable, or an empty diff, it writes a triage report with `Reviewer status: skipped (<reason>)`. The PR body's Verification carries that outcome and the plan advisory's (`plan advisory: <outcome>` on the plan's Progress checklist).
 
-If `/cross-review` finds ACTION_REQUIRED issues and the user chooses to fix them, the **full pipeline** re-runs from `/self-review` through `/cross-review` again. `/sync-docs` must not be skipped in the re-run. The one exception is a fix confined to this task's own pipeline records (report wording, insight event values) that changes no verdict line: it skips the re-run, is recorded in the cross-review triage report and the PR body, and does not raise the cycle count. The three conditions and the checks are in `.claude/rules/ralph/post-implementation-pipeline.md` ("Exception: fixes confined to this task's pipeline records").
+If `/cross-review` finds ACTION_REQUIRED issues and the user chooses to fix them, the **full pipeline** re-runs from `./scripts/run-checks.sh` through `/cross-review` again. `/sync-docs` must not be skipped in the re-run. The one exception is a fix confined to this task's own pipeline records (report wording, insight event values) that changes no verdict and nothing else that `/pr`'s pre-checks read: it skips the re-run, is recorded in the cross-review triage report and the PR body, and does not raise the cycle count. The three conditions and the checks are in `.claude/rules/ralph/post-implementation-pipeline.md` ("Exception: fixes confined to this task's pipeline records").
 
 The pipeline is capped at **2 total runs by default** (initial + 1 re-run), set by `[standard].max_pipeline_cycles` in `ralph.toml` (default `2`; `ralph.local.toml` changes it on one machine only). To raise the cap of one task, `/cross-review` writes a `cap` into that task's `.harness/state/standard-pipeline/cycle-count.json` when it reaches the cap, and the cap is the larger of the two. See `.claude/rules/ralph/post-implementation-pipeline.md` for cap semantics and state files.
 
 Phase boundaries are part of the definition of done. A passing pipeline that
-runs tests during `/verify`, static analysis during `/test`, or broad
+runs tests, static analysis, or broad
 verification work during `/self-review` is not valid.
 
 ## For org runtime tasks (`ralph org`)

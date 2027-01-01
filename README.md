@@ -26,9 +26,9 @@ Claude Code gives you a powerful agent, but the default setup is a blank slate. 
 | | Bare Claude Code | `ralph init` |
 |---|:---:|:---:|
 | Always-on map (`AGENTS.md` / `CLAUDE.md`) | — | ✓ |
-| On-demand skills (spec, plan, implement, verify, ...) | manual | 10+ bundled |
+| On-demand skills (spec, plan, implement, self-review, ...) | manual | 10+ bundled |
 | Deterministic hooks (mojibake guard, commit-msg, bash guard, ...) | manual | pre-wired |
-| Evidence-backed pipeline (self-review → verify → test → sync-docs → cross-review) | ad hoc | canonical order, enforced |
+| Evidence-backed pipeline (static checks and tests → self-review → sync-docs → cross-review) | ad hoc | canonical order, enforced |
 | Isolated task execution | ad hoc branches | clean-base task worktrees |
 | Autonomous multi-seat execution | — | org runtime (`ralph org`) |
 | Language packs (TS, Python, Rust, Go, Dart, Terraform) | — | opt-in |
@@ -83,7 +83,7 @@ In Claude Code, follow the loop with slash commands:
 
 ```
 /spec (optional) → /plan → /implement
-→ /self-review → /verify → /test → /sync-docs
+→ ./scripts/run-checks.sh → /self-review → /sync-docs
 → /cross-review (switch-gated) → /pr
 ```
 
@@ -92,7 +92,7 @@ Codex built-in slash commands — use `$skill-name` or the `/skills` menu):
 
 ```
 $spec (optional) → $plan → $implement
-→ $self-review → $verify → $test → $sync-docs
+→ ./scripts/run-checks.sh → $self-review → $sync-docs
 → $cross-review (switch-gated) → $pr
 ```
 
@@ -122,14 +122,18 @@ Before claiming a task is done:
 ./scripts/run-verify.sh
 ```
 
+To run only the static checks, run `./scripts/run-static-verify.sh`; to run
+only the tests, run `./scripts/run-test.sh`. The pipeline still needs
+`./scripts/run-checks.sh`, which runs both and records the result.
+
 ## Features
 
 | | |
 |:---|:---|
-| **Maps, not manuals**<br/>Short `AGENTS.md` / `CLAUDE.md`; push detail into rules and skills, promote repeats into hooks. | **Canonical pipeline**<br/>`self-review → verify → test → sync-docs → cross-review → pr` enforced in the standard flow. |
+| **Maps, not manuals**<br/>Short `AGENTS.md` / `CLAUDE.md`; push detail into rules and skills, promote repeats into hooks. | **Canonical pipeline**<br/>`run-checks.sh → self-review → sync-docs → cross-review → pr` enforced in the standard flow. |
 | **Deterministic hooks**<br/>Mojibake guard, commit-msg secret scan, Bash guardrails, verification reminders — pre-wired in `settings.json`. | **Worktree-first flow**<br/>Spec, plan, implement, and PR artifacts are produced from clean-base task worktrees, with local cleanup after hand-off. |
 | **Org runtime**<br/>Autonomous multi-seat execution (`ralph org spawn/send/wait/...`) with a typed messaging protocol and pulse-layer watchdog — see [Org runtime](#org-runtime-autonomous-multi-seat-execution). | **Language packs**<br/>TypeScript, Python, Rust, Go, Dart, and Terraform starters (opt-in) with per-language `verify.sh` and path-scoped rules. |
-| **Drift-proof upgrades**<br/>Fully non-interactive `ralph upgrade` — core replace, managed-block update, and settings 3-way merge, with an upgrade report and a dedicated exit code for unresolved drift. | **Evidence over prose**<br/>Every self-review, verify, test, sync-docs, and cross-review triage pass produces a dated artifact in `docs/reports/`. |
+| **Drift-proof upgrades**<br/>Fully non-interactive `ralph upgrade` — core replace, managed-block update, and settings 3-way merge, with an upgrade report and a dedicated exit code for unresolved drift. | **Evidence over prose**<br/>Every run of the checks and every self-review, sync-docs, and cross-review triage pass produces a dated artifact in `docs/reports/`. |
 | **Cross-agent portable**<br/>`AGENTS.md` + `scripts/` + `packs/` stay neutral; `.claude/` and `.codex/` are agent-specific layers you can stack others beside. | **Local state, not repo churn**<br/>Worktree lifecycle records live under `git-common-dir`, outside tracked files and branch checkouts. |
 
 ## Commands
@@ -203,13 +207,13 @@ The philosophy: **a map, not a manual**. Keep `AGENTS.md` small, push detail int
 ├── .claude/
 │   ├── settings.json         # each event points at ./.claude/hooks/ralph-dispatch.sh <event>
 │   ├── hooks/                # hook implementations + <event>.d/ dispatch entries (core -> .ralph/local -> .claude/hooks/local)
-│   ├── skills/               # on-demand workflows (plan, implement, verify, ...)
+│   ├── skills/               # on-demand workflows (plan, implement, self-review, ...)
 │   ├── agents/               # Claude Code subagent definitions
 │   └── rules/ralph/          # shipped ralph guidance (path-scoped, read by both agents); language pack rules render here too
 ├── .codex/
 │   ├── config.toml           # model, sandbox, approval (loads after `codex trust .`)
 │   ├── hooks.json            # hook wiring: routes PostToolUse, PreToolUse, SessionStart, UserPromptSubmit through ralph-dispatch.sh (needs interactive hook-trust approval too)
-│   ├── agents/               # Codex role definitions for review/verify/test/docs
+│   ├── agents/               # Codex role definitions for implementation/review/docs
 │   ├── hooks/                # Codex hook scripts
 │   ├── AGENTS.override.md    # Codex-only execution rules
 │   └── README.md             # Codex setup and operator guide
@@ -222,7 +226,7 @@ The philosophy: **a map, not a manual**. Keep `AGENTS.md` small, push detail int
 │   ├── specs/                # refined specifications from /spec
 │   ├── plans/active/         # plans in flight
 │   ├── plans/archive/        # completed plans
-│   ├── reports/              # self-review, verify, test artifacts
+│   ├── reports/              # checks, self-review, sync-docs artifacts
 │   ├── quality/              # definition of done, quality gates
 │   └── tech-debt/            # tracked debt
 ├── packs/languages/          # opt-in language specializations
@@ -239,10 +243,9 @@ The philosophy: **a map, not a manual**. Keep `AGENTS.md` small, push detail int
 flowchart LR
     A["/spec<br/>(optional)"] --> B["/plan"]
     B --> C["/implement"]
-    C --> E["/self-review"]
-    E --> F["/verify"]
-    F --> G["/test"]
-    G --> H["/sync-docs"]
+    C --> E["run-checks.sh"]
+    E --> F["/self-review"]
+    F --> H["/sync-docs"]
     H --> I["/cross-review<br/>(switch-gated)"]
     I --> J["/pr"]
     J --> K["CI +<br/>human merge"]
@@ -253,13 +256,12 @@ Every step in the loop, including `/spec`, is auto-invoked. `/release` is the on
 1. **Spec** (auto, optional — `/spec`) — refine vague requests through decision-tree questioning with recommended answers, codebase exploration, and interactive clarification. Issue-only specs use a temporary clean-base worktree and cleanup; saved specs create a docs/spec PR or hand off to `/plan`. When the spec changes an interaction, a state, a data layout, a dependency, or what a user goes through, `/spec` draws one figure of it with the draw.io desktop app, shows it in the final review, and puts it in the docs/spec PR when `gh` supports `--attach`. draw.io is optional: where it is missing or does not work, `/spec` leaves the figure out and says why.
 2. **Plan** (auto — `/plan`) — ensures a clean-base task worktree, then writes a file-backed plan in `docs/plans/active/` with acceptance criteria, verify plan, test plan, risks. It then builds a visual review page (HTML diagrams of what will be built): one to three easy figures in plain words come first, and the detailed figures drawn with paths sit in a closed fold below them. The figures are drawn with the draw.io desktop app (the `drawio-figures` skill and `scripts/drawio-figures.sh`), which is optional: where it is missing or does not work, `/plan` draws them as inline SVG. `/plan` checks the page with `scripts/plan-visual.sh lint` before showing it, then opens it in the browser and asks for approval (Approve / Needs changes) before `/implement`. A docs-only, single-file, or mechanical rename/value plan that changes no interaction, state, data format, or module boundary may skip the diagrams but still gets the approval.
 3. **Implement** (auto — `/implement`) — resumes the task worktree, checks the plan's approval digest (it asks whether to redo the review or continue when the plan is unapproved or changed after approval), and implements interactively, delegating slices to the `implementer` subagent.
-4. **Self-review** (auto — `/self-review`) — diff quality artifact.
-5. **Verify** (auto — `/verify`) — spec compliance + static analysis.
-6. **Test** (auto — `/test`) — behavioral tests must pass before PR.
-7. **Sync docs** (auto — `/sync-docs`) — alignment across AGENTS.md / CLAUDE.md / rules / README.
-8. **Cross-review** (auto — `/cross-review`) — cross-model second opinion via the other agent: Claude Code calls Codex; Codex calls `claude -p`. It calls the reviewer only when `[standard].cross_review` in `ralph.toml` is on (default off) and the reviewer's CLI is available; otherwise it records the skip in the triage report (`Reviewer status: skipped (<reason>)`) and the PR body, and the flow goes on to `/pr`.
-9. **PR** (auto — `/pr`) — structured PR (with the plan's overview diagram attached when `gh` supports `--attach`; a figure of the review page that no longer matches the diff is fixed first, in its draw.io file, or as inline SVG when it has none or draw.io does not work), plan archival, hand-off, and task worktree/local branch cleanup.
-10. **CI + human merge**.
+4. **Checks** (auto — `./scripts/run-checks.sh`) — static checks and tests, run by a script; they must pass before PR.
+5. **Self-review** (auto — `/self-review`) — diff quality and each acceptance criterion, with evidence.
+6. **Sync docs** (auto — `/sync-docs`) — alignment across AGENTS.md / CLAUDE.md / rules / README.
+7. **Cross-review** (auto — `/cross-review`) — cross-model second opinion via the other agent: Claude Code calls Codex; Codex calls `claude -p`. It calls the reviewer only when `[standard].cross_review` in `ralph.toml` is on (default off) and the reviewer's CLI is available; otherwise it records the skip in the triage report (`Reviewer status: skipped (<reason>)`) and the PR body, and the flow goes on to `/pr`.
+8. **PR** (auto — `/pr`) — structured PR (with the plan's overview diagram attached when `gh` supports `--attach`; a figure of the review page that no longer matches the diff is fixed first, in its draw.io file, or as inline SVG when it has none or draw.io does not work), plan archival, hand-off, and task worktree/local branch cleanup.
+9. **CI + human merge**.
 
 See `.claude/rules/ralph/post-implementation-pipeline.md` for the canonical pipeline order.
 
@@ -371,7 +373,7 @@ on drift so the two agent surfaces cannot quietly diverge.
 See `docs/roadmap/harness-maturity-model.md`. Short version:
 
 1. Map + verify
-2. Plan/implement/self-review/verify skills
+2. Plan/implement/self-review skills
 3. Deterministic hooks
 4. Path-scoped rules and subagents
 5. Worktrees and agent teams for genuinely parallel tasks

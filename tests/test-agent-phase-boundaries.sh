@@ -5,8 +5,9 @@
 # their reports are gone from every face (.claude, .codex or .agents, and their
 # templates/base copies), the agents that remain are still there, and neither
 # they, the rules on delegation and on the order, nor the skills and templates
-# that follow the order hand work to the removed ones. The rule on the order
-# says which two scripts run only the static checks or only the tests.
+# that follow the order, nor the docs that describe it hand work to the removed
+# ones. The rule on the order and README.md say which two scripts run only the
+# static checks or only the tests.
 #
 # What the reviewer and the doc-maintainer may do is in
 # tests/test-self-review-scope.sh and tests/test-sync-docs-scope.sh.
@@ -141,6 +142,38 @@ for side in "" templates/base/; do
   assert_hands_no_work "${side}docs/plans/templates/feature-plan.md"
   assert_hands_no_work "${side}docs/reports/templates/cross-review-triage-report.md"
 done
+
+printf '\n== The docs that describe the order ==\n'
+# shellcheck disable=SC2016 # the backticks are Markdown
+assert_contains "README.md says how to run only the static checks" \
+  'To run only the static checks, run `./scripts/run-static-verify.sh`' README.md
+# shellcheck disable=SC2016 # the backticks are Markdown
+assert_contains "README.md says how to run only the tests" \
+  'to run only the tests, run `./scripts/run-test.sh`' README.md
+# README.md and docs/quality/quality-gates.md also call the scripts of the
+# language packs verifiers, so they are not in this list.
+for side in "" templates/base/; do
+  for file in AGENTS.md .ralph/core/AGENTS.core.md .claude/rules/ralph/ralph-workflow.md \
+    .claude/rules/ralph/git-commit-strategy.md .claude/hooks/post_tool_failure_feedback.sh \
+    .claude/skills/audit-harness/SKILL.md .agents/skills/audit-harness/SKILL.md \
+    .codex/AGENTS.override.md .codex/README.md docs/quality/definition-of-done.md \
+    docs/recipes/codex-setup.md docs/reports/README.md; do
+    assert_hands_no_work "$side$file"
+  done
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  for script in HARNESS_VERIFY_MODE=static HARNESS_VERIFY_MODE=test; do
+    assert_contains "${side}docs/quality/quality-gates.md: run-checks.sh runs the wrapper for $script" \
+      "wrapper for \`$script ./scripts/run-verify.sh\`, changed-language scope by default, used by \`./scripts/run-checks.sh\`" \
+      "${side}docs/quality/quality-gates.md"
+  done
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  assert_contains "${side}docs/reports/README.md names the report of the checks" \
+    '- `checks-YYYY-MM-DD-short-slug.md`' "${side}docs/reports/README.md"
+done
+assert_hands_no_work docs/architecture/repo-map.md
+# shellcheck disable=SC2016 # the backticks are Markdown
+assert_contains "docs/architecture/repo-map.md says what run-checks.sh does" \
+  '`run-checks.sh` runs the static checks and the tests' docs/architecture/repo-map.md
 
 printf '\n-- Summary --\n'
 printf '  PASS: %d / %d\n' "$_pass" "$_total"

@@ -11,8 +11,8 @@ ignores it.
   slash collides with Codex built-ins (`/plan`, `/review`, `/status`, etc.) and
   triggers the wrong handler.
 - **Subagents**: use Codex subagents from `.codex/agents/` for the standard
-  ralph post-implementation pipeline (`self-review` → `verify` → `test` →
-  `sync-docs`). Run `reviewer`, `verifier`, `tester`, and `doc-maintainer`
+  ralph post-implementation pipeline (`./scripts/run-checks.sh` → `self-review` →
+  `sync-docs`). Run the script yourself, then `reviewer` and `doc-maintainer`
   sequentially in that order. During `/implement` step 6 (implementation), dispatch
   each slice to the `implementer` subagent (`.codex/agents/implementer.toml`)
   with the structured handoff defined in `.claude/rules/ralph/model-routing.md`. If

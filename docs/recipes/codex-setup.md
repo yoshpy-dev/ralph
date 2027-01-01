@@ -63,7 +63,8 @@ repository's probe), so there `$plan` draws the figures of its page as inline
 SVG, and `$spec` leaves its figure out and says why.
 
 After `$implement` completes implementation, the standard pipeline runs
-`self-review → verify → test → sync-docs` through Codex custom agents,
+`./scripts/run-checks.sh` (the static checks and the tests), then
+`self-review → sync-docs` through Codex custom agents,
 then runs `$cross-review` and `$pr` inline. Invoke individual phase skills
 manually only when recovering from a failed or interrupted run.
 
@@ -98,7 +99,7 @@ codex), with no variable to set.
 
 Codex supports subagents and project-scoped custom agents under
 `.codex/agents/`. The standard ralph post-implementation pipeline uses those
-agents by default: `reviewer` → `verifier` → `tester` → `doc-maintainer`.
+agents by default, after `./scripts/run-checks.sh`: `reviewer` → `doc-maintainer`.
 Keep that order so phase boundaries, report writes, and the cycle cap stay
 predictable.
 

@@ -7,12 +7,21 @@ set -eu
 
 CANONICAL=".claude/rules/ralph/post-implementation-pipeline.md"
 ORDER="./scripts/run-checks.sh → /self-review → /sync-docs → /cross-review → /pr"
-# An arrow from self-review to verify, with or without slashes and backticks.
-OLD_ORDER_PATTERN='self-review[^[:alnum:]]*(→|->)[^[:alnum:]]*verify'
+# The forms the old order, self-review → verify → test, had in these files: an
+# arrow between the two steps or their agents (with or without slashes, dollar
+# signs, and backticks), a node of a flowchart, and an item of a numbered list.
+OLD_ORDER_PATTERN='(self-review|reviewer)[^[:alnum:]]*(→|->)[^[:alnum:]]*verif(y|ier)|\["/verify"\]|[0-9]\. [*]*verify[*]* \(auto'
 status=0
 
 fail() { echo "FAIL: $1"; status=1; }
 ok()   { echo "[ok] $1"; }
+
+# old_order FILE: prints each place where FILE has the old order, and succeeds
+# when there is one. The lines are joined first, so that an order broken over
+# two lines counts.
+old_order() {
+  tr '\n' ' ' < "$1" | grep -Eio -- "$OLD_ORDER_PATTERN"
+}
 
 # canonical_section: what is under "## Canonical order".
 canonical_section() {
@@ -30,7 +39,7 @@ if ! canonical_section | grep -Fxq -- "$ORDER"; then
   fail "Canonical order not found in $CANONICAL: under \"## Canonical order\", want the line $ORDER"
   exit 1
 fi
-if grep -En -- "$OLD_ORDER_PATTERN" "$CANONICAL"; then
+if old_order "$CANONICAL"; then
   fail "The old order, /self-review → /verify, is still in $CANONICAL (the lines above)"
   exit 1
 fi
@@ -43,6 +52,8 @@ REFS="
 .claude/skills/implement/SKILL.md
 .claude/skills/cross-review/SKILL.md
 .claude/rules/ralph/subagent-policy.md
+.claude/rules/ralph/ralph-workflow.md
+.codex/AGENTS.override.md
 docs/quality/definition-of-done.md
 README.md
 AGENTS.md
@@ -53,7 +64,7 @@ for ref in $REFS; do
 
   # Check that the file mentions these pipeline steps
   missing=""
-  for step in self-review sync-docs cross-review; do
+  for step in run-checks self-review sync-docs cross-review; do
     if ! grep -qi "$step" "$ref" 2>/dev/null; then
       missing="${missing:+${missing}, }${step}"
     fi
@@ -61,7 +72,10 @@ for ref in $REFS; do
 
   if [ -n "$missing" ]; then
     fail "${ref}: missing pipeline step reference(s): ${missing}"
-  else
+  fi
+  if old_order "$ref"; then
+    fail "${ref}: the old order, self-review → verify, is still there (the lines above)"
+  elif [ -z "$missing" ]; then
     ok "${ref}: all pipeline steps referenced"
   fi
 done

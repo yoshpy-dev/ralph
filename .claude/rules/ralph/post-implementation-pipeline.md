@@ -135,6 +135,8 @@ If you update this order, update all of these locations:
 - `.claude/skills/implement/SKILL.md` (Step 13)
 - `.claude/skills/cross-review/SKILL.md` (Case A and Case B re-run)
 - `.claude/rules/ralph/subagent-policy.md` (Post-implementation pipeline table)
+- `.claude/rules/ralph/ralph-workflow.md` (Default behavior)
+- `.codex/AGENTS.override.md` (Codex execution model)
 - `docs/quality/definition-of-done.md` (Pipeline order)
 - `README.md` (Quick start and Operating loop sections)
 - `AGENTS.md` (Primary loop section)

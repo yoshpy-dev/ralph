@@ -5,10 +5,10 @@ workflow guidance formerly in CLAUDE.md.
 
 ## Default behavior
 
-- All skills (`/spec`, `/plan`, `/implement`, `/self-review`, `/verify`,
-  `/test`, `/sync-docs`, `/cross-review`, `/pr`, `/audit-harness`, `/org`,
-  `/director`, `/drawio-figures`, `/explain`) are auto-invoked. The scaffold
-  ships no manual-trigger skill. `/drawio-figures` is only for the figure steps
+- All skills (`/spec`, `/plan`, `/implement`, `/self-review`, `/sync-docs`,
+  `/cross-review`, `/pr`, `/audit-harness`, `/org`, `/director`,
+  `/drawio-figures`, `/explain`) are auto-invoked. The scaffold ships no
+  manual-trigger skill. `/drawio-figures` is only for the figure steps
   of `/plan`, `/spec`, and `/pr`, for the pages a feature org's leader and
   `/director` draw by `/plan`'s `diagrams.md`, and for a figure the user asks
   for in an `/explain` explanation, not for other requests for a diagram.
@@ -42,11 +42,12 @@ workflow guidance formerly in CLAUDE.md.
   only, in the language of the question. It changes no file, writes no
   `path:line`, says so when no reason is on record, and draws a figure only
   when the user asks for one.
-- After `/implement`, the post-implementation pipeline runs via subagents
-  (`/self-review` → `/verify` → `/test` → `/sync-docs`), then `/cross-review`
-  (inline, switch-gated), then `/pr`.
-- `/self-review` is diff quality only. `/verify` is spec compliance + static
-  analysis. `/test` is behavioral tests. Each produces a separate report.
+- After `/implement`, the post-implementation pipeline runs
+  `./scripts/run-checks.sh`, then subagents (`/self-review` → `/sync-docs`),
+  then `/cross-review` (inline, switch-gated), then `/pr`.
+- `./scripts/run-checks.sh` runs the static checks and the tests.
+  `/self-review` judges the quality of the diff and each acceptance criterion,
+  and runs neither. Each produces a separate report.
 - The other-model reviews are switch-gated. `/plan`'s plan advisory and
   `/cross-review` ask the other CLI (Claude Code → Codex, Codex → Claude) for
   a second opinion when `[standard].plan_advisory` / `[standard].cross_review`
@@ -63,9 +64,10 @@ workflow guidance formerly in CLAUDE.md.
   task worktree/local branch, and completes the hand-off. A task is "done" when
   the PR is created and cleanup has either succeeded or reported recoverable
   state.
-- Subagent execution model: in `/implement`, the post-impl pipeline runs via
-  `Task(subagent_type=...)` calls (`reviewer`, `verifier`, `tester`,
-  `doc-maintainer`). See `.claude/rules/ralph/subagent-policy.md`.
+- Subagent execution model: in `/implement`, the post-impl pipeline runs
+  `./scripts/run-checks.sh` itself and the next two steps via
+  `Task(subagent_type=...)` calls (`reviewer`, `doc-maintainer`).
+  See `.claude/rules/ralph/subagent-policy.md`.
 - Run `./scripts/run-verify.sh` or an equivalent deterministic check before
   claiming success.
 - Edit tracked files with the Edit/Write tools (`apply_patch` under Codex),
