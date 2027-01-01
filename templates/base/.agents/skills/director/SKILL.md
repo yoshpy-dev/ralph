@@ -1423,6 +1423,17 @@ ALERT の項のどちらか(leader に知らせるか、人に送るか)を済�
    待つ。前面で待っている leader の画面には動作中の行が出ているので、画面を
    読んでも、その手番が終わるまで届かない。
 
+   leader の driver が claude なら、send は Claude Code 自身が報告する状態
+   (`claude agents --json`)も読む。この状態は打たない理由にだけ使う。
+   許可を聞く画面かダイアログが開いている leader(`waiting`)には、herdr と
+   画面が何と言っても打たない。`busy` の leader(手番の途中か、Monitor か
+   バックグラウンドのコマンドを残して手番を終えた leader)には、herdr が
+   `idle` か `done` と報告し、画面が入力待ちのまま変わらないときだけ打つ。
+   herdr が `working` のままの `busy` の leader には、画面が入力待ちでも
+   打たない。打たない leader は `--timeout-ms` が尽きるまで見直す。どう判定
+   されるかは `ralph org status --org-id <org> --live` の `CLAUDE` の列と
+   `mismatch:` の行で見られる。
+
    - Claude Code: send に `--timeout-ms 1500000` を付け、Bash の
      `run_in_background` で走らせる。Bash の前面の打ち切りは最長 10 分で、
      25 分の待ちに足りないため。走っているあいだも受信箱のほかの件を処理し、
@@ -1445,8 +1456,16 @@ ALERT の項のどちらか(leader に知らせるか、人に送るか)を済�
    判定が続く)、leader の手番が待ちのうちに終わらなかっただけで、pane には
    何も打っていない。resolve せず、あとで打ち直すか、`--timeout-ms` を長く
    して打ち直す。stderr が `changed under the lock of its pane` を含むときも、
-   何も打っていないので同じようにする。ほかの失敗は、エラーの文と note の
-   指示に従う。
+   何も打っていないので同じようにする。
+   `was not ready for a message within the --timeout-ms deadline` を含むときも
+   同じで、上の Claude Code 自身の状態のために打たなかった。
+
+   どの文でも、そのあとに `claude agents --json: waiting (…)` が続くときは、
+   打ち直さない。leader は許可を聞く画面かダイアログで人の答えを待っていて、
+   人が答えるまで届かない。`ralph org read --org-id <org> --seat leader` で
+   leader の pane に何が出ているかを読み、人に伝える。人が答えたら打ち直す。
+
+   ほかの失敗は、エラーの文と note の指示に従う。
 
    ほかの失敗のうち、終了コード 1 で、エラーの文が
    `(text typed but not submitted)` で終わるものは、DECISION の文が leader の
@@ -1468,7 +1487,8 @@ ALERT の項のどちらか(leader に知らせるか、人に送るか)を済�
    確かめは、Enter のあとに leader の手番が working か blocked になったかしか
    見ない。leader の Monitor の知らせで別の手番が始まっても、確かめられたと
    読む。画面を読んで打った send は、Enter のあとの画面で確かめる(入力欄が
-   空になったか、動作中の行が出たか)。どちらで送っても、pane を読んで確かめる。
+   空になったか、動作中の行が出たか)。`busy` の leader に打った send は、
+   その両方で確かめる。どれで送っても、pane を読んで確かめる。
 
    - 入力欄に `Press up to edit queued messages` が出ていれば、Claude Code が
      DECISION を待ち行列に入れていて、今の手番のあとに扱う。送れたとして
@@ -1829,6 +1849,10 @@ codex の座席は通信が戻るのを自分で待つ(`/org` skill の「前提
    座席、leader、headless の director の順に打ち、resume を打った pane は
    飛ばす。打つ前に pane のロック(`ralph org send` と同じもの)を取り、画面を
    読み直してから打つ。打った座席には manifest に `resumed` が記録される。
+   claude の座席と director では、打つ前に Claude Code 自身が報告する状態
+   (`claude agents --json`)も読む。人の答えを待つ座席(`waiting`)には続行の
+   文を打たず、`busy` の座席には、3 秒あけて読み直した画面とロックの下の
+   画面が同じときだけ打つ。
 3. 出力を読む。stdout には座席ごとに 1 行、何をしたか、座席
    (`<org_id>/<seat_id>`、director は `director <id>`)、driver、照合した画面の
    行か理由が並び、最後に件数の 1 行
@@ -1845,7 +1869,8 @@ codex の座席は通信が戻るのを自分で待つ(`/org` skill の「前提
      `[org].api_wait_minutes` まで待ち、codex の座席は通信が戻るのを自分で
      待つ。
    - `skipped`: 何も打たなかった。理由の欄(承認か選択の画面、一覧にない
-     画面の `unknown screen: ...`、ほかの send か resume が pane を使って
+     画面の `unknown screen: ...`、Claude Code 自身の状態で打たなかった
+     `claude agents --json: ...`、ほかの send か resume が pane を使って
      いた、など)を人に伝え、その座席の画面を読む
      `ralph org read --org-id <org> --seat <座席>` を添える。その座席には自分で
      打たない(「してはいけないこと」)。headless の director が打った
