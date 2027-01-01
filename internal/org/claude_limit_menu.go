@@ -106,7 +106,11 @@ const claudeWaitsForDialog = "dialog open"
 // with a wait of 5 s one of twelve failed, on a loaded machine
 // (docs/evidence/claude-error-screens-live-2027-01-01.md, section 2). Resume
 // holds the pane's lock meanwhile, so the wait stays well below the 30 s that
-// Send and another Resume wait for it.
+// Send and another Resume wait for it. The push wake of `ralph org watch --all`
+// waits for that lock only driverCallTimeout, 10 s by default
+// (lockDirectorWakePane). One that comes while Resume closes the menu of a
+// headless director may give up, and the watch then tries again only after
+// directorWakeRetry, 5 minutes.
 const defaultLimitMenuWait = 10 * time.Second
 
 // resumePastLimitMenu is step 6 of Resume's doc comment for a target whose
