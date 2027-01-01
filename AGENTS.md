@@ -79,6 +79,18 @@ See `internal/org/`, `docs/specs/2026-08-01-org-runtime.md`, and
 `.claude/rules/ralph/agent-messaging.md` for the org runtime's implementation
 and protocol contract.
 
+## Outer loop (meta-repo specific)
+
+Mistakes that come back are counted, so that `/outer-loop` can move one into a
+check (`docs/outer-loop/README.md`). Two records depend on you:
+
+- When the user corrects you, or a hook stops your command, run
+  `./scripts/outer-loop.sh note <kind> '<one sentence on what went wrong>'` once.
+  Take `<kind>` from "Finding kinds" in `docs/insights/README.md`. Write no
+  secret, no name, and no quote of the conversation.
+- The reviewer seat of a feature org adds a `Kind` column, filled from the same
+  list, to the findings table of its report.
+
 ## Repo map
 
 - `cmd/ralph/` — Go entrypoint for the ralph CLI (cobra root, ldflags injection, go:embed wiring)
@@ -97,6 +109,7 @@ and protocol contract.
 - `docs/plans/templates/` — plan templates (`feature-plan.md`)
 - `docs/reports/` — checks, self-review, sync-docs, cross-review triage, walkthrough artifacts
 - `docs/insights/` — committed insight events (`events/<date>-<slug>.jsonl`); schema in `docs/insights/README.md`; consumed by `ralph insights`
+- `docs/outer-loop/`, `scripts/outer-loop.sh`, `evals/` — the outer loop of this repo (not shipped): its guide and the passages it never removes, its one command, and the comparison of results with and without a passage (`evals/compare.sh`) with its materials
 - `docs/quality/` — definition of done and quality gates
 - `.claude/rules/ralph/` — path-scoped ralph guidance (read by both agents); language pack rules also render here as `<lang>.md`
 - `.claude/skills/` — Claude-side on-demand workflows

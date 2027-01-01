@@ -54,6 +54,7 @@
 - `.claude/skills/audit-harness/`: harness consistency audit (auto)
 - `.claude/skills/explain/`: explain how code works and how it came to be that way, by reading only (auto; a figure only when the user asks for one)
 - `.claude/skills/anti-bottleneck/`: reduce unnecessary human interruptions (internal)
+- `.claude/skills/outer-loop/`: move a mistake that came back into a check, or drop rule text that shows no effect, once the user accepts it (auto; repo-only, not distributed via template)
 - `.claude/skills/release/`: cut a Homebrew release tag (manual trigger; repo-only, not distributed via template)
 
 ## Extensions
@@ -61,6 +62,15 @@
 - `packs/languages/`: stack-specific rules and verification
 - `scripts/`: init/bootstrap/install (`init-project.sh`, `bootstrap.sh`, `install.sh`), plan creation and archival (`new-feature-plan.sh`, `archive-plan.sh`), branch/worktree/PR guards (`branch-name.sh`, `ralph-worktree.sh`, `ensure-pr-ready.sh`, `ensure-pr-title-prefix.sh`), verification (`run-verify.sh`, `run-static-verify.sh`, `run-test.sh`, `verify.local.sh`; `run-checks.sh` runs the static checks and the tests for the standard flow, records the result, and answers `--status` and `--pr-gate`), CI and drift checks (`check-coverage.sh`, `check-pipeline-sync.sh`, `check-skill-sync.sh`, `check-sync.sh`, `check-template.sh`, `check-template-purity.sh`), secret and commit safety (`secret-scan.sh`, `secret-scan-branch.sh`, `pre-commit-secret-guard.sh`, `commit-msg-guard.sh`, `prepare-commit-msg-secret-guard.sh`, `pre-merge-commit-secret-guard.sh`), language detection (`detect-languages.sh`, `detect-changed-languages.sh`), language pack creation (`new-language-pack.sh`), plan visual review page open/screenshot/lint/approval digest (`plan-visual.sh`), draw.io figure check/page embed/PNG export (`drawio-figures.sh`), the settings reader (`ralph-config.sh`: `ralph_setting <key>` and `ralph_setting_or_fail <key>` read a key of `ralph.toml` and `ralph.local.toml` with `ralph config get`, `[standard].max_pipeline_cycles` and the `[reviewer]` keys for the skills, and the keys only `ralph.local.toml` may set, `[plan_visual]`, `[standard].base_branch`, and `[verify]`, for `plan-visual.sh`, `xreview-helpers.sh`, `detect-changed-languages.sh`, and `run-verify.sh`) and cross-review and shared helpers (`xreview-helpers.sh`, `ralph-common.sh`), skills-mirror generation (`sync-skills.sh`), artifact retention (`gc-artifacts.sh`), insight events (`insights-append.sh`), Codex availability check (`codex-check.sh`)
 - `.github/workflows/`: CI checks (verify.yml, check-template.yml) and release automation (release.yml for goreleaser)
+
+## Outer loop (repo-only)
+
+- `docs/outer-loop/`: what is counted, how a passage is compared, and the limits (`README.md`), and the passages that are never removed (`protected-rules.tsv`)
+- `scripts/outer-loop.sh`: counts the mistakes, keeps the proposals, and runs the comparison
+- `evals/`: the comparison of results with and without a passage (`compare.sh`) and its materials (`edge-case-rule/`)
+- `.ralph/local/hooks/`: the notice at the start of a session and the record of failed commands
+- `.ralph/local/verify.d/`: the check for added lines that cite a plan by its path under `docs/plans/active/`
+- `.harness/state/outer-loop/`: notes, failures, proposals, and comparison results, in the main worktree; not committed
 
 ## Tests
 
