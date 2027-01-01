@@ -19,6 +19,8 @@
 #      docs/reports/cross-review-triage-overlay-scaffold-v2-p5.md)
 #      regression guard: content scanning alone cannot see a maintainer-only
 #      surface shipped with wholly ordinary text.
+#   H. Same as G, for each place of the outer loop's files, and the name
+#      "outer-loop" in the text of a file (content branch)
 #   I. Patched-copy fixture proving an allowlist entry suppresses a
 #      PATH_PATTERNS hit too (all three dimensions share is_allowlisted)
 
@@ -215,6 +217,23 @@ printf '# Some skill\n\nNothing meta-repo-specific in this text at all.\n' \
 run_case_expect_output "G. .claude/skills/release/ path fails with innocuous content (path branch)" \
   "$G_DIR" "base/.claude/skills/release/SKILL.md"
 rm -rf "$G_DIR"
+
+# ── H. the outer loop never ships ───────────────────────────────────────
+# Each file is alone in its fixture, so each place has to be caught by itself.
+for h_file in base/scripts/outer-loop.sh base/docs/outer-loop/README.md \
+  base/.claude/skills/outer-loop/SKILL.md base/.agents/skills/outer-loop/SKILL.md \
+  base/.ralph/local/hooks/SessionStart.d/50-outer-loop-notice.sh; do
+  H_DIR="$(mktemp -d)"
+  mkdir -p "$H_DIR/$(dirname "$h_file")"
+  printf 'Nothing meta-repo-specific in this text at all.\n' > "$H_DIR/$h_file"
+  run_case_expect_output "H. $h_file fails with innocuous content (path branch)" "$H_DIR" "$h_file"
+  rm -rf "$H_DIR"
+done
+H_DIR="$(mktemp -d)"
+mkdir -p "$H_DIR/base/docs"
+printf 'Run /outer-loop to see them.\n' > "$H_DIR/base/docs/NOTES.md"
+run_case_expect_output "H. a mention of outer-loop fails (content branch)" "$H_DIR" "base/docs/NOTES.md"
+rm -rf "$H_DIR"
 
 # ── I. allowlist suppresses a PATH_PATTERNS hit too ─────────────────────
 # The three scan dimensions share is_allowlisted; case C proved it for a
