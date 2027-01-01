@@ -657,6 +657,7 @@ force push|main への強制 push はしない
 人の承認や決定を偽って|返事が来るまで implementer は spawn しない
 人の承認や決定を偽って|機能の計画は leader が書くので、ファイルの 2 行だけでは承認とみなさない。
 モデルが座席の pane にキー|director はこの画面にキーを送らない。
+モデルが座席の pane にキー|この画面のキーも、director が自分で送ることはない。
 モデルが座席の pane にキー|それ以外は Enter を押さず、件を resolve せず、人に伝える。
 モデルが座席の pane にキー|A leader reads the seat's pane with `ralph org read`, presses no key, and raises a BLOCKED.
 ほかの人や座席の変更|15. worktree とブランチは消さない。
