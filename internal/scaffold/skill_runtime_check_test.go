@@ -35,8 +35,8 @@ var runtimeCheckSkillDirs = []string{
 var runtimeCheckSamples = []string{
 	"cli.sh",
 	"drive-terminal",
-	"feature.spec.mjs",
-	"playwright.config.mjs",
+	"playwright-config",
+	"playwright-feature",
 	"server.sh",
 }
 
@@ -139,14 +139,50 @@ func TestRuntimeCheckSkill_SamplesPickNoLanguage(t *testing.T) {
 			continue
 		}
 		samples = append(samples, sample)
-		if ext := filepath.Ext(sample); ext != "" && ext != ".sh" && ext != ".mjs" {
-			t.Errorf("samples/%s: the extension %s may pick a language; use .sh, .mjs, or none", sample, ext)
+		if ext := filepath.Ext(sample); ext != "" && ext != ".sh" {
+			t.Errorf("samples/%s: the extension %s may pick a language, or a tool of the project; use .sh or none", sample, ext)
 		}
 	}
 	slices.Sort(samples)
 	if !slices.Equal(samples, runtimeCheckSamples) {
 		t.Errorf("samples = %q, want %q", samples, runtimeCheckSamples)
 	}
+}
+
+// TestTemplates_HoldNoJavaScript: every project gets the files of templates/base
+// with ralph init or ralph upgrade. Its test runner takes a *.spec.mjs for a test
+// of its own, and its linter checks every file with one of these extensions.
+// Neither skips .claude/ or .agents/, so the project's own tests would fail.
+func TestTemplates_HoldNoJavaScript(t *testing.T) {
+	extensions := []string{".js", ".cjs", ".mjs", ".jsx", ".ts", ".cts", ".mts", ".tsx"}
+	for _, name := range slices.Sorted(maps.Keys(filesBelow(t, "templates/base"))) {
+		if slices.Contains(extensions, strings.ToLower(filepath.Ext(name))) {
+			t.Errorf("templates/base/%s: a project's own test runner or linter may pick it up; give it a name without an extension", name)
+		}
+	}
+}
+
+// TestRuntimeCheckSkill_SamplesSayWhereTheyGo: the name of a sample is not always
+// the name of its copy, and the text leaves that to the sample.
+func TestRuntimeCheckSkill_SamplesSayWhereTheyGo(t *testing.T) {
+	dir := runtimeCheckSkillDirs[0]
+	for sample, want := range map[string]string{
+		"cli.sh":             "Copy it to .ralph/local/test.d/runtime-check-cli.sh,",
+		"server.sh":          "Copy it to .ralph/local/test.d/runtime-check-web.sh, or runtime-check-api.sh,",
+		"playwright-config":  "Copy this file to .ralph/local/runtime-check/playwright.config.mjs,",
+		"playwright-feature": "Copy this file to .ralph/local/runtime-check/<feature>.check.mjs.",
+	} {
+		text := regexp.MustCompile(`(?m)^(#|//) ?`).ReplaceAllString(readRepoText(t, dir+"/samples/"+sample), "")
+		if !strings.Contains(strings.Join(strings.Fields(text), " "), want) {
+			t.Errorf("samples/%s does not say %q", sample, want)
+		}
+	}
+	wantInOrder(t, spacedText(t, dir+"/SKILL.md"),
+		" ## Build ",
+		"copy its other files to `.ralph/local/runtime-check/`, each under the name that its first lines give",
+		"never under one with `.spec` or `.test`",
+		" 2. Write the part \"yours\"",
+	)
 }
 
 // TestRuntimeCheckSkill_TextNamesWhatExists checks the samples, scripts, and

@@ -82,7 +82,7 @@ answered, and what was built. `--help` explains its commands. Its names, such as
 
 | Kind | Use it with | Samples |
 |------|-------------|---------|
-| `web` | a browser, through Playwright (`@playwright/test`) | `server.sh`, `playwright.config.mjs`, `feature.spec.mjs` |
+| `web` | a browser, through Playwright (`@playwright/test`) | `server.sh`, `playwright-config`, `playwright-feature` |
 | `api` | real HTTP requests, with curl | `server.sh` |
 | `cli` | the built program; one that asks questions or draws the whole screen in a pseudo-terminal | `cli.sh`, `drive-terminal` |
 | `app` | read the code, and take one of the three above | |
@@ -97,7 +97,9 @@ Work in the task worktree of the approved plan. For one more feature of a check 
 exists, start at step 2.
 
 1. Copy the script to `.ralph/local/test.d/runtime-check-<kind>.sh`, make it
-   executable, and copy its other files to `.ralph/local/runtime-check/`.
+   executable, and copy its other files to `.ralph/local/runtime-check/`, each under
+   the name that its first lines give (`drive-terminal` keeps its own), and never
+   under one with `.spec` or `.test`: the project's own test runner would run it.
 2. Write the part "yours" of the script: how the app starts, one step per feature,
    and what to keep when one fails. Its comments say what a step has to keep to. The
    frame holds the time limits (60 seconds to start, 300 in all), the four ways to

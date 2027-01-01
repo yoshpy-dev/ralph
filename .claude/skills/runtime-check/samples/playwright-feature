@@ -1,5 +1,5 @@
 // The runtime check of one feature of a web app. Copy this file to
-// .ralph/local/runtime-check/<feature>.spec.mjs. The tag is the name of the
+// .ralph/local/runtime-check/<feature>.check.mjs. The tag is the name of the
 // feature, which the check passes to in_browser.
 import { expect, test } from '@playwright/test';
 

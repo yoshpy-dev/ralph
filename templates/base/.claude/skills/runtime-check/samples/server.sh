@@ -325,7 +325,7 @@ add_item() {
 }
 
 # in_browser <tag> -- for a web app: runs the test tagged @<tag> in
-# .ralph/local/runtime-check/*.spec.mjs with Playwright. Its temporary files go
+# .ralph/local/runtime-check/*.check.mjs with Playwright. Its temporary files go
 # below $work, because it leaves some behind.
 in_browser() {
   playwright="$root/node_modules/.bin/playwright"
