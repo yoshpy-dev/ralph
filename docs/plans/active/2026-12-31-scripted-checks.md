@@ -1,7 +1,7 @@
 # 静的検査とテストをスクリプトで走らせ、モデルの確認を2つのレビューに絞る
 
-- Status: Approved
-- Approved: 2027-01-01 sha256:5510140ada5b
+- Status: Draft
+- Approved: TBD
 - Owner: scripted-checks の leader(org runtime)
 - Date: 2026-12-31
 - Related request: 分割計画 flow-improve の機能 scripted-checks
@@ -164,7 +164,7 @@ scripts/run-checks.sh → /self-review → /sync-docs → /cross-review → /pr
 
 ### 規則で守るもの(スクリプトでは止められない)
 
-このリポジトリのスキルと規則は `.md` なので、レビューのあとにスキルの本文を直しても、`--pr-gate` は `/sync-docs` の直しと見分けられない。`--pr-gate` は変わった文書の一覧を出し、`/pr` のスキルに「`/sync-docs` が変えたもの以外があれば、最初からやり直す」と書く。検査の結果も同じで、文書の直しでは古くならない(FORK 2)。cross-review の指摘でスキルや規則を直したときに最初からやり直す決まりは、今のまま残す。
+このリポジトリのスキルと規則は `.md` なので、レビューのあとにスキルの本文を直しても、`--pr-gate` は `/sync-docs` の直しと見分けられない。`--pr-gate` は変わった文書の一覧を出し、`/pr` のスキルに「`/sync-docs` が変えたもの以外があれば、最初からやり直す」と書く。例外は `docs/tech-debt/` で、行の追加だけなら通す。`/self-review` と `/implement` が、先送りする問題をレビューのあとに書き足すため。検査の結果も同じで、文書の直しでは古くならない(FORK 2)。cross-review の指摘でスキルや規則を直したときに最初からやり直す決まりは、今のまま残す。
 
 ## Acceptance criteria
 
@@ -245,7 +245,7 @@ S7 は S1、S2、S4〜S6 のあとに行う。S8 は S7 のあとに行う。途
 - 1 つの PR で入れる。戻すときは PR を revert する。event の `finding_kinds` は任意の欄なので、残っても古い ralph は無視する
 - 作業中の標準フローのタスクは、次の `/pr` で検査の結果を求められる。`run-checks.sh` を 1 回打ち、`/self-review` をやり直せば進める
 - PR の本文に書くこと: 下のリリースノートの項目、3 本のテストの修正(S0)、`Closes #382`、`tests/test-detect-changed-languages.sh` と `tests/test-xreview-helpers.sh` の変更と CI の結果
-- リリースノートの項目。`ralph upgrade` に関する行は、2 つのスキルと 2 つのエージェントを消した試しの版を v9.1.0 の下流に当てて確かめた。S9 で、できあがった版を当ててもう一度確かめる:
+- リリースノートの項目。`ralph upgrade` に関する行は、2 つのスキルと 2 つのエージェントを消した試しの版を v9.1.0 の下流に当てて確かめた。S9 で、できあがった版を当ててもう一度確かめ、手で直す文書の一覧を結果に合わせた(`docs/evidence/scripted-checks-live-2026-12-31.md` の 3 と 6):
   - 実装のあとの順番が `run-checks.sh → /self-review → /sync-docs → /cross-review → /pr` に変わる
   - スキル `/verify` と `/test` が消える。両方走らせるには `./scripts/run-checks.sh`、片方だけなら `./scripts/run-static-verify.sh` か `./scripts/run-test.sh` を打つ
   - エージェント verifier と tester が消える
@@ -254,7 +254,7 @@ S7 は S1、S2、S4〜S6 のあとに行う。S8 は S7 のあとに行う。途
   - 計画の受け入れ条件には、PR の前に確かめられるものだけを書く。PR がないと確かめられない条件が残っていると止まるので、Rollout に移して承認を取り直す
   - 検査の結果が古いか落ちていると `/pr` が止まる。コードを変えたのに走る検査がないプロジェクトも、検証を足すまで止まる。文書だけの変更は今までどおり通る
   - 検査のあとに文書だけを直しても、検査は打ち直さない。文書を調べるテストがあるプロジェクトでは、PR の CI で全部の検査を走らせておく
-  - 次の文書は自動では直らない。`ralph upgrade` の報告書の Advisories に差分が出るので、手で直す: `.codex/AGENTS.override.md`、`docs/insights/README.md`、`docs/plans/templates/feature-plan.md`、`docs/quality/definition-of-done.md`、`docs/quality/quality-gates.md`、`docs/recipes/codex-setup.md`、`docs/reports/README.md`
+  - 次の文書は自動では直らない。`ralph upgrade` の報告書の Advisories に差分が出るので、手で直す: `.codex/AGENTS.override.md`、`docs/insights/README.md`、`docs/plans/templates/feature-plan.md`、`docs/quality/definition-of-done.md`、`docs/quality/quality-gates.md`、`docs/recipes/codex-setup.md`、`docs/reports/README.md`、`docs/reports/templates/cross-review-triage-report.md`、`docs/reports/templates/review-report.md`。差分が出るのは 1 回目の報告書だけなので、終了コード 3 のあとに打ち直したときは、1 回目の報告書を見る
   - `docs/reports/templates/` の `verify-report.md` と `test-report.md` は下流に残る。使わないので消してよい
   - `ralph insights` に指摘の種類の表が増える
 
