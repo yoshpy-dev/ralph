@@ -61,7 +61,7 @@
 
 1 周目に観測した 4 席では、herdr は Esc から 0.07〜0.24 秒で `blocked` を抜けた。`claude agents --json` は、Esc のあとに初めて読めた値(0.10〜0.22 秒)から `idle` か `busy` だった。
 
-ralph の読みも合う。Esc の 0.03〜0.05 秒後の herdr はまだ `blocked` で、0.2〜0.4 秒後の読みでは、3 周目の 3 席を除いて変わっていた。その 3 席も次の読み(0.74〜0.79 秒)では変わっていた。Claude Code の状態が、Esc のあとも `waiting` のままだった読みは 1 回もない。
+ralph の読みも合う。1 周目と 3 周目では、Esc の 0.03〜0.05 秒後の herdr はまだ `blocked` で、0.19〜0.36 秒後の 2 回目の読みでは、3 周目の 3 席を除いて変わっていた。その 3 席も、3 回目の読み(0.74〜0.79 秒)では変わっていた。2 周目は読みの間隔が開いたが、どの座席も 2 回目の読み(0.26〜2.69 秒)までに変わっていた。Claude Code の状態が、Esc のあとも `waiting` のままだった読みは、3 周を通して 1 回もない。
 
 ### Esc から続行の文を打つまで
 
@@ -75,7 +75,7 @@ ralph の読みも合う。Esc の 0.03〜0.05 秒後の herdr はまだ `blocke
 
 `busy` の座席では、ralph は止まった画面を初めて見てから 3 秒のあいだ画面が同じことを求め、約 0.75 秒ごとに見直す。初めて見るのが 0.2〜0.95 秒後なので、合わせて 3.5〜4.7 秒になる。
 
-2 周目の `failed` では、1 回見たあと、2 回目の見直しの途中で 5 秒が過ぎた。ふだん 0.12〜0.14 秒の `claude agents --json` に、最大で 1.5 秒かかっていた。計測の負荷が重なった回だが、座席の多い機械でも同じことは起こりうる。出た文は次のとおり。
+2 周目の `failed` では、1 回見たあと、2 回目の見直しの途中で 5 秒が過ぎた。ふだん 0.12〜0.14 秒の `claude agents --json` に、この周では最大で 1.5 秒かかっていた(呼び出しの始まりから終わりまで。前後の待ちを入れると約 1.8 秒)。計測の負荷が重なった回だが、座席の多い機械でも同じことは起こりうる。出た文は次のとおり。
 
 ```text
 failed   b1/w  claude  pressed Esc once to close the usage limit menu, but 5s later it was not safe to type: claude agents --json: busy; the screen was not the same on two reads 3s apart; nothing was typed and Enter was not pressed; read the pane with ralph org read --org-id b1 --seat w
