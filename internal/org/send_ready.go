@@ -289,11 +289,11 @@ func (w *sendWaiter) takePaneLock(ctx context.Context) (unlock func(), err error
 // reads claude's own state, by which the seat is judged from here on. A busy
 // seat needs its screen typeable, and the same as at the second read before
 // the lock; one that was not busy then has no such read. When that read of
-// the state runs out of time and no earlier one told it, herdr's wait comes
-// once more after it. The screen path reads claude's own state first, so a
-// seat that opened a dialog is refused for that and not for its screen, and
-// then the screen (sendScreenUnderLock); herdr still reports that seat
-// working, so busy refuses it.
+// the state fails and leaves none to go by, herdr's wait comes once more
+// after it. The screen path reads claude's own state first, so a seat that
+// opened a dialog is refused for that and not for its screen, and then the
+// screen (sendScreenUnderLock); herdr still reports that seat working, so
+// busy refuses it.
 //
 // ok is true when Send may type. Otherwise err is the error to end with, or
 // nil when claude's own state refuses the seat (w.refused).
@@ -308,15 +308,15 @@ func (w *sendWaiter) lookUnderLock(ctx context.Context, route *sendRoute) (ok bo
 		return false, err
 	}
 
-	off := w.off
 	state := w.claudeState(ctx, w.claudeReadLimit(ctx))
-	if route.screen == nil && w.off != nil && w.off != off {
-		// A new w.off: this read, and not only an earlier one, ran out of
-		// time, up to claudeAgentsCallTimeout after herdr's wait above. A
-		// turn may have started since, and with no state to go by nothing
-		// else would see it, so herdr's wait comes right before the typing,
-		// as it does with no such state (AC2). The state is not read again
-		// after it.
+	if route.screen == nil && !state.readable() && !state.unasked {
+		// This read failed, and no waiting or busy state is kept over it, so
+		// Send is about to type by herdr's word alone, also when an earlier
+		// read said idle. The read may have taken seconds (a claude that does
+		// not answer takes claudeAgentsCallTimeout), and nothing else would
+		// see a turn that started in them. So herdr's wait comes right before
+		// the typing, as it does with no such state (AC2). The state is not
+		// read again after it.
 		if err := w.o.sendWaitUnderLock(ctx, w.p, w.seat, w.name, w.timeoutMS); err != nil {
 			return false, err
 		}
@@ -371,11 +371,13 @@ func (w *sendWaiter) timeForRound(ctx context.Context, margin time.Duration) boo
 // claudeState reads the seat's own state in at most limit, and gives the one
 // to go by (claudeStateHold): a waiting or busy seat stays so when a later
 // read fails. After a first read that ran out of time, it reads again only
-// with timeToReadAgain, and gives that first one otherwise.
+// with timeToReadAgain, and gives that first one, as unasked, otherwise.
 func (w *sendWaiter) claudeState(ctx context.Context, limit time.Duration) claudeState {
 	w.asked = true
 	if w.off != nil && !w.timeToReadAgain(ctx) {
-		return *w.off
+		off := *w.off
+		off.unasked = true
+		return off
 	}
 	w.off = nil
 	ctx, cancel := context.WithTimeout(ctx, limit)

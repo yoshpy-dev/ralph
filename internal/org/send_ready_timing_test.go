@@ -99,13 +99,16 @@ func (h *sendSlowHerdr) PaneSendKeys(ctx context.Context, paneID string, keys ..
 }
 
 // sendStateNeverAnswers is a `claude agents --json` that runs until its time
-// is up.
-const sendStateNeverAnswers = "never answers"
+// is up, and sendStateFailsLate one that fails on its own after 2 s.
+const (
+	sendStateNeverAnswers = "never answers"
+	sendStateFailsLate    = "fails late"
+)
 
 // sendSlowOrg is sendStateOrg with a sendSlowHerdr at the default durations.
 // Its seat waits for input. `claude agents --json` takes 0.7 s the first time
 // (the CLI then also reads the herdr server's environment) and 0.2 s after
-// that, and states may hold sendStateNeverAnswers.
+// that, and states may hold sendStateNeverAnswers and sendStateFailsLate.
 func sendSlowOrg(t *testing.T, delay time.Duration, done bool, states ...string) (*Org, *sendSlowHerdr, string) {
 	t.Helper()
 	o, sh, name := sendStateOrg(t, done, states...)
@@ -119,10 +122,17 @@ func sendSlowOrg(t *testing.T, delay time.Duration, done bool, states ...string)
 		if asked++; asked == 1 {
 			took = 700 * time.Millisecond
 		}
-		if states[min(asked, len(states))-1] == sendStateNeverAnswers {
+		switch states[min(asked, len(states))-1] {
+		case sendStateNeverAnswers:
 			_, _ = list(ctx)
 			<-ctx.Done()
 			return nil, ctx.Err()
+		case sendStateFailsLate:
+			_, _ = list(ctx)
+			if err := waitOrCtxDone(ctx, 2*time.Second); err != nil {
+				return nil, err
+			}
+			return nil, errors.New("claude: exit status 1: no answer from the daemon")
 		}
 		if err := waitOrCtxDone(ctx, took); err != nil {
 			return nil, err
@@ -369,10 +379,11 @@ func TestOrgSendState_FirstReadTimedOut(t *testing.T) {
 }
 
 // TestOrgSendState_TurnDuringTheSecondRead (N1, AC2): when the read under the
-// pane lock runs out of time and no read has told the state, herdr reports
-// the seat idle or done once more right before the typing. So a turn that
-// starts while claude does not answer holds the message back until it ends,
-// and a seat with no such turn gets the message as before.
+// pane lock runs out of time or fails on its own, and Send is left with no
+// state to go by, herdr reports the seat idle or done once more right before
+// the typing, also when the first read said idle. So a turn that starts
+// during that read holds the message back until it ends, and a seat with no
+// such turn gets the message as before.
 func TestOrgSendState_TurnDuringTheSecondRead(t *testing.T) {
 	const (
 		noTurn    = time.Nanosecond
@@ -380,23 +391,30 @@ func TestOrgSendState_TurnDuringTheSecondRead(t *testing.T) {
 	)
 	for _, tt := range []struct {
 		name      string
-		first     string // the first read; the second never answers
+		first     string // the first read
+		second    string // the read under the pane lock
 		timeoutMS int
 		turn      time.Duration // when, from the start of the send, the turn that starts in the second read ends
 		sent      bool
 		waits     int // herdr's idle/done waits
 		asked     int
 	}{
-		{"no turn", sendStateNeverAnswers, 30000, noTurn, true, 3, 2},
-		{"a turn that ends", sendStateNeverAnswers, 30000, 15 * time.Second, true, 3, 2},
-		{"a turn that does not end", sendStateNeverAnswers, 30000, neverEnds, false, 3, 2},
-		{"the first read failed, a turn that does not end", sendStateFails, 30000, neverEnds, false, 3, 2},
+		{"no turn", sendStateNeverAnswers, sendStateNeverAnswers, 30000, noTurn, true, 3, 2},
+		{"a turn that ends", sendStateNeverAnswers, sendStateNeverAnswers, 30000, 15 * time.Second, true, 3, 2},
+		{"a turn that does not end", sendStateNeverAnswers, sendStateNeverAnswers, 30000, neverEnds, false, 3, 2},
+		{"the first read failed, a turn that does not end", sendStateFails, sendStateNeverAnswers, 30000, neverEnds, false, 3, 2},
+		{"idle, then no answer, no turn", sendStateIdle, sendStateNeverAnswers, 30000, noTurn, true, 3, 2},
+		{"idle, then no answer, a turn that ends", sendStateIdle, sendStateNeverAnswers, 30000, 15 * time.Second, true, 3, 2},
+		{"idle, then no answer, a turn that does not end", sendStateIdle, sendStateNeverAnswers, 30000, neverEnds, false, 3, 2},
+		{"idle, then a late failure, no turn", sendStateIdle, sendStateFailsLate, 30000, noTurn, true, 3, 2},
+		{"idle, then a late failure, a turn that ends", sendStateIdle, sendStateFailsLate, 30000, 15 * time.Second, true, 3, 2},
+		{"idle, then a late failure, a turn that does not end", sendStateIdle, sendStateFailsLate, 30000, neverEnds, false, 3, 2},
 		// No second read, so no time went by since herdr's second wait.
-		{"too little time to read again", sendStateNeverAnswers, 9500, noTurn, true, 2, 1},
+		{"too little time to read again", sendStateNeverAnswers, sendStateNeverAnswers, 9500, noTurn, true, 2, 1},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				o, h, name := sendSlowOrg(t, 30*time.Millisecond, true, tt.first, sendStateNeverAnswers)
+				o, h, name := sendSlowOrg(t, 30*time.Millisecond, true, tt.first, tt.second)
 				list, asked := o.ClaudeAgents, 0
 				o.ClaudeAgents = func(ctx context.Context) ([]driver.ClaudeAgent, error) {
 					if asked++; asked == 2 {

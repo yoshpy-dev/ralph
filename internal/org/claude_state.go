@@ -49,11 +49,13 @@ const claudeAgentsCallTimeout = 3 * time.Second
 // say). It is "" for idle and busy. timedOut is true for a state that is
 // unreadable because `claude agents --json` had not answered when its time
 // ran out: claudeAgentsCallTimeout, or what the caller's ctx had left after
-// `herdr agent get`.
+// `herdr agent get`. unasked is true for one that is unreadable because Claude
+// Code was not asked, so that finding it took no time.
 type claudeState struct {
 	status   claudeStatus
 	reason   string
 	timedOut bool
+	unasked  bool
 }
 
 // readable reports whether Claude Code told the state: idle, busy, or
@@ -69,6 +71,11 @@ func (s claudeState) readable() bool {
 // claudeUnreadable is a state that could not be told, for reason.
 func claudeUnreadable(reason string) claudeState {
 	return claudeState{status: claudeStatusUnreadable, reason: reason}
+}
+
+// claudeUnasked is a state Claude Code was not asked for, for reason.
+func claudeUnasked(reason string) claudeState {
+	return claudeState{status: claudeStatusUnreadable, reason: reason, unasked: true}
 }
 
 // claudeSeat names the seat readClaudeState looks at: its driver, its herdr
@@ -102,17 +109,17 @@ type claudePaneProber interface {
 // and waiting are all unreadable, with the reason.
 //
 // A seat whose driver is not claude, and an Org with no ClaudeAgents, are
-// unreadable without a call to claude or herdr. Otherwise every call gets
-// driverCallTimeout as its own deadline inside ctx (sendScreenCall), and
-// claude's no more than claudeAgentsCallTimeout, so one that never answers
-// ends, and the read goes on with what is left. It types nothing and records
-// nothing.
+// unreadable without a call to claude or herdr (unasked). Otherwise every
+// call gets driverCallTimeout as its own deadline inside ctx
+// (sendScreenCall), and claude's no more than claudeAgentsCallTimeout, so one
+// that never answers ends, and the read goes on with what is left. It types
+// nothing and records nothing.
 func (o *Org) readClaudeState(ctx context.Context, seat claudeSeat) claudeState {
 	if seat.driver != "claude" {
-		return claudeUnreadable(fmt.Sprintf("the seat's driver is %q, not claude", seat.driver))
+		return claudeUnasked(fmt.Sprintf("the seat's driver is %q, not claude", seat.driver))
 	}
 	if o.ClaudeAgents == nil {
-		return claudeUnreadable("this command does not read claude agents --json")
+		return claudeUnasked("this command does not read claude agents --json")
 	}
 
 	// herdr's session ID first and the rows after it, so the state is the

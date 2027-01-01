@@ -253,6 +253,47 @@ func TestOrgSendState_BusyCalls(t *testing.T) {
 	}
 }
 
+// TestOrgSendState_CallsBeforeTyping pins the calls of a send to a seat herdr
+// reports done, up to the typing (AC2). herdr's wait comes once before the
+// pane lock and once under it, and a third time, right before the typing,
+// only when the read of claude's state under the lock failed and left Send
+// with no state to go by: not when that read told the state, when a busy
+// state is kept over it, or when claude is not asked at all.
+func TestOrgSendState_CallsBeforeTyping(t *testing.T) {
+	wait, get := "wait org-a_seat-1 idle,done", "get org-a_seat-1"
+	read := []string{wait, get, "claude"}
+	screen := []string{"read pane-1 60"}
+	for _, tt := range []struct {
+		name   string
+		states []string // nil: an Org with no ClaudeAgents
+		want   []string
+	}{
+		{"not wired", nil, []string{wait, wait}},
+		{"idle", []string{sendStateIdle}, slices.Concat(read, read)},
+		{"unreadable, then idle", []string{sendStateFails, sendStateIdle}, slices.Concat(read, read)},
+		{"busy, then idle", []string{sendStateBusy, sendStateIdle}, slices.Concat(read, screen, screen, read)},
+		{"busy, then unreadable", []string{sendStateBusy, sendStateFails}, slices.Concat(read, screen, screen, read, screen)},
+		{"unreadable", []string{sendStateFails}, slices.Concat(read, read, []string{wait})},
+		{"idle, then unreadable", []string{sendStateIdle, sendStateFails}, slices.Concat(read, read, []string{wait})},
+		{"idle, then an unknown status", []string{sendStateIdle, `"status":"paused"`}, slices.Concat(read, read, []string{wait})},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			o, h, _ := sendStateOrg(t, true, tt.states...)
+			if tt.states == nil {
+				o.ClaudeAgents = nil
+			}
+			h.setScreens("pane-1", typeableIdle(t, typeableTurnEnd, ""))
+			if res := sendStateSend(o, sendFallbackTimeoutMS); res.Err != nil || !res.SubmitConfirmed {
+				t.Fatalf("Send = %+v; want the message sent and the submit confirmed", res)
+			}
+			got := h.calls()
+			if got = got[:slices.Index(got, "text pane-1")]; !slices.Equal(got, tt.want) {
+				t.Errorf("calls before the typing = %q\nwant %q", got, tt.want)
+			}
+		})
+	}
+}
+
 // TestOrgSendState_UnreadableAfterARefusal covers AC2: herdr reports the
 // seat done for all of --timeout-ms, and claude's state, once waiting, can no
 // longer be read. The seat stays waiting, and the error says so and why. A
@@ -738,7 +779,7 @@ func TestOrgSendState_NoTimeForTheReads(t *testing.T) {
 
 // TestOrgSendState_OtherDriver: no state is read for a codex seat.
 func TestOrgSendState_OtherDriver(t *testing.T) {
-	o, fh, _ := sendFallbackOrg(t, "codex")
+	o, fh, name := sendFallbackOrg(t, "codex")
 	fh.doneAfter = time.Nanosecond
 	o.ClaudeAgents = func(context.Context) ([]driver.ClaudeAgent, error) {
 		t.Error("claude was asked about a codex seat")
@@ -750,6 +791,10 @@ func TestOrgSendState_OtherDriver(t *testing.T) {
 	}
 	if got := lastSentDetails(t, o, before); got != sendFallbackMsg {
 		t.Errorf("sent Details = %q, want the message alone", got)
+	}
+	wait := "wait " + name + " idle,done"
+	if got := fh.calls(); len(got) < 3 || !slices.Equal(got[:3], []string{wait, wait, "text pane-1"}) {
+		t.Errorf("herdr calls = %q; want herdr's wait twice and then the typing", got)
 	}
 }
 
